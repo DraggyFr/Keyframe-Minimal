@@ -43,6 +43,7 @@ import org.polyfrost.keyframe.recording.Recorder
 import org.polyfrost.keyframe.recording.RecordingInfo
 import org.polyfrost.keyframe.recording.ReplayFile
 import org.polyfrost.keyframe.recording.ReplayReader
+import org.polyfrost.keyframe.recording.ReplayPreloader
 import org.polyfrost.keyframe.recording.copyRecords
 import org.polyfrost.keyframe.recording.decodeClip
 import org.polyfrost.keyframe.recording.THUMBNAIL_TICKS
@@ -136,6 +137,10 @@ object Editor {
 	var library by mutableStateOf(emptyList<RecordingInfo>())
 		private set
 	var scanning by mutableStateOf(true)
+		private set
+	var preloadProgress by mutableStateOf<Float?>(null)
+		private set
+	var preloading by mutableStateOf(false)
 		private set
 	private var selectedClip by mutableStateOf<Int?>(null)
 	private var selectedTitleIndex by mutableStateOf<Int?>(null)
@@ -306,6 +311,9 @@ object Editor {
 		detour = null
 		frozen = false
 		PreviewTexture.close()
+		ReplayPreloader.clear()
+		preloadProgress = null
+		preloading = false
 		HudManager.viewport = null
 		KeyframeConfig.save()
 	}
@@ -541,6 +549,21 @@ object Editor {
 		}
 		commitClips(clips + added)
 		selected = clips.lastIndex
+		val files = infos.map { it.path }.distinct()
+		if (files.isNotEmpty()) {
+			val client = Minecraft.getInstance()
+			preloading = true
+			preloadProgress = 0f
+			ReplayPreloader.preload(files) { value ->
+				client.execute {
+					preloadProgress = value.coerceIn(0f, 1f)
+					if (value >= 1f) {
+						preloading = false
+						preloadProgress = null
+					}
+				}
+			}
+		}
 	}
 
 	val worlds: List<String> get() = library.map { it.world }.filter { it.isNotEmpty() }.distinct().sorted()
@@ -1030,6 +1053,9 @@ object Editor {
 
 	private fun switchProject(name: String, next: Project) {
 		stop()
+		ReplayPreloader.unload(clips.map { Recorder.replayFile(it.file) })
+		preloadProgress = null
+		preloading = false
 		menu = null
 		selected = null
 		selectedTitle = null
