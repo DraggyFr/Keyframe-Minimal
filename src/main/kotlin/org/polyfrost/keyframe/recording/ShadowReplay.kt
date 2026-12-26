@@ -216,14 +216,7 @@ object ShadowReplay {
 		Recorder.requestClip(clip.start, clip.end)
 	}
 
-	fun acceptOffer() {
-		val accepted = offer ?: return
-		offer = null
-		accepted.notification.dismiss()
-		if (Recorder.requestClip(accepted.clip.start, accepted.clip.end)) {
-			Minecraft.getInstance().player?.sendOverlayMessage("Saving the ${accepted.label}")
-		}
-	}
+	fun acceptOffer() = Unit
 
 	fun declineOffer() = Unit
 

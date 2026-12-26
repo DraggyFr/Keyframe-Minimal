@@ -51,7 +51,6 @@ internal fun statusLines(frame: Int, total: Int, fps: Double, framesLeftFps: Dou
 		val seconds = ((total - frame) / framesLeftFps).roundToInt()
 		lines += "%d:%02d left".format(seconds / 60, seconds % 60)
 	}
-	lines += "render %.0f ms, readback %.0f ms, ffmpeg %.0f ms".format(renderMs, readbackMs, ffmpegMs)
 	return lines
 }
 

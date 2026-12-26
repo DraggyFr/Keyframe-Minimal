@@ -265,7 +265,14 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 		if (autoEncoder) bestEncoder(supportedEncoders, container, colorFormat, sizeTarget != SizeTarget.BEST || maxFileSizeMb > 0) ?: encoder else encoder
 
 	fun exportSettings(): ExportSettings {
-		val exports = FabricLoader.getInstance().gameDir.resolve(outputFolder.trim().ifEmpty { "keyframe/exports" })
+		val rawFolder = outputFolder.trim()
+		val requestedFolder = when {
+			rawFolder == "~" -> java.nio.file.Path.of(System.getProperty("user.home"))
+			rawFolder.startsWith("~/") || rawFolder.startsWith("~\\") -> java.nio.file.Path.of(System.getProperty("user.home")).resolve(rawFolder.drop(2))
+			rawFolder.isEmpty() -> java.nio.file.Path.of("keyframe/exports")
+			else -> java.nio.file.Path.of(rawFolder)
+		}
+		val exports = (if (requestedFolder.isAbsolute) requestedFolder else FabricLoader.getInstance().gameDir.resolve(requestedFolder)).normalize()
 		return ExportSettings(
 			width, height, frameRate, keyframeInterval, chosenEncoder(), quality, colorFormat, container, extraArgs, audio, hud, hand, preview, ffmpegPath, exports, autoEncoder,
 			blurSamples = if (motionBlur) Math.clamp(blurSamples.toLong(), 2, 32) else 1,
