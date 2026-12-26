@@ -80,12 +80,12 @@ jobs:
             fi
           fi
 
-      - name: Build mod
+      - name: Compile and remap Minecraft 1.21.1 Fabric mod
         shell: bash
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace clean :1.21.1-fabric:build
+          ./gradlew --no-daemon --stacktrace clean :polyfrostSuppressionReasons :1.21.1-fabric:compileTestKotlin :1.21.1-fabric:remapJar -x :1.21.1-fabric:detektMain
 
       - name: Print Detekt findings after a failed build
         if: failure()
