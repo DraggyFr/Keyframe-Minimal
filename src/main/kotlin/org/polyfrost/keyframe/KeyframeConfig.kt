@@ -210,6 +210,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 		addCallback<Container>("container") { pickEncoder(container = it); false }
 		addCallback<ColorFormat>("colorFormat") { pickEncoder(colorFormat = it); false }
 		addCallback<SizeTarget>("sizeTarget") { pickEncoder(sizeTarget = it); false }
+		addCallback<Int>("maxFileSizeMb") { pickEncoder(); false }
 		listOf(
 			"width", "height", "fps", "keyframeInterval", "autoEncoder", "encoder", "quality", "colorFormat", "container", "sizeTarget",
 			"motionBlur", "blurSamples", "shutterAngle", "outputFolder", "maxFileSizeMb", "audio", "hud", "hand", "normalizeGuiScale", "preview",
@@ -256,7 +257,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 
 	private fun pickEncoder(auto: Boolean = autoEncoder, container: Container = this.container, colorFormat: ColorFormat = this.colorFormat, sizeTarget: SizeTarget = this.sizeTarget) {
 		if (!auto) return
-		val best = bestEncoder(supportedEncoders, container, colorFormat, sizeTarget != SizeTarget.BEST) ?: return
+		val best = bestEncoder(supportedEncoders, container, colorFormat, sizeTarget != SizeTarget.BEST || maxFileSizeMb > 0) ?: return
 		if (best != encoder) setOption("encoder") { encoder = best }
 	}
 
