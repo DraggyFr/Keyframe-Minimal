@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -773,7 +774,21 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 			if (Editor.guides && Editor.live) FrameGuides(Modifier.fillMaxSize())
 			if (Editor.path && Editor.live) PathOverlay(Modifier.fillMaxSize())
 			TitleHandles(crop.aspect, Modifier.fillMaxSize())
-			val message = when {
+
+			if (Editor.preloading) {
+				Column(
+					Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth(0.72f),
+					horizontalAlignment = Alignment.CenterHorizontally,
+				) {
+					Label("Pre-loading replay data into memory", color = Color.White, size = 11.sp, weight = FontWeight.Medium)
+					Canvas(Modifier.fillMaxWidth().height(5.dp)) {
+						val radius = CornerRadius(size.height / 2f, size.height / 2f)
+						drawRoundRect(theme.chipBackground, cornerRadius = radius)
+						val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
+						if (progress > 0f) drawRoundRect(OneConfigTheme.accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
+					}
+				}
+			}			val message = when {
 				Editor.clips.isEmpty() -> "Add a recording to start editing"
 				Editor.waiting -> "Finding this moment in the replay"
 				else -> null
