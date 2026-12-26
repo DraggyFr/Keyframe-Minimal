@@ -59,8 +59,8 @@ import org.polyfrost.oneconfig.api.ui.v1.components.rememberInteractionSource
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 
 private val BAR_HEIGHT = 48.dp
-private val TIMELINE_HEIGHT = 172.dp
-private val TRACK_HEIGHT = 114.dp
+private val TIMELINE_HEIGHT = 180.dp
+private val TRACK_HEIGHT = 120.dp
 private val INSPECTOR_WIDTH = 248.dp
 private val MIN_RECORDINGS_WIDTH = 264.dp
 private val MIN_VIDEO_WIDTH = 220.dp
@@ -160,7 +160,7 @@ private fun ProjectPicker() {
 			}
 		}
 		PanelIcon("text-input", "Rename this project") { renaming = true }
-		PanelIcon("trash", "Delete the current project") { Editor.deleteProject() }
+		PanelIcon("trash", "Delete the current project", enabled = Editor.projectName != "Untitled") { Editor.deleteProject() }
 		PanelIcon("plus", "New project. Your current one stays saved") { Editor.newProject() }
 	}
 }

@@ -94,8 +94,8 @@ import kotlin.math.abs
 import kotlin.math.ceil
 
 private val RULER_HEIGHT = 16.dp
-private val TITLE_LANE = 20.dp
-private val BLUR_LANE = 20.dp
+private val TITLE_LANE = 22.dp
+private val BLUR_LANE = 22.dp
 private val CAMERA_LANE = 16.dp
 private val KEY_SIZE = 9.dp
 private val KEY_GRAB = 6.dp
@@ -645,7 +645,7 @@ private suspend fun AwaitPointerEventScope.dragBlur(index: Int, atEnd: Boolean?,
 		}.normalized()
 		Editor.previewBlurs(before.toMutableList().apply { set(index, next) })
 	}
-	if (moved) Editor.finishBlurEdit(before) else Editor.seek(layout().timeAt(start.x))
+	if (moved) Editor.finishBlurEdit(before)
 }
 
 private suspend fun AwaitPointerEventScope.dragTitle(index: Int, atEnd: Boolean?, start: Offset, layout: () -> Layout) {
@@ -672,7 +672,7 @@ private suspend fun AwaitPointerEventScope.dragTitle(index: Int, atEnd: Boolean?
 		}
 		Editor.previewTitles(before.toMutableList().apply { set(index, next) })
 	}
-	if (moved) Editor.finishTitleEdit(before) else Editor.seek(layout().timeAt(start.x))
+	if (moved) Editor.finishTitleEdit(before)
 }
 
 private suspend fun AwaitPointerEventScope.dragKey(ref: KeyRef, start: Offset, layout: () -> Layout) {

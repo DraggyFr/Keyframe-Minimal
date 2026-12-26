@@ -257,7 +257,7 @@ object Editor {
 		get() = Minecraft.getInstance().gameDirectory.toPath().resolve("keyframe/editor.json")
 
 	fun open() {
-		Recorder.finish()
+		Recorder.finish(wait = false)
 		opened = true
 		load()
 		scanLibrary()
@@ -1098,6 +1098,7 @@ object Editor {
 	}
 
 	fun deleteProject() {
+		if (projectName == DEFAULT_PROJECT) return
 		val deleted = projectName
 		try {
 			Files.deleteIfExists(projectFile)
