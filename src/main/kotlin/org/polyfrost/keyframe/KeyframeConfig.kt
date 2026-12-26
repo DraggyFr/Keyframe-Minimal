@@ -262,7 +262,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	}
 
 	fun chosenEncoder(): VideoEncoder =
-		if (autoEncoder) bestEncoder(supportedEncoders, container, colorFormat, sizeTarget != SizeTarget.BEST) ?: encoder else encoder
+		if (autoEncoder) bestEncoder(supportedEncoders, container, colorFormat, sizeTarget != SizeTarget.BEST || maxFileSizeMb > 0) ?: encoder else encoder
 
 	fun exportSettings(): ExportSettings {
 		val exports = FabricLoader.getInstance().gameDir.resolve(outputFolder.trim().ifEmpty { "keyframe/exports" })
