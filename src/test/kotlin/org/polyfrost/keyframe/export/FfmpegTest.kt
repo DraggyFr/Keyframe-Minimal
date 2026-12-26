@@ -212,10 +212,10 @@ class FfmpegTest {
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), settings(extraArgs = " -preset  slow\t-tune film "), Path.of("out.mkv"))
 		assertEquals(
 			"ffmpeg -hide_banner -loglevel warning -y -f rawvideo -s 1920x1080 -r 60 -pix_fmt rgb0 -i pipe:0 -an " +
-				"-vf vflip,scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p -fps_mode cfr " +
+				"-vf vflip,scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p " +
 				"-c:v libx264 -g 120 -crf 18 " +
 				"-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv " +
-				"-preset slow -tune film -f matroska out.mkv",
+				"-preset slow -tune film -fps_mode cfr -f matroska out.mkv",
 			command.joinToString(" "),
 		)
 	}
@@ -370,7 +370,7 @@ class FfmpegTest {
 		val blurred = settings().copy(blurSamples = 8, shutter = 0.5f)
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), blurred, Path.of("out.mkv"), nv12 = true).joinToString(" ")
 		assertContains(command, "-f rawvideo -s 1920x1080 -r 480 ")
-		assertContains(command, "-vf tmix=frames=4,select=not(mod(n+1\\,8)),setpts=N/60/TB,format=yuv420p -r 60 -fps_mode cfr -c:v libx264 ")
+		assertContains(command, "-vf tmix=frames=4,select=not(mod(n+1\\,8)),setpts=N/60/TB,format=yuv420p -r 60 -c:v libx264 ")\n\t\tassertContains(command, "-fps_mode cfr")
 		assertEquals(emptyList(), Ffmpeg.blurFilters(settings()))
 	}
 
