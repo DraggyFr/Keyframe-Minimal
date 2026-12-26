@@ -801,7 +801,17 @@ object Export {
 	}
 
 	private class Session(val settings: ExportSettings, val totalFrames: Int, startTick: Int, val ffmpeg: Path, val nv12: Nv12Converter?) {
-		private val stem = settings.outputDir.resolve("keyframe-${Util.getFilenameFormattedDateTime()}").toString()
+		private val stem = run {
+			val base = settings.outputDir.resolve("keyframe-${Util.getFilenameFormattedDateTime()}")
+			generateSequence(1) { it + 1 }
+				.map { suffix -> if (suffix == 1) base else Path.of("$base-$suffix") }
+				.first { candidate ->
+					!Files.exists(Path.of("$candidate.${settings.container.extension}")) &&
+						!Files.exists(Path.of("$candidate.tmp.mkv")) &&
+						!Files.exists(Path.of("$candidate.log"))
+				}
+				.toString()
+		}
 		val video: Path = Path.of("$stem.tmp.mkv")
 		val pcm: Path = Path.of("$stem.tmp.pcm")
 		val muxed: Path = Path.of("$stem.muxed.tmp")
