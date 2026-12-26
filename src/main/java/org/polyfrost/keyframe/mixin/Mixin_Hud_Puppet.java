@@ -19,6 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 *///?} else
 @Mixin(Gui.class)
 abstract class Mixin_Hud_Puppet {
+	// This shadow is a field owned by Minecraft's HUD and is accessed through the Mixin transformation at runtime.
 	@SuppressWarnings("UnusedVariable")
 	@Shadow
 	private long healthBlinkTime;
