@@ -98,11 +98,13 @@ object EditorExport {
 	}
 
 	fun cancel() {
-		panelVisible = false
-		Editor.exportPage = false
 		val active = job ?: return
 		job = null
 		finishing = false
+		userPaused = false
+		finalStatus = EditorExportStatus(0f, 0, active.clips.sumOf { exportFrames(it.length, active.settings.fps, it.speed) }.coerceAtLeast(1), 0.0, null, "Export Cancelled", false, true)
+		panelVisible = true
+		Editor.exportPage = false
 		try {
 			active.process?.destroyForcibly()?.waitFor()
 		} catch (_: Exception) {
@@ -192,11 +194,11 @@ object EditorExport {
 	}
 
 	private fun abort(job: Job) {
-		panelVisible = false
 		this.job = null
 		finishing = false
 		userPaused = false
-		finalStatus = null
+		finalStatus = EditorExportStatus(0f, 0, job.clips.sumOf { exportFrames(it.length, job.settings.fps, it.speed) }.coerceAtLeast(1), 0.0, null, "Export Failed", false, true)
+		panelVisible = true
 		if (!failedWithLog(job)) clean(job)
 		Editor.open()
 	}
@@ -220,8 +222,8 @@ object EditorExport {
 			} catch (e: IOException) {
 				this.job = null
 				finishing = false
-				finalStatus = null
-				panelVisible = false
+				finalStatus = EditorExportStatus(0f, 0, exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), 0.0, null, "Export Failed", false, true)
+				panelVisible = true
 				LOGGER.warn("Could not finalize single-clip export", e)
 				Notifications.error("Keyframe", hideHome("Could not finalize export: ${e.message}"))
 				clean(job, preserveLog = true)
@@ -246,8 +248,8 @@ object EditorExport {
 					finalStatus = EditorExportStatus(1f, total, total, 0.0, 0, "Export Complete", false, true)
 					mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f, 1.0f))
 				} else {
-					finalStatus = null
-					panelVisible = false
+					finalStatus = EditorExportStatus(0f, 0, job.clips.sumOf { exportFrames(it.length, settings.fps, it.speed) }.coerceAtLeast(1), 0.0, null, "Export Failed", false, true)
+					panelVisible = true
 					if (!failedWithLog(job)) clean(job, preserveLog = true)
 					Notifications.error("Keyframe", hideHome("Could not join the parts: ${failure.lines().last().take(200)}. They are in ${job.parts}"))
 				}
