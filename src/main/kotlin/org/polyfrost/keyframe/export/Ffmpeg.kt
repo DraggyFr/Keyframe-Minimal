@@ -347,7 +347,7 @@ object Ffmpeg {
 		return chains.joinToString(";")
 	}
 
-	fun transitionCommand(ffmpeg: Path, parts: List<Path>, graph: String, settings: ExportSettings, output: Path): List<String> = buildList {
+	fun transitionCommand(ffmpeg: Path, parts: List<Path>, graph: String, settings: ExportSettings, output: Path, durationSeconds: Double = 0.0): List<String> = buildList {
 		addAll(listOf(ffmpeg.toString(), "-hide_banner", "-loglevel", "warning", "-y"))
 		if (settings.encoder.vaapi) addAll(VAAPI_DEVICE)
 		for (part in parts) addAll(listOf("-i", part.toString()))
@@ -357,7 +357,7 @@ object Ffmpeg {
 			addAll(listOf("-c:a", settings.container.audioCodec, "-b:a", "${settings.audioKbps}k"))
 			addAll(audioTitleArgs(settings))
 		}
-		addAll(encodeArgs(settings, durations.sum()))
+		addAll(encodeArgs(settings, durationSeconds))
 		addAll(listOf("-fps_mode", "cfr"))
 		addAll(containerArgs(settings, output))
 	}
