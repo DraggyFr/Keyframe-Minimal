@@ -85,15 +85,13 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace clean build
+          ./gradlew --no-daemon --stacktrace clean :1.21.1-fabric:build
 
       - name: Upload built JAR
         uses: actions/upload-artifact@v4
         with:
           name: Keyframe-1.21.1
-          path: |
-            build/libs/*.jar
-            **/build/libs/*.jar
+          path: versions/1.21.1-fabric/build/libs/*.jar
           if-no-files-found: error
           retention-days: 30
 
