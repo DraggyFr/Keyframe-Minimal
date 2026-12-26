@@ -270,7 +270,7 @@ private fun BlurSlider(index: Int, value: Float, range: ClosedFloatingPointRange
 		range = range,
 		step = step,
 		label = label,
-		valueText = { "${it.roundToInt()}%".takeIf { label != "Blur radius" } ?: "${it.roundToInt()} px" },
+		valueText = { if (label == "Blur radius") "${it.roundToInt()} px" else "${(it * 100f).roundToInt()}%" },
 		onValueChangeFinished = { before?.let(Editor::finishBlurEdit); before = null },
 	)
 }
