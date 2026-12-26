@@ -1013,6 +1013,21 @@ object Editor {
 		savePrefs()
 	}
 
+	fun deleteProject() {
+		val deleted = projectName
+		try {
+			Files.deleteIfExists(projectFile)
+		} catch (e: IOException) {
+			LOGGER.warn("Could not delete project {}", deleted, e)
+			Notifications.error("Keyframe", hideHome("Could not delete project $deleted: ${e.message}"))
+			return
+		}
+		val remaining = listProjects()
+		val nextName = remaining.firstOrNull() ?: DEFAULT_PROJECT
+		switchProject(nextName, readProject(projectFileOf(nextName)))
+		Notifications.info("Keyframe", "Deleted project $deleted")
+	}
+
 	private fun switchProject(name: String, next: Project) {
 		stop()
 		menu = null
