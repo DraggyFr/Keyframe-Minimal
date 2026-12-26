@@ -61,18 +61,28 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Select Minecraft 1.21.1 Fabric target
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'stonecutter active "26.4-fabric"' stonecutter.gradle.kts
+          sed -i 's/stonecutter active "26.4-fabric"/stonecutter active "1.21.1-fabric"/' stonecutter.gradle.kts
+          grep -F 'stonecutter active "1.21.1-fabric"' stonecutter.gradle.kts
+
       - name: Build mod
         shell: bash
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon clean build
+          ./gradlew --no-daemon --stacktrace clean build
 
       - name: Upload built JAR
         uses: actions/upload-artifact@v4
         with:
           name: Keyframe-1.21.1
-          path: build/libs/*.jar
+          path: |
+            build/libs/*.jar
+            **/build/libs/*.jar
           if-no-files-found: error
           retention-days: 30
 
