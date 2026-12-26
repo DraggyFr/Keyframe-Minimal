@@ -973,6 +973,23 @@ object Editor {
 		NetworkUtils.browseLink(keyframeDir.toUri().toString())
 	}
 
+	fun setDesktopExportFolder() {
+		val desktop = Path.of(System.getProperty("user.home"), "Desktop").toAbsolutePath().normalize()
+		KeyframeConfig.outputFolder = desktop.toString()
+		KeyframeConfig.save()
+		Notifications.info("Keyframe", "Export folder set to Desktop")
+	}
+
+	fun openExportFolder() {
+		try {
+			val folder = KeyframeConfig.exportSettings().outputDir.toAbsolutePath().normalize()
+			Files.createDirectories(folder)
+			NetworkUtils.browseLink(folder.toUri().toString())
+		} catch (e: Exception) {
+			Notifications.error("Keyframe", hideHome("Could not open the export folder: ${e.message}"))
+		}
+	}
+
 	fun rename(info: RecordingInfo, name: String) {
 		val trimmed = name.trim()
 		names.remove(takeKey(info))
