@@ -779,7 +779,7 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 			if (Editor.preloading) {
 				Box(Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 0.97f)), contentAlignment = Alignment.Center) {
 					Column(
-						Modifier.fillMaxWidth(0.72f).background(theme.popupBackground).padding(18.dp),
+						Modifier.fillMaxWidth(0.72f).background(theme.componentBackground).padding(18.dp),
 						horizontalAlignment = Alignment.CenterHorizontally,
 					) {
 						Label("Importing replay...", color = theme.textColor, size = 13.sp, weight = FontWeight.Medium)
@@ -871,7 +871,7 @@ private fun PreviewMessage(text: String) {
 	val theme = OneConfigTheme.current
 	Label(
 		text,
-		Modifier.clip(theme.buttonShape).background(theme.popupBackground).padding(horizontal = 12.dp, vertical = 8.dp),
+		Modifier.clip(theme.buttonShape).background(theme.componentBackground).padding(horizontal = 12.dp, vertical = 8.dp),
 		lines = 2,
 	)
 }
