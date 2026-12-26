@@ -32,10 +32,7 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import kotlin.concurrent.thread
 import kotlin.math.ceil
-import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.deleteRecursively
 import kotlin.io.path.extension
-import kotlin.io.path.listDirectoryEntries
 
 internal data class EditorExportStatus(
 	val progress: Float,
@@ -159,7 +156,7 @@ object EditorExport {
 			)
 		}
 		return job.settings.copy(
-			outputDir = partDir(job, index),
+			outputDir = job.settings.outputDir,
 			speed = clip.speed,
 			fadeIn = clip.fadeIn.toFloat() / TICKS_PER_SECOND,
 			fadeOut = clip.fadeOut.toFloat() / TICKS_PER_SECOND,
@@ -171,7 +168,7 @@ object EditorExport {
 			blurSamples = if (clip.skipBlur) 1 else job.settings.blurSamples,
 			part = if (job.clips.size > 1) "Rendering clip ${index + 1} of ${job.clips.size}" else null,
 			quietLeadIn = job.clips.getOrNull(index - 1).let { it == null || it.file != clip.file || it.end != clip.start },
-			maxFileSizeMb = 0,
+			maxFileSizeMb = if (job.clips.size == 1) job.settings.maxFileSizeMb else 0,
 		)
 	}
 
@@ -189,16 +186,34 @@ object EditorExport {
 		finishing = true
 		val settings = job.settings
 		val mc = Minecraft.getInstance()
-		val parts = job.clips.indices.map { partFile(job, it)!! }
-		val extension = settings.container.extension
-		val output = generateSequence(1) { it + 1 }.map { settings.outputDir.resolve(if (it == 1) "${job.stem}.$extension" else "${job.stem} $it.$extension") }.first { !Files.exists(it) }
+		val parts = job.clips.indices.map { partFile(job, it) ?: return abort(job) }
+		val output = outputFile(settings.outputDir, job.stem, settings.container.extension)
+		if (parts.size == 1) {
+			try {
+				Files.move(parts.single(), output, StandardCopyOption.ATOMIC_MOVE)
+				this.job = null
+				finishing = false
+				finalStatus = EditorExportStatus(1f, exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), 0.0, 0, "Export Complete", false, true)
+				clean(job, preserve = output)
+				Editor.open()
+			} catch (e: IOException) {
+				this.job = null
+				finishing = false
+				finalStatus = null
+				LOGGER.warn("Could not finalize single-clip export", e)
+				Notifications.error("Keyframe", hideHome("Could not finalize export: ${e.message}"))
+				clean(job, preserveLog = true)
+				Editor.open()
+			}
+			return
+		}
 		thread(name = "Keyframe Export", isDaemon = true) {
 			val failure = try {
 				join(Ffmpeg.resolve(settings.ffmpegPath, ffmpegInstallRoot), job, parts, output)
 			} catch (e: IOException) {
 				e.message ?: e.toString()
 			}
-			if (failure == null) clean(job) else LOGGER.warn(hideHome("Could not join the parts in ${job.parts}: $failure"))
+			if (failure == null) clean(job, preserve = output) else LOGGER.warn(hideHome("Could not join the parts in ${job.parts}: $failure"))
 			mc.execute {
 				if (this.job !== job) return@execute
 				this.job = null
@@ -209,7 +224,7 @@ object EditorExport {
 					finalStatus = EditorExportStatus(1f, total, total, 0.0, 0, "Export Complete", false, true)
 				} else {
 					finalStatus = null
-					if (!failedWithLog(job)) clean(job)
+					if (!failedWithLog(job)) clean(job, preserveLog = true)
 					Notifications.error("Keyframe", hideHome("Could not join the parts: ${failure.lines().last().take(200)}. They are in ${job.parts}"))
 				}
 				Editor.open()
@@ -218,9 +233,9 @@ object EditorExport {
 	}
 
 	private fun join(ffmpeg: Path, job: Job, parts: List<Path>, output: Path): String? {
-		val list = job.parts.resolve("parts.txt")
-		val log = job.parts.resolve("join.log")
-		val joined = job.parts.resolve("joined.tmp")
+		val list = job.parts.resolveSibling("${job.parts.fileName}.txt")
+		val log = job.parts.resolveSibling("${job.parts.fileName}.join.log")
+		val joined = job.parts.resolveSibling("${job.parts.fileName}.joined.tmp")
 		Files.writeString(list, Ffmpeg.concatList(parts))
 		val crossfades = job.clips.indices.map { overlap(job.clips, it).toDouble() / TICKS_PER_SECOND }
 		val command = if (crossfades.any { it > 0 } || job.settings.maxFileSizeMb > 0) {
@@ -248,31 +263,35 @@ object EditorExport {
 		}
 	}
 
-	private fun partDir(job: Job, index: Int) = job.parts.resolve("$index")
+	private fun outputFile(dir: Path, stem: String, extension: String): Path =
+		generateSequence(1) { it + 1 }
+			.map { dir.resolve(if (it == 1) "$stem.$extension" else "$stem $it.$extension") }
+			.first { !Files.exists(it) }
 
-	private fun partFile(job: Job, index: Int): Path? = try {
-		partDir(job, index).listDirectoryEntries().firstOrNull { it.extension == job.settings.container.extension }
-	} catch (_: IOException) {
-		null
+	private fun partFile(job: Job, index: Int): Path? {
+		job.partFiles[index]?.takeIf(Files::exists)?.let { return it }
+		val output = Export.lastOutput?.takeIf { it.parent == job.settings.outputDir && Files.exists(it) } ?: return null
+		job.partFiles[index] = output
+		return output
 	}
 
-	private fun failedWithLog(job: Job): Boolean = try {
-		partDir(job, job.next - 1).listDirectoryEntries("*.log").isNotEmpty()
-	} catch (_: IOException) {
-		false
-	}
+	private fun failedWithLog(job: Job): Boolean =
+		Files.exists(job.parts.resolveSibling("${job.parts.fileName}.join.log"))
 
-	@OptIn(ExperimentalPathApi::class)
-	private fun clean(job: Job) {
-		try {
-			job.parts.deleteRecursively()
-		} catch (e: IOException) {
-			LOGGER.warn("Could not delete {}", job.parts, e)
+	private fun clean(job: Job, preserve: Path? = null, preserveLog: Boolean = false) {
+		job.partFiles.filterNotNull().distinct().filter { it != preserve }.forEach { path ->
+			runCatching { Files.deleteIfExists(path) }
 		}
+		listOf(
+			job.parts.resolveSibling("${job.parts.fileName}.txt"),
+			job.parts.resolveSibling("${job.parts.fileName}.joined.tmp"),
+		).forEach { runCatching { Files.deleteIfExists(it) } }
+		if (!preserveLog) runCatching { Files.deleteIfExists(job.parts.resolveSibling("${job.parts.fileName}.join.log")) }
 	}
 
 	private class Job(val project: Project, val settings: ExportSettings, val stem: String, val parts: Path) {
 		val clips: List<TimelineClip> get() = project.clips
+		val partFiles: MutableList<Path?> = MutableList(clips.size) { null }
 		@Volatile var process: Process? = null
 		var next = 0
 	}
