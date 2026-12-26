@@ -130,9 +130,18 @@ internal class ExportPreview(private val showFrame: Boolean) : AutoCloseable {
 		val scale = maxOf(1, image.height / 270)
 		val advance = cell * 3 / 4 * scale
 		val lineHeight = (cell + 2) * scale
+		val progress = lines.firstNotNullOfOrNull { line -> Regex("(\\d+)% done").find(line)?.groupValues?.get(1)?.toIntOrNull() }?.coerceIn(0, 100)
+		val barHeight = if (progress == null) 0 else maxOf(3, 4 * scale)
 		val panelWidth = minOf(image.width, MARGIN * 2 + lines.maxOf { it.length } * advance)
-		val panelHeight = minOf(image.height, MARGIN * 2 + lines.size * lineHeight)
+		val panelHeight = minOf(image.height, MARGIN * 3 + lines.size * lineHeight + barHeight)
 		image.fillRect(0, image.height - panelHeight, panelWidth, panelHeight, BLACK)
+		if (progress != null) {
+			val barX = MARGIN
+			val barY = image.height - panelHeight + MARGIN
+			val barWidth = (panelWidth - MARGIN * 2).coerceAtLeast(1)
+			image.fillRect(barX, barY, barWidth, barHeight, 0xFF505050.toInt())
+			image.fillRect(barX, barY, barWidth * progress / 100, barHeight, 0xFFFFA64A.toInt())
+		}
 
 		lines.forEachIndexed { row, line ->
 			line.forEachIndexed { column, char ->
