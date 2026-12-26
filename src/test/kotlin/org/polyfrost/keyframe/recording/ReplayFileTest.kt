@@ -444,7 +444,7 @@ class ReplayFileTest {
 			writer.write(ReplayFile.CHANNEL, 4, byteArrayOf(5))
 		}
 		val progress = mutableListOf<Long>()
-		val replay = predecodeReplay(path, 4L * 1024 * 1024, { false }, progress::add)!!
+		val replay = predecodeReplay(path, 4L * 1024 * 1024, { false }) { progress += it }!!
 
 		assertEquals(listOf(0, 0, 1, 4, 4), replay.records.map { it.tick })
 		assertEquals(0, replay.indexAtOrAfter(0))
