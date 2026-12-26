@@ -207,12 +207,21 @@ object Ffmpeg {
 			val width = blur.width.coerceIn(0.01f, 1f)
 			val height = blur.height.coerceIn(0.01f, 1f)
 			val radius = blur.radius.coerceIn(1f, 64f)
+			val sigma = (radius / 3f).coerceIn(2f, 10f)
+			// Crop on 8-pixel boundaries so the downscaled intermediate can be
+			// enlarged back to the exact same dimensions without leaving seams.
+			val cropWidth = "max(8\,trunc(iw*$width/8)*8)"
+			val cropHeight = "max(8\,trunc(ih*$height/8)*8)"
+			val cropX = "trunc(iw*$x/8)*8"
+			val cropY = "trunc(ih*$y/8)*8"
 			graph.append('[').append(current).append("]split[").append(clean).append("][").append(roi).append("];")
-			graph.append('[').append(roi).append("]crop=w=iw*").append(width).append(":h=ih*").append(height)
-				.append(":x=iw*").append(x).append(":y=ih*").append(y)
-				.append(",boxblur=").append(radius).append(":2[").append(softened).append("];")
-			graph.append('[').append(clean).append("][").append(softened).append("]overlay=x=main_w*").append(x)
-				.append(":y=main_h*").append(y)
+			graph.append('[').append(roi).append("]crop=w=").append(cropWidth).append(":h=").append(cropHeight)
+				.append(":x=").append(cropX).append(":y=").append(cropY)
+				.append(",scale=iw/8:ih/8:flags=area")
+				.append(",gblur=sigma=").append(sigma).append(":steps=2")
+				.append(",scale=iw*8:ih*8:flags=bilinear[").append(softened).append("];")
+			graph.append('[').append(clean).append("][").append(softened).append("]overlay=x=trunc(main_w*").append(x).append("/8)*8")
+				.append(":y=trunc(main_h*").append(y).append("/8)*8")
 				.append(":enable='between(t,").append(blur.from.coerceAtLeast(0f)).append(",").append(blur.to.coerceAtLeast(0f)).append(")'[")
 				.append(next).append("];")
 			current = next
@@ -233,30 +242,33 @@ object Ffmpeg {
 
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
+		// Always switch to bitrate control when a maximum size is specified,
+		// including "Best quality". Reserve 15% for audio/container overhead.
 		val videoRateCap = if (settings.maxFileSizeMb > 0 && durationSeconds > 0.0) {
-			val totalBudget = settings.maxFileSizeMb.toDouble() * 1_000_000.0 * 8.0 * 0.88 / durationSeconds
-			val audioBudget = if (settings.audio) settings.audioKbps.toDouble() * 1_000.0 * settings.audioStreams else 0.0
-			(totalBudget - audioBudget).toLong().coerceAtLeast(128_000L)
+			val targetBits = settings.maxFileSizeMb.toDouble() * 8_000_000.0 * 0.85
+			val audioBps = if (settings.audio) 128_000.0 else 0.0
+			(targetBits / durationSeconds - audioBps).toLong().coerceAtLeast(250_000L)
 		} else null
-		val effectiveBitrate = when {
-			videoRateCap == null -> settings.videoBitrate
-			settings.videoBitrate > 0 -> minOf(settings.videoBitrate, videoRateCap)
-			else -> 0L
-		}
-		val rate = if (effectiveBitrate > 0) {
-			settings.encoder.bitrateArgs.replace("{b2}", "${effectiveBitrate * 2}").replace("{b}", "$effectiveBitrate")
+		val rate = if (videoRateCap != null) {
+			emptyList()
 		} else {
-			settings.encoder.qualityArgs.replace("{q}", "${settings.quality}").replace("{qindex}", "${settings.quality * 4}").replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}")
+			val effectiveBitrate = settings.videoBitrate
+			if (effectiveBitrate > 0) {
+				splitArgs(settings.encoder.bitrateArgs.replace("{b2}", "${effectiveBitrate * 2}").replace("{b}", "$effectiveBitrate"))
+			} else {
+				splitArgs(settings.encoder.qualityArgs.replace("{q}", "${settings.quality}").replace("{qindex}", "${settings.quality * 4}").replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}"))
+			}
 		}
-		addAll(splitArgs(rate))
+		addAll(rate)
 		if (settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC) {
 			addAll(listOf("-preset", "veryfast", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
 		}
 		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
 		addAll(splitArgs(settings.extraArgs))
-		// Put the cap after user-supplied options so maxrate/VBV can't be accidentally bypassed.
+		// Keep the ceiling after user options. -b:v makes the cap apply even
+		// when the selected preset would otherwise choose quality-based rate control.
 		videoRateCap?.let { cap ->
-			addAll(listOf("-maxrate", cap.toString(), "-bufsize", cap.toString()))
+			addAll(listOf("-b:v", cap.toString(), "-maxrate", cap.toString(), "-bufsize", cap.toString()))
 		}
 	}
 
