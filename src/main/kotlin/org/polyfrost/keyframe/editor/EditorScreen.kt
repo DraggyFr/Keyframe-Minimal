@@ -711,7 +711,7 @@ private fun ImportStatusPanel() {
 			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
 				Label("${(progress * 100).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
 				Spacer(Modifier.weight(1f))
-				Label("Decoding into memory", color = theme.textColorSecondary, size = 10.sp)
+				Label(if (Editor.bakingCheckpoints) "Baking 2-second world checkpoints" else "Decoding into memory", color = theme.textColorSecondary, size = 10.sp)
 			}
 			ActionButton("Cancel", null, Modifier.fillMaxWidth()) { Editor.cancelPreload() }
 		}
