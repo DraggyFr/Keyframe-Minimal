@@ -773,6 +773,7 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 		) {
 			if (Editor.guides && Editor.live) FrameGuides(Modifier.fillMaxSize())
 			if (Editor.path && Editor.live) PathOverlay(Modifier.fillMaxSize())
+			BlurHandles(crop.aspect, Modifier.fillMaxSize())
 			TitleHandles(crop.aspect, Modifier.fillMaxSize())
 
 			if (Editor.preloading) {
