@@ -272,8 +272,88 @@ internal class EntryTracker {
 
 private class ChunkHeader(val compressedLen: Int, val crc: Int, val tick: Int, val rawLen: Int)
 
+internal data class PredecodedReplayChunk(val firstTick: Int, val records: List<ReplayRecord>)
+internal data class PredecodedReplay(val header: ReplayHeader, val chunks: List<PredecodedReplayChunk>, val memoryBytes: Long)
+
+/**
+ * Decodes the compressed replay file into immutable chunk records without Minecraft state.
+ * All side readers can then share the parsed payload arrays instead of inflating/parsing again.
+ * Returns null when the caller cancels or the configured memory budget would be exceeded.
+ */
+internal fun predecodeReplay(
+	path: Path,
+	maximumMemoryBytes: Long,
+	cancelled: () -> Boolean,
+	onProgress: (Long) -> Unit,
+): PredecodedReplay? {
+	val fileSize = Files.size(path).coerceAtLeast(1L)
+	DataInputStream(Files.newInputStream(path).buffered()).use { input ->
+		val header = input.readHeader()
+		val chunks = ArrayList<PredecodedReplayChunk>()
+		var consumedBytes = 0L
+		var estimatedMemory = 0L
+		while (true) {
+			if (cancelled()) return null
+			val compressedLength = try {
+				input.readInt()
+			} catch (_: EOFException) {
+				break
+			}
+			val crc = input.readInt()
+			val firstTick = input.readInt()
+			val rawLength = input.readInt()
+			if (compressedLength !in 0..MAX_COMPRESSED_LEN || rawLength !in 0..MAX_RAW_LEN) {
+				throw IOException("Chunk too large")
+			}
+			val compressed = ByteArray(compressedLength)
+			input.readFully(compressed)
+			consumedBytes += CHUNK_HEADER_LEN + compressedLength
+			onProgress(consumedBytes.coerceAtMost(fileSize))
+			if (CRC32().apply { update(compressed) }.value.toInt() != crc) {
+				throw IOException("Bad chunk CRC")
+			}
+			val raw = InflaterInputStream(ByteArrayInputStream(compressed)).use { it.readNBytes(rawLength + 1) }
+			if (raw.size != rawLength) throw IOException("Chunk length mismatch")
+			// Account for payload arrays plus record/list object overhead conservatively.
+			estimatedMemory += rawLength.toLong() * 2L + 1024L
+			if (estimatedMemory > maximumMemoryBytes) return null
+
+			val buffer = ByteBuffer.wrap(raw)
+			var tick = firstTick
+			var recordCount = 0
+			val records = ArrayList<ReplayRecord>()
+			while (buffer.hasRemaining()) {
+				if ((recordCount++ and 255) == 0 && cancelled()) return null
+				val type = buffer.get().toInt() and 0xFF
+				val delta = buffer.readVarInt()
+				val length = buffer.readVarInt()
+				if (delta < 0 || length !in 0..buffer.remaining()) throw IOException("Malformed record")
+				tick += delta
+				if (type > ReplayFile.LAST_TYPE) {
+					buffer.position(buffer.position() + length)
+				} else {
+					val payload = ByteArray(length)
+					buffer.get(payload)
+					records += ReplayRecord(type, tick, payload)
+				}
+			}
+			// Include per-record object and payload-array headers in the cache estimate.
+			estimatedMemory += records.size.toLong() * 80L
+			if (estimatedMemory > maximumMemoryBytes) return null
+			chunks += PredecodedReplayChunk(firstTick, records)
+		}
+		if (cancelled()) return null
+		return PredecodedReplay(header, chunks, estimatedMemory)
+	}
+}
+
 class ReplayReader(path: Path, protocol: Int) : Closeable {
-	private val input = DataInputStream((ReplayPreloader.cached(path)?.inputStream() ?: Files.newInputStream(path)).buffered())
+	private val decoded = ReplayPreloader.predecoded(path)
+	private val input: DataInputStream? = if (decoded == null) {
+		DataInputStream((ReplayPreloader.cached(path)?.inputStream() ?: Files.newInputStream(path)).buffered())
+	} else null
+	private var decodedChunkIndex = 0
+	private var decodedRecordIndex = 0
 	private var chunk: ByteBuffer = ByteBuffer.allocate(0)
 	private var peeked: ChunkHeader? = null
 	private var atEnd = false
@@ -281,13 +361,13 @@ class ReplayReader(path: Path, protocol: Int) : Closeable {
 	private var ended = false
 
 	val header: ReplayHeader = try {
-		input.readHeader().also {
+		(decoded?.header ?: input!!.readHeader()).also {
 			if (it.protocol != protocol) {
 				throw IOException("Recorded with protocol ${it.protocol} (${it.gameVersion}), this game uses $protocol")
 			}
 		}
 	} catch (e: IOException) {
-		input.close()
+		input?.close()
 		throw e
 	}
 
@@ -295,6 +375,20 @@ class ReplayReader(path: Path, protocol: Int) : Closeable {
 
 	fun next(keepPayload: (type: Int, tick: Int) -> Boolean): ReplayRecord? {
 		if (ended) return null
+		decoded?.let { replay ->
+			while (decodedChunkIndex < replay.chunks.size) {
+				val records = replay.chunks[decodedChunkIndex].records
+				if (decodedRecordIndex >= records.size) {
+					decodedChunkIndex++
+					decodedRecordIndex = 0
+					continue
+				}
+				val record = records[decodedRecordIndex++]
+				return if (keepPayload(record.type, record.tick)) record else ReplayRecord(record.type, record.tick, EMPTY)
+			}
+			ended = true
+			return null
+		}
 		try {
 			while (true) {
 				while (!chunk.hasRemaining()) chunk = readChunk()
@@ -322,6 +416,13 @@ class ReplayReader(path: Path, protocol: Int) : Closeable {
 	}
 
 	fun skipBefore(target: Int) {
+		decoded?.let { replay ->
+			if (ended || decodedChunkIndex != 0 || decodedRecordIndex != 0 || replay.chunks.isEmpty()) return
+			var index = 0
+			while (index + 1 < replay.chunks.size && replay.chunks[index + 1].firstTick < target) index++
+			decodedChunkIndex = index
+			return
+		}
 		if (ended || chunk.hasRemaining() || peeked != null || atEnd) return
 		try {
 			var current = readHeader() ?: return run { atEnd = true }
@@ -372,17 +473,21 @@ class ReplayReader(path: Path, protocol: Int) : Closeable {
 	}
 
 	private fun readHeader(): ChunkHeader? {
+		val stream = input ?: throw EOFException()
 		val compressedLen = try {
-			input.readInt()
+			stream.readInt()
 		} catch (_: EOFException) {
 			return null
 		}
-		val header = ChunkHeader(compressedLen, input.readInt(), input.readInt(), input.readInt())
+		val stream = input ?: throw EOFException()
+		val header = ChunkHeader(compressedLen, stream.readInt(), stream.readInt(), stream.readInt())
 		if (header.compressedLen !in 0..MAX_COMPRESSED_LEN || header.rawLen !in 0..MAX_RAW_LEN) throw IOException("Chunk too large")
 		return header
 	}
 
-	private fun readCompressed(header: ChunkHeader): ByteArray = ByteArray(header.compressedLen).also(input::readFully)
+	private fun readCompressed(header: ChunkHeader): ByteArray = ByteArray(header.compressedLen).also { bytes ->
+		(input ?: throw EOFException()).readFully(bytes)
+	}
 
 	private fun inflate(header: ChunkHeader, compressed: ByteArray): ByteBuffer {
 		if (CRC32().apply { update(compressed) }.value.toInt() != header.crc) throw IOException("Bad chunk CRC")
@@ -391,7 +496,7 @@ class ReplayReader(path: Path, protocol: Int) : Closeable {
 		return ByteBuffer.wrap(raw)
 	}
 
-	override fun close() = input.close()
+	override fun close() { input?.close() }
 }
 
 private fun encodeHeader(header: ReplayHeader): ByteArray {
