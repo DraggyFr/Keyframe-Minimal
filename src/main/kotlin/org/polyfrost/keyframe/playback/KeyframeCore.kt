@@ -55,6 +55,8 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.BitSet
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.UUID
 import java.util.zip.Adler32
 import java.util.zip.CRC32
@@ -69,7 +71,6 @@ private const val BAKED_CHECKPOINT_TICKS = 40
 private const val EXPORT_PRUNE_INTERVAL_TICKS = 200
 private const val EXPORT_HISTORY_TAIL_TICKS = 40
 private val CARRIED_TYPES = setOf(ReplayFile.SNAPSHOT, ReplayFile.SCREEN_TRANSITION, ReplayFile.SCREEN_STATE, ReplayFile.CHANNEL, ReplayFile.CHAT_HISTORY)
-private const val CHECKPOINT_TICKS = 80
 private const val MAX_CHECKPOINTS = 256
 private const val SKIP_AHEAD_TICKS = 600
 
@@ -226,7 +227,7 @@ internal object ReplayCheckpointCache {
 		val path = file.toAbsolutePath().normalize()
 		val metadata = runCatching { Files.getLastModifiedTime(path).toMillis() to Files.size(path) }.getOrNull() ?: return
 		val snapshots = checkpoints.toList()
-		val cost = snapshots.sumOf(::estimate)
+		val cost = estimate(snapshots)
 		if (cost <= 0L || cost > MAX_BYTES) return
 
 		entries.remove(path)?.let { cachedBytes -= it.cost }
@@ -261,15 +262,36 @@ internal object ReplayCheckpointCache {
 		cachedBytes = 0L
 	}
 
-	private fun estimate(checkpoint: Checkpoint): Long {
-		val worldBytes = (checkpoint.world as? SavedWorld)?.let { world ->
-			world.chunks.values.sumOf { it.deflated.size.toLong() + 48L } +
-				world.frames.sumOf { it.size.toLong() + 24L }
-		} ?: 0L
-		val latestBytes = checkpoint.latest.values.sumOf { it.size.toLong() + 24L }
-		val carriedBytes = checkpoint.carried.values.sumOf { it.payload.size.toLong() + 48L }
-		val slotBytes = checkpoint.slots.values.sumOf { it.size.toLong() + 24L }
-		return worldBytes + latestBytes + carriedBytes + slotBytes + (checkpoint.chat?.size?.toLong() ?: 0L) + 512L
+	private fun estimate(checkpoints: List<Checkpoint>): Long {
+		// Checkpoints intentionally share unchanged compressed chunks and several
+		// immutable packet payload arrays. Count each backing object once so the
+		// bounded cache reflects retained heap rather than logical snapshot size.
+		val seen = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+		var bytes = 0L
+		fun add(value: Any?, payloadBytes: Int, overhead: Long) {
+			if (value != null && seen.add(value)) bytes += payloadBytes.toLong() + overhead
+		}
+		for (checkpoint in checkpoints) {
+			bytes += 512L
+			val world = checkpoint.world as? SavedWorld
+			world?.let {
+				bytes += it.players.size * 32L
+				for ((_, chunk) in it.chunks) {
+					add(chunk, 0, 48L)
+					add(chunk.deflated, chunk.deflated.size, 16L)
+				}
+				it.frames.forEach { frame -> add(frame, frame.size, 24L) }
+				bytes += it.chunks.size * 40L
+			}
+			checkpoint.latest.values.forEach { payload -> add(payload, payload.size, 24L) }
+			checkpoint.carried.values.forEach { record ->
+				add(record, 0, 48L)
+				add(record.payload, record.payload.size, 24L)
+			}
+			checkpoint.slots.values.forEach { payload -> add(payload, payload.size, 24L) }
+			checkpoint.chat?.let { add(it, it.size, 24L) }
+		}
+		return bytes
 	}
 }
 
