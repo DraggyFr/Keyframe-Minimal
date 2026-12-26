@@ -479,7 +479,6 @@ class ReplayReader(path: Path, protocol: Int) : Closeable {
 		} catch (_: EOFException) {
 			return null
 		}
-		val stream = input ?: throw EOFException()
 		val header = ChunkHeader(compressedLen, stream.readInt(), stream.readInt(), stream.readInt())
 		if (header.compressedLen !in 0..MAX_COMPRESSED_LEN || header.rawLen !in 0..MAX_RAW_LEN) throw IOException("Chunk too large")
 		return header
