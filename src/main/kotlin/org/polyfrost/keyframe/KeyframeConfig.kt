@@ -269,6 +269,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 			width, height, frameRate, keyframeInterval, chosenEncoder(), quality, colorFormat, container, extraArgs, audio, hud, hand, preview, ffmpegPath, exports, autoEncoder,
 			blurSamples = if (motionBlur) Math.clamp(blurSamples.toLong(), 2, 32) else 1,
 			shutter = Math.clamp(shutterAngle.toLong(), 15, 360) / 360f,
+			maxFileSizeMb = Math.clamp(maxFileSizeMb.toLong(), 0, 4096).toInt(),
 		)
 	}
 }
