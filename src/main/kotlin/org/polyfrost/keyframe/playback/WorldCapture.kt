@@ -105,6 +105,22 @@ object WorldCapture {
 
 	fun reset() = spawnData.clear()
 
+	/**
+	 * Prune spawn metadata only for entities that Minecraft has already removed
+	 * from the active client level. Live entities, including distant entities,
+	 * are deliberately left untouched.
+	 */
+	internal fun pruneSpawnData() {
+		val level = Minecraft.getInstance().level ?: return spawnData.clear()
+		val activeIds = level.entitiesForRendering().asSequence()
+			.filterNot { it.isRemoved }
+			.map { it.id }
+			.toHashSet()
+		spawnData.keys.toIntArray().forEach { id ->
+			if (id !in activeIds) spawnData.remove(id)
+		}
+	}
+
 	internal fun capture(channel: EmbeddedChannel, previous: SavedWorld?): SavedWorld? = encoder(channel)?.let { capture(it, previous)?.invoke() }
 
 	internal fun captureLive(previous: SavedWorld?): (() -> SavedWorld)? = Recorder.playProtocol?.let { capture(encoder(it), previous) }
