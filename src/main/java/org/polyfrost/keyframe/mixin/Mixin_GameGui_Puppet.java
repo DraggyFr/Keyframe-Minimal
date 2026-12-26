@@ -19,6 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Gui.class)
 abstract class Mixin_GameGui_Puppet {
+	// This shadow is a field owned by Minecraft's Gui and is accessed through the Mixin transformation at runtime.
 	@SuppressWarnings("UnusedVariable")
 	@Shadow
 	private long lastHealthAnimationTime;
