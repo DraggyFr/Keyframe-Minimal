@@ -228,7 +228,7 @@ object ShadowReplay {
 	}
 
 	internal fun announceSaved() {
-		val volume = KeyframeConfig.clipSoundVolume.coerceIn(0f, 1f)
+		val volume = (KeyframeConfig.clipSoundVolume / 100f).coerceIn(0f, 1f)
 		if (volume <= 0f) return
 		Minecraft.getInstance().execute {
 			Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1f, volume))
