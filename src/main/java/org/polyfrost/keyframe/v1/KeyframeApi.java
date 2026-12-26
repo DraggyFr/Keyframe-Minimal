@@ -15,6 +15,7 @@ import java.util.List;
  *
  * @since 1.0.0-rc.24
  */
+// This public Java facade preserves the stable Java ABI used by third-party mods.
 @SuppressWarnings("PreferKotlin")
 public final class KeyframeApi {
 	private KeyframeApi() {
