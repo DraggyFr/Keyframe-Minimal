@@ -91,6 +91,11 @@ object Keyframe : KeyframeCore() {
 	override val hidesLoadingScreen: Boolean
 		get() = baking || super.hidesLoadingScreen
 
+	//? if >=1.21.1 <1.21.11 {
+	override val levelReady: Boolean
+		get() = !baking || Minecraft.getInstance().connection?.hasClientLoaded() == true
+	//?}
+
 	private val BLOCKED_CHANNELS = setOf("voicechat:secret")
 
 	private val BLOCKED_TYPES by lazy {
