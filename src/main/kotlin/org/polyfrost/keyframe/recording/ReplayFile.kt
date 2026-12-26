@@ -273,7 +273,29 @@ internal class EntryTracker {
 private class ChunkHeader(val compressedLen: Int, val crc: Int, val tick: Int, val rawLen: Int)
 
 internal data class PredecodedReplayChunk(val firstTick: Int, val records: List<ReplayRecord>)
-internal data class PredecodedReplay(val header: ReplayHeader, val chunks: List<PredecodedReplayChunk>, val memoryBytes: Long)
+
+internal data class PredecodedReplay(
+	val header: ReplayHeader,
+	val chunks: List<PredecodedReplayChunk>,
+	val records: List<ReplayRecord>,
+	val tickOffsets: Map<Int, Int>,
+	val memoryBytes: Long,
+) {
+	/**
+	 * Return the first in-memory record at or after a replay tick. Exact ticks
+	 * use the prebuilt hash index; gaps use a binary search over ordered records.
+	 */
+	fun indexAtOrAfter(tick: Int): Int {
+		tickOffsets[tick]?.let { return it }
+		var low = 0
+		var high = records.size
+		while (low < high) {
+			val middle = (low + high) ushr 1
+			if (records[middle].tick < tick) low = middle + 1 else high = middle
+		}
+		return low
+	}
+}
 
 /**
  * Decodes the compressed replay file into immutable chunk records without Minecraft state.
@@ -290,6 +312,8 @@ internal fun predecodeReplay(
 	DataInputStream(Files.newInputStream(path).buffered()).use { input ->
 		val header = input.readHeader()
 		val chunks = ArrayList<PredecodedReplayChunk>()
+		val allRecords = ArrayList<ReplayRecord>()
+		val tickOffsets = HashMap<Int, Int>()
 		var consumedBytes = 0L
 		var estimatedMemory = 0L
 		while (true) {
@@ -308,7 +332,9 @@ internal fun predecodeReplay(
 			val compressed = ByteArray(compressedLength)
 			input.readFully(compressed)
 			consumedBytes += CHUNK_HEADER_LEN + compressedLength
-			onProgress(consumedBytes.coerceAtMost(fileSize))
+			// Reserve the last 10% for building the tick index. Reaching 100%
+			// means both compressed chunks and their per-tick lookup are ready.
+			onProgress((consumedBytes * 9L / 10L).coerceAtMost(fileSize))
 			if (CRC32().apply { update(compressed) }.value.toInt() != crc) {
 				throw IOException("Bad chunk CRC")
 			}
@@ -334,7 +360,10 @@ internal fun predecodeReplay(
 				} else {
 					val payload = ByteArray(length)
 					buffer.get(payload)
-					records += ReplayRecord(type, tick, payload)
+					val record = ReplayRecord(type, tick, payload)
+					if (!tickOffsets.containsKey(tick)) tickOffsets[tick] = allRecords.size
+					allRecords += record
+					records += record
 				}
 			}
 			// Include per-record object and payload-array headers in the cache estimate.
@@ -343,7 +372,13 @@ internal fun predecodeReplay(
 			chunks += PredecodedReplayChunk(firstTick, records)
 		}
 		if (cancelled()) return null
-		return PredecodedReplay(header, chunks, estimatedMemory)
+		// The flat record list shares every decoded payload with the chunk
+		// lists; only references and the tick->offset index are added.
+		estimatedMemory += allRecords.size.toLong() * 8L + tickOffsets.size.toLong() * 48L
+		if (estimatedMemory > maximumMemoryBytes) return null
+		if (cancelled()) return null
+		onProgress(fileSize)
+		return PredecodedReplay(header, chunks, allRecords, tickOffsets, estimatedMemory)
 	}
 }
 
@@ -352,7 +387,6 @@ class ReplayReader(path: Path, protocol: Int) : Closeable {
 	private val input: DataInputStream? = if (decoded == null) {
 		DataInputStream((ReplayPreloader.cached(path)?.inputStream() ?: Files.newInputStream(path)).buffered())
 	} else null
-	private var decodedChunkIndex = 0
 	private var decodedRecordIndex = 0
 	private var chunk: ByteBuffer = ByteBuffer.allocate(0)
 	private var peeked: ChunkHeader? = null
@@ -376,18 +410,12 @@ class ReplayReader(path: Path, protocol: Int) : Closeable {
 	fun next(keepPayload: (type: Int, tick: Int) -> Boolean): ReplayRecord? {
 		if (ended) return null
 		decoded?.let { replay ->
-			while (decodedChunkIndex < replay.chunks.size) {
-				val records = replay.chunks[decodedChunkIndex].records
-				if (decodedRecordIndex >= records.size) {
-					decodedChunkIndex++
-					decodedRecordIndex = 0
-					continue
-				}
-				val record = records[decodedRecordIndex++]
-				return if (keepPayload(record.type, record.tick)) record else ReplayRecord(record.type, record.tick, EMPTY)
+			if (decodedRecordIndex >= replay.records.size) {
+				ended = true
+				return null
 			}
-			ended = true
-			return null
+			val record = replay.records[decodedRecordIndex++]
+			return if (keepPayload(record.type, record.tick)) record else ReplayRecord(record.type, record.tick, EMPTY)
 		}
 		try {
 			while (true) {
@@ -417,10 +445,8 @@ class ReplayReader(path: Path, protocol: Int) : Closeable {
 
 	fun skipBefore(target: Int) {
 		decoded?.let { replay ->
-			if (ended || decodedChunkIndex != 0 || decodedRecordIndex != 0 || replay.chunks.isEmpty()) return
-			var index = 0
-			while (index + 1 < replay.chunks.size && replay.chunks[index + 1].firstTick < target) index++
-			decodedChunkIndex = index
+			if (ended || decodedRecordIndex != 0) return
+			decodedRecordIndex = replay.indexAtOrAfter(target)
 			return
 		}
 		if (ended || chunk.hasRemaining() || peeked != null || atEnd) return
