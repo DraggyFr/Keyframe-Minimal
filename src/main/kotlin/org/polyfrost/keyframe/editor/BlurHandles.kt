@@ -1,3 +1,5 @@
+@file:OptIn(org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi::class)
+
 package org.polyfrost.keyframe.editor
 
 import androidx.compose.foundation.Canvas
