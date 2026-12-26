@@ -29,6 +29,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Camera.class)
 abstract class Mixin_Camera_Puppet {
+	// Mixin shadow fields are injected into Minecraft's Camera class at runtime; the source analyser cannot see those target-class bindings.
 	@SuppressWarnings("UnusedVariable")
 	@Shadow private boolean detached;
 	@Shadow @Final private Quaternionf rotation;
@@ -105,6 +106,7 @@ abstract class Mixin_Camera_Puppet {
 	//? if >=26.1 {
 	/*@SuppressWarnings("UnusedVariable")
 	@Shadow private float fovModifier;
+	// Mixin shadow fields are injected into Minecraft's Camera class at runtime; the source analyser cannot see those target-class bindings.
 	@SuppressWarnings("UnusedVariable")
 	@Shadow private float oldFovModifier;
 
