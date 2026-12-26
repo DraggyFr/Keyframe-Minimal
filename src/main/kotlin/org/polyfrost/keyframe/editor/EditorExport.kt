@@ -15,6 +15,7 @@ import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.export.ExportSettings
 import org.polyfrost.keyframe.export.Ffmpeg
 import org.polyfrost.keyframe.export.TitleSpan
+import org.polyfrost.keyframe.export.BlurSpan
 import org.polyfrost.keyframe.export.ffmpegInstallRoot
 import org.polyfrost.keyframe.export.hideHome
 import org.polyfrost.keyframe.export.exportFrames
@@ -93,12 +94,20 @@ object EditorExport {
 		val titles = job.project.titles.filter { it.end > start && it.start < start + clip.duration }.map {
 			TitleSpan(it.text, (it.start - start).toFloat() / TICKS_PER_SECOND, (it.end - start).toFloat() / TICKS_PER_SECOND, it.x, it.y, it.height, it.background, it.color)
 		}
+		val blurs = job.project.blurs.filter { it.end > start && it.start < start + clip.duration }.map {
+			BlurSpan(
+				(maxOf(it.start, start) - start).toFloat() / (TICKS_PER_SECOND * clip.speed),
+				(minOf(it.end, start + clip.duration) - start).toFloat() / (TICKS_PER_SECOND * clip.speed),
+				it.x, it.y, it.width, it.height, it.radius,
+			)
+		}
 		return job.settings.copy(
 			outputDir = partDir(job, index),
 			speed = clip.speed,
 			fadeIn = clip.fadeIn.toFloat() / TICKS_PER_SECOND,
 			fadeOut = clip.fadeOut.toFloat() / TICKS_PER_SECOND,
 			titles = titles,
+			blurs = blurs,
 			trackVolumes = clip.volumes,
 			camera = linkedCamera(job.clips, index),
 			cameraEase = clip.cameraEase,
