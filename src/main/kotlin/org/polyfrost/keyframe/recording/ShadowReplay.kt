@@ -210,7 +210,7 @@ object ShadowReplay {
 		val doubled = allowDoubleTap && now - lastSave <= DOUBLE_TAP_TICKS
 		lastSave = if (allowDoubleTap && doubled) Int.MIN_VALUE / 2 else now
 		val length = if (doubled) seconds * 2 else seconds
-		val end = if (doubled) now else now + DOUBLE_TAP_TICKS
+		val end = if (doubled || !allowDoubleTap) now else now + DOUBLE_TAP_TICKS
 		if (Recorder.requestClip(maxOf(now - length * TICKS_PER_SECOND, resumedAt), end)) {
 			player.sendOverlayMessage("Saving the last $length seconds")
 		}
