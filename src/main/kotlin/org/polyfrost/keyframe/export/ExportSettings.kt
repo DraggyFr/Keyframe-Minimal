@@ -63,7 +63,7 @@ enum class SizeTarget(val megabytes: Int) {
 	NITRO(1000),
 }
 
-private const val SIZE_MARGIN = 0.9
+private const val SIZE_MARGIN = 0.88
 private const val MIN_VIDEO_BITRATE = 100_000L
 
 private const val ROUGH_BITS_PER_PIXEL = 0.1

@@ -233,19 +233,27 @@ object Ffmpeg {
 
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
-		val rate = if (settings.videoBitrate > 0) {
-			settings.encoder.bitrateArgs.replace("{b2}", "${settings.videoBitrate * 2}").replace("{b}", "${settings.videoBitrate}")
+		val videoRateCap = if (settings.maxFileSizeMb > 0 && durationSeconds > 0.0) {
+			val totalBudget = settings.maxFileSizeMb.toDouble() * 1_000_000.0 * 8.0 * 0.88 / durationSeconds
+			val audioBudget = if (settings.audio) settings.audioKbps.toDouble() * 1_000.0 * settings.audioStreams else 0.0
+			(totalBudget - audioBudget).toLong().coerceAtLeast(128_000L)
+		} else null
+		val effectiveBitrate = when {
+			videoRateCap == null -> settings.videoBitrate
+			settings.videoBitrate > 0 -> minOf(settings.videoBitrate, videoRateCap)
+			else -> 0L
+		}
+		val rate = if (effectiveBitrate > 0) {
+			settings.encoder.bitrateArgs.replace("{b2}", "${effectiveBitrate * 2}").replace("{b}", "$effectiveBitrate")
 		} else {
 			settings.encoder.qualityArgs.replace("{q}", "${settings.quality}").replace("{qindex}", "${settings.quality * 4}").replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}")
 		}
 		addAll(splitArgs(rate))
 		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
 		addAll(splitArgs(settings.extraArgs))
-		if (settings.maxFileSizeMb > 0 && durationSeconds > 0.0 && settings.videoBitrate <= 0) {
-			val totalBudget = settings.maxFileSizeMb.toDouble() * 1_000_000.0 * 8.0 * 0.88 / durationSeconds
-			val audioBudget = if (settings.audio) settings.audioKbps.toDouble() * 1_000.0 * settings.audioStreams else 0.0
-			val videoRate = (totalBudget - audioBudget).toLong().coerceAtLeast(128_000L)
-			addAll(listOf("-maxrate", videoRate.toString(), "-bufsize", videoRate.toString()))
+		// Put the cap after user-supplied options so maxrate/VBV can't be accidentally bypassed.
+		videoRateCap?.let { cap ->
+			addAll(listOf("-maxrate", cap.toString(), "-bufsize", cap.toString()))
 		}
 	}
 
