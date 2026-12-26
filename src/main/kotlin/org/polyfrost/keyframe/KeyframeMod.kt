@@ -55,13 +55,13 @@ object KeyframeMod : ClientModInitializer {
 			if (screen is TitleScreen && KeyframeConfig.enabled) {
 				val widgets = Screens.getButtons(screen)
 				val realms = widgets.firstOrNull { it.message.string.contains("Realms", ignoreCase = true) }
-				val realmsIcon = realms?.let { label ->
+				val realmsNotificationsButton = realms?.let { label ->
 					widgets.asSequence()
 						.filter { it !== label && it.width in 16..24 && it.height in 16..24 && kotlin.math.abs(it.y - label.y) <= 3 && it.x >= label.right }
 						.minByOrNull { it.x }
 				}
-				val x = (realmsIcon?.x ?: realms?.right?.plus(4) ?: 4).coerceIn(4, (screen.width - 24).coerceAtLeast(4))
-				val y = (realmsIcon?.bottom?.plus(4) ?: realms?.bottom?.plus(4) ?: 4).coerceIn(4, (screen.height - 24).coerceAtLeast(4))
+				val x = realmsNotificationsButton?.x ?: (realms?.right?.plus(4) ?: 4)
+				val y = realmsNotificationsButton?.let { it.y + 24 } ?: (realms?.bottom?.plus(4) ?: 4)
 				widgets.add(
 					Button.builder(Component.literal("◆").withStyle(ChatFormatting.AQUA)) { Editor.open() }
 						.bounds(x, y, 20, 20)
