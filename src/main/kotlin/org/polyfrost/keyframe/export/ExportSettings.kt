@@ -44,6 +44,7 @@ data class ExportSettings(
 	val cameraEase: CameraEase = CameraEase.SMOOTH,
 	val part: String? = null,
 	val quietLeadIn: Boolean = true,
+	val maxFileSizeMb: Int = 0,
 ) {
 	val renderFps: Int get() = fps * blurSamples
 
