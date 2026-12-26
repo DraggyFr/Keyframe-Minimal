@@ -227,6 +227,7 @@ object Export {
 		val message = when {
 			active.frame < 0 -> "Preparing..."
 			active.waiting -> "Waiting for chunks at frame $frame/${active.totalFrames}"
+			active.finishingReadbacks -> "Flushing captured frames..."
 			paused -> "Paused"
 			else -> "Rendering..."
 		}
@@ -256,7 +257,14 @@ object Export {
 	@JvmStatic
 	fun beginFrame(): Int {
 		val session = session ?: return 0
+		if (session.finishingReadbacks) {
+			session.armed = true
+			session.ticking = true
+			return 0
+		}
 		if (paused) return 0
+		session.overlayCaptureAttempted = false
+		session.overlayCaptureSucceeded = false
 		val mc = Minecraft.getInstance()
 		if (mc.level == null && !Keyframe.inMenu) {
 			abort(session, "the world was unloaded")
@@ -285,6 +293,11 @@ object Export {
 		val session = session ?: return
 		if (!session.armed) return
 		session.armed = false
+		if (session.finishingReadbacks) {
+			finishReadbacks(session)
+			if (this.session === session) refreshStatus(session)
+			return
+		}
 		advance(session)
 		if (this.session === session) refreshStatus(session)
 	}
@@ -301,7 +314,8 @@ object Export {
 			}
 
 			try {
-				if (!capture(session)) {
+				val captured = if (session.overlayCaptureAttempted) session.overlayCaptureSucceeded else capture(session)
+				if (!captured) {
 					session.backpressured = true
 					session.pendingTicks = 0
 					session.waiting = true
@@ -334,14 +348,11 @@ object Export {
 		if (session.frame == session.renderFrames) {
 			try {
 				GlDevice.createCommandEncoder().submit()
-				collect(session, Int.MAX_VALUE)
-				session.writer.join()
+				session.finishingReadbacks = true
+				session.ticking = true
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
-				return
 			}
-			restore(session)
-			thread(name = "Keyframe Export", isDaemon = true) { encode(session) }
 			return
 		}
 
@@ -372,6 +383,23 @@ object Export {
 
 	@JvmStatic
 	fun partialTick(): Float = session?.schedule?.partial() ?: 0f
+
+	/**
+	 * Capture the clean replay frame immediately before the editor screen is
+	 * drawn. The centered export controls can then remain visible without
+	 * becoming part of the encoded video.
+	 */
+	@JvmStatic
+	fun captureBeforeEditorOverlay() {
+		val active = session ?: return
+		if (!active.armed || active.frame < 0 || !active.readyBefore || active.finishingReadbacks || active.overlayCaptureAttempted) return
+		active.overlayCaptureAttempted = true
+		try {
+			active.overlayCaptureSucceeded = capture(active)
+		} catch (e: Exception) {
+			abort(active, e.message ?: e.toString())
+		}
+	}
 
 	@JvmStatic
 	// Keep Minecraft's normal window surface active during export. The centered
@@ -462,8 +490,16 @@ object Export {
 		session.statusTime = session.lastReady
 		session.startTime = session.lastReady
 		session.writer.start()
+		// The legacy 1.21.1 path has no GPU-surface preview replacement. Drawing
+		// this full-window status texture there covered the editor controls and
+		// did expensive CPU pixel conversion. The centered editor card is used
+		// instead; the texture preview remains for the newer surface API.
+		session.previewDue = false
+		//? if >=26.2 {
 		session.preview.draw(session.pixels, settings.width, settings.height, false, session.nv12 != null, listOfNotNull(settings.part) + "Preparing")
 		session.previewDirty = session.preview.view != null
+		session.previewDue = settings.preview
+		//?}
 		this.session = session
 	}
 
@@ -477,9 +513,11 @@ object Export {
 			session.waiting -> listOf("Waiting for chunks at frame ${session.frame / session.settings.blurSamples}/${session.totalFrames}")
 			else -> statusLines(session)
 		}
+		//? if >=26.2 {
 		session.preview.draw(session.pixels, session.settings.width, session.settings.height, session.previewFrame, session.nv12 != null, lines)
 		session.previewDirty = session.preview.view != null
 		session.previewDue = session.settings.preview
+		//?}
 
 		session.statusTime = now
 		session.statusFrames = session.captured
@@ -588,6 +626,22 @@ object Export {
 			session.queue.add(slot)
 			session.captured++
 			session.readbackNanos += System.nanoTime() - start
+		}
+	}
+
+	private fun finishReadbacks(session: Session) {
+		if (this.session !== session) return
+		try {
+			session.writeFailure?.let { throw it }
+			reclaim(session)
+			collect(session, 0)
+			// Do not block Minecraft's render thread waiting for GPU fences or
+			// FFmpeg stdin. Poll until every frame has reached the writer thread.
+			if (session.captured < session.renderFrames || session.writer.isAlive) return
+			restore(session)
+			thread(name = "Keyframe Export", isDaemon = true) { encode(session) }
+		} catch (e: Exception) {
+			abort(session, e.message ?: e.toString())
 		}
 	}
 
@@ -831,6 +885,9 @@ object Export {
 		var frame = firstFrame
 		var pendingTicks = 0
 		var backpressured = false
+		var overlayCaptureAttempted = false
+		var overlayCaptureSucceeded = false
+		var finishingReadbacks = false
 		var origin = 0L
 
 		@Volatile
