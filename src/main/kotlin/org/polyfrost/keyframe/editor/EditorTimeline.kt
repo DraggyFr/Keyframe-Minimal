@@ -95,6 +95,7 @@ import kotlin.math.ceil
 
 private val RULER_HEIGHT = 16.dp
 private val TITLE_LANE = 20.dp
+private val BLUR_LANE = 20.dp
 private val CAMERA_LANE = 16.dp
 private val KEY_SIZE = 9.dp
 private val KEY_GRAB = 6.dp
@@ -126,6 +127,8 @@ internal sealed interface Hit {
 	data class Body(val index: Int) : Hit
 	data class Title(val index: Int) : Hit
 	data class TitleEdge(val index: Int, val atEnd: Boolean) : Hit
+	data class Blur(val index: Int) : Hit
+	data class BlurEdge(val index: Int, val atEnd: Boolean) : Hit
 	data class CameraKey(val ref: KeyRef) : Hit
 }
 
@@ -145,26 +148,36 @@ private val Hit.title: Int?
 		else -> null
 	}
 
+private val Hit.blur: Int?
+	get() = when (this) {
+		is Hit.Blur -> index
+		is Hit.BlurEdge -> index
+		else -> null
+	}
+
 private fun cursor(hit: Hit): PointerIcon = when {
 	Editor.blade && hit is Hit.Body -> PointerIcon.Crosshair
-	hit is Hit.Edge || hit is Hit.TitleEdge -> PointerIcon.Crosshair
-	hit is Hit.Grip || hit is Hit.Title || hit is Hit.CameraKey -> PointerIcon.Hand
+	hit is Hit.Edge || hit is Hit.TitleEdge || hit is Hit.BlurEdge -> PointerIcon.Crosshair
+	hit is Hit.Grip || hit is Hit.Title || hit is Hit.Blur || hit is Hit.CameraKey -> PointerIcon.Hand
 	else -> PointerIcon.Default
 }
 
 internal class Layout(
 	val clips: List<TimelineClip>,
 	val titles: List<TimelineTitle>,
+	val blurs: List<TimelineBlur>,
 	val pixelsPerTick: Float,
 	val rulerHeight: Float,
 	val titleHeight: Float,
+	val blurHeight: Float,
 	val cameraHeight: Float,
 	val edgeGrab: Float,
 	val gripHeight: Float,
 	val keyGrab: Float,
 ) {
 	val starts: IntArray = starts(clips)
-	val cameraTop: Float get() = rulerHeight + titleHeight
+	val blurTop: Float get() = rulerHeight + titleHeight
+	val cameraTop: Float get() = blurTop + blurHeight
 	val clipTop: Float get() = cameraTop + cameraHeight
 
 	fun keyX(clip: Int, tick: Int): Float = (starts[clip] + clips[clip].timelineOffset(tick)) * pixelsPerTick
@@ -199,7 +212,16 @@ internal class Layout(
 			}
 			return best ?: Hit.Ruler
 		}
-		if (position.y < clipTop) {
+		if (position.y >= blurTop && position.y < cameraTop) {
+			for (index in blurs.indices.reversed()) {
+				val left = blurs[index].start * pixelsPerTick
+				val right = blurs[index].end * pixelsPerTick
+				if (position.x !in left..right) continue
+				return edgeHit(left, right, position.x)?.let { Hit.BlurEdge(index, it) } ?: Hit.Blur(index)
+			}
+			return Hit.Ruler
+		}
+		if (position.y < blurTop) {
 			for (index in titles.indices.reversed()) {
 				val left = titles[index].start * pixelsPerTick
 				val right = titles[index].end * pixelsPerTick
@@ -256,7 +278,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 		val zoom by animateFloatAsState(Editor.zoom, panelMotion())
 		val pixelsPerTick = viewportPx / total * zoom
 		val layout = with(density) {
-			Layout(project.clips, project.titles, pixelsPerTick, RULER_HEIGHT.toPx(), TITLE_LANE.toPx(), CAMERA_LANE.toPx(), EDGE_GRAB.toPx(), GRIP_HEIGHT.toPx(), KEY_GRAB.toPx())
+			Layout(project.clips, project.titles, project.blurs, pixelsPerTick, RULER_HEIGHT.toPx(), TITLE_LANE.toPx(), BLUR_LANE.toPx(), CAMERA_LANE.toPx(), EDGE_GRAB.toPx(), GRIP_HEIGHT.toPx(), KEY_GRAB.toPx())
 		}
 		val current by rememberUpdatedState(layout)
 		var dragging by remember { mutableStateOf<Int?>(null) }
@@ -272,7 +294,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 		val contentWidth = with(density) { (viewportPx * zoom).toDp() }
 		val selection = remember { Animatable(1f) }
 
-		LaunchedEffect(Editor.selected, Editor.marked, Editor.selectedTitle, Editor.selectedKey) {
+		LaunchedEffect(Editor.selected, Editor.marked, Editor.selectedTitle, Editor.selectedKey, Editor.selectedBlur) {
 			selection.snapTo(0f)
 			selection.animateTo(1f, tween(SELECT_MILLIS))
 		}
@@ -375,6 +397,8 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 									}
 									is Hit.Title -> dragTitle(hit.index, null, start) { current }
 									is Hit.TitleEdge -> dragTitle(hit.index, hit.atEnd, start) { current }
+									is Hit.Blur -> dragBlur(hit.index, null, start) { current }
+									is Hit.BlurEdge -> dragBlur(hit.index, hit.atEnd, start) { current }
 									is Hit.CameraKey -> dragKey(hit.ref, start) { current }
 								}
 							}
@@ -396,6 +420,10 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 					layout.titles.forEachIndexed { index, title ->
 						val highlight = if (Editor.selectedTitle == index) selection.value else 0f
 						drawTitle(layout, title, clipShape, highlight, accent)
+					}
+					layout.blurs.forEachIndexed { index, blur ->
+						val highlight = if (Editor.selectedBlur == index) selection.value else 0f
+						drawBlur(layout, blur, highlight)
 					}
 					layout.clips.forEachIndexed { index, clip ->
 						val highlight = if (index in Editor.clipSelection) selection.value else 0f
@@ -445,6 +473,15 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 							FontWeight.Medium,
 						)
 					}
+				}
+				layout.blurs.forEachIndexed { index, blur ->
+					val width = with(density) { ((blur.end - blur.start) * pixelsPerTick).toDp() }
+					if (width >= 32.dp) Label(
+						"Blur",
+						Modifier.offset { IntOffset((blur.start * pixelsPerTick).toInt(), layout.blurTop.toInt()) }
+							.padding(start = 7.dp, top = 3.dp).width(width - 12.dp),
+						Color.White, 10.sp, FontWeight.Medium,
+					)
 				}
 				layout.clips.forEachIndexed { index, clip ->
 					val width = with(density) { (clip.duration * pixelsPerTick).toDp() }
@@ -584,6 +621,33 @@ private suspend fun AwaitPointerEventScope.trim(hit: Hit.Edge, x: Float, layout:
 	Editor.finishTrim(before, hit.index, hit.atEnd)
 }
 
+private suspend fun AwaitPointerEventScope.dragBlur(index: Int, atEnd: Boolean?, start: Offset, layout: () -> Layout) {
+	Editor.selectedBlur = index
+	val before = Editor.blurs
+	val blur = before[index]
+	val pixelsPerTick = layout().pixelsPerTick
+	val total = maxOf(Editor.total, blur.end)
+	var moved = false
+	while (true) {
+		val change = awaitPointerEvent().changes.first()
+		if (change.changedToUp()) break
+		if (!moved && (change.position - start).getDistance() < DRAG_SLOP) continue
+		moved = true
+		val delta = ((change.position.x - start.x) / pixelsPerTick).toInt()
+		val next = when (atEnd) {
+			null -> {
+				val length = blur.end - blur.start
+				val from = Math.clamp((blur.start + delta).toLong(), 0, maxOf(total - length, 0))
+				blur.copy(start = from, end = from + length)
+			}
+			false -> blur.copy(start = Math.clamp((blur.start + delta).toLong(), 0, blur.end - 1))
+			true -> blur.copy(end = Math.clamp((blur.end + delta).toLong(), blur.start + 1, total))
+		}.normalized()
+		Editor.previewBlurs(before.toMutableList().apply { set(index, next) })
+	}
+	if (moved) Editor.finishBlurEdit(before) else Editor.seek(layout().timeAt(start.x))
+}
+
 private suspend fun AwaitPointerEventScope.dragTitle(index: Int, atEnd: Boolean?, start: Offset, layout: () -> Layout) {
 	Editor.selectedTitle = index
 	val before = Editor.titles
@@ -663,6 +727,25 @@ private fun DrawScope.drawRuler(layout: Layout, color: Color, density: Float, vi
 	while (tick * layout.pixelsPerTick < minOf(visible.endInclusive, size.width)) {
 		if (tick % TICKS_PER_SECOND != 0) drawRect(color.copy(alpha = 0.2f), Offset(tick * layout.pixelsPerTick, layout.rulerHeight - 2 * density), Size(density, 2 * density))
 		tick++
+	}
+}
+
+private fun DrawScope.drawBlur(layout: Layout, blur: TimelineBlur, highlight: Float) {
+	val left = blur.start * layout.pixelsPerTick
+	val width = maxOf((blur.end - blur.start) * layout.pixelsPerTick - CLIP_GAP.toPx(), 1f)
+	val height = layout.blurHeight - CLIP_GAP.toPx()
+	val top = layout.blurTop
+	val purple = Color(0xFF9169D8)
+	val radius = 5.dp.toPx()
+	drawRoundRect(purple.copy(alpha = 0.82f), Offset(left, top), Size(width, height), CornerRadius(radius, radius))
+	if (highlight > 0f) {
+		drawRoundRect(Color.White.copy(alpha = highlight), Offset(left, top), Size(width, height), CornerRadius(radius, radius), style = Stroke(1.dp.toPx()))
+		val gripWidth = 4.dp.toPx()
+		val gripHeight = minOf(18.dp.toPx(), height - 4.dp.toPx()).coerceAtLeast(4.dp.toPx())
+		val gripTop = top + (height - gripHeight) / 2f
+		val gripColor = Color.White.copy(alpha = 0.95f * highlight)
+		drawRoundRect(gripColor, Offset(left + 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
+		drawRoundRect(gripColor, Offset(left + width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
 	}
 }
 
