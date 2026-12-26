@@ -77,7 +77,7 @@ private const val MAX_PROJECT_NAME = 64
 
 @Composable
 internal fun EditorPages() {
-	val exporting = Editor.exportPage && Editor.clips.isNotEmpty()
+	val exporting = (Editor.exportPage && Editor.clips.isNotEmpty()) || EditorExport.overlayVisible()
 	var exportStatus by remember { mutableStateOf(EditorExport.status()) }
 	LaunchedEffect(exporting) {
 		if (exporting) {
@@ -135,7 +135,7 @@ internal fun EditorPages() {
 			}
 			TimelinePane(exporting, timelineHeight)
 		}
-		if (exporting) exportStatus?.let { ExportStatusPanel(it) }
+		if (EditorExport.overlayVisible()) exportStatus?.let { ExportStatusPanel(it) }
 	}
 }
 
@@ -153,12 +153,16 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 			Modifier.width(420.dp).background(theme.componentBackground).padding(22.dp),
 			verticalArrangement = Arrangement.spacedBy(12.dp),
 		) {
-			Label(
-				if (status.complete) "Export Complete" else "Exporting video",
-				color = theme.textColor,
-				size = 16.sp,
-				weight = FontWeight.SemiBold,
-			)
+			Row(verticalAlignment = Alignment.CenterVertically) {
+				Label(
+					if (status.complete) "Export Complete" else "Exporting video",
+					color = theme.textColor,
+					size = 16.sp,
+					weight = FontWeight.SemiBold,
+				)
+				Spacer(Modifier.weight(1f))
+				ActionButton("X", null) { EditorExport.dismiss() }
+			}
 			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
 				val radius = CornerRadius(size.height / 2f, size.height / 2f)
 				drawRoundRect(theme.chipBackground, cornerRadius = radius)
@@ -178,7 +182,10 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 			}
 			Label(status.message, color = theme.textColorSecondary, size = 11.sp)
 			if (status.complete) {
-				ActionButton("Open Folder", "folder", Modifier.fillMaxWidth(), primary = true) { Editor.openExportFolder() }
+				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+					ActionButton("Open Folder", "folder", Modifier.weight(1f), primary = true) { Editor.openExportFolder() }
+					ActionButton("Close", "x", Modifier.weight(1f)) { EditorExport.dismiss() }
+				}
 			} else {
 				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					ActionButton(if (status.paused) "Resume" else "Pause", if (status.paused) "play" else "pause", Modifier.weight(1f)) { EditorExport.togglePause() }

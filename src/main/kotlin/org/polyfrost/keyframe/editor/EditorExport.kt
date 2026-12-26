@@ -52,8 +52,18 @@ object EditorExport {
 	private var finishing = false
 	private var userPaused = false
 	private var finalStatus: EditorExportStatus? = null
+	@Volatile private var panelVisible = false
+
+	internal fun overlayVisible(): Boolean = panelVisible
+
+	fun dismiss() {
+		panelVisible = false
+		finalStatus = null
+		Editor.exportPage = false
+	}
 
 	internal fun status(): EditorExportStatus? {
+		if (!panelVisible) return null
 		val active = job ?: return finalStatus
 		val totalFrames = active.clips.sumOf { exportFrames(it.length, active.settings.fps, it.speed) }.coerceAtLeast(1)
 		if (finishing) return EditorExportStatus(1f, totalFrames, totalFrames, 0.0, null, "Finalizing MP4...", userPaused, false)
@@ -82,6 +92,8 @@ object EditorExport {
 	}
 
 	fun cancel() {
+		panelVisible = false
+		Editor.exportPage = false
 		val active = job ?: return
 		job = null
 		finishing = false
@@ -106,6 +118,7 @@ object EditorExport {
 		val free = freeBytes(settings.outputDir)
 		if (free < needed) return "Not enough disk space: this video needs about ${needed shr 20} MB and only ${free shr 20} MB is free. Free some up or pick another output folder"
 		val stem = Editor.projectName
+		panelVisible = true
 		finalStatus = null
 		finishing = false
 		userPaused = false
@@ -173,6 +186,7 @@ object EditorExport {
 	}
 
 	private fun abort(job: Job) {
+		panelVisible = false
 		this.job = null
 		finishing = false
 		userPaused = false
@@ -200,6 +214,7 @@ object EditorExport {
 				this.job = null
 				finishing = false
 				finalStatus = null
+				panelVisible = false
 				LOGGER.warn("Could not finalize single-clip export", e)
 				Notifications.error("Keyframe", hideHome("Could not finalize export: ${e.message}"))
 				clean(job, preserveLog = true)
@@ -224,6 +239,7 @@ object EditorExport {
 					finalStatus = EditorExportStatus(1f, total, total, 0.0, 0, "Export Complete", false, true)
 				} else {
 					finalStatus = null
+					panelVisible = false
 					if (!failedWithLog(job)) clean(job, preserveLog = true)
 					Notifications.error("Keyframe", hideHome("Could not join the parts: ${failure.lines().last().take(200)}. They are in ${job.parts}"))
 				}

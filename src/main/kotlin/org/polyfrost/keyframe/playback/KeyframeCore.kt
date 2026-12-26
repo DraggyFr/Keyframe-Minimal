@@ -65,7 +65,7 @@ private const val ROLL_BUDGET_NANOS = 25_000_000L
 private const val CATCH_UP_GAP_NANOS = 500_000L
 private const val SETTLE_TICKS = 5
 private val CARRIED_TYPES = setOf(ReplayFile.SNAPSHOT, ReplayFile.SCREEN_TRANSITION, ReplayFile.SCREEN_STATE, ReplayFile.CHANNEL, ReplayFile.CHAT_HISTORY)
-private const val CHECKPOINT_TICKS = 200
+private const val CHECKPOINT_TICKS = 80
 private const val MAX_CHECKPOINTS = 256
 private const val SKIP_AHEAD_TICKS = 600
 

@@ -239,6 +239,7 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 				Editor.menu?.let { ContextMenuLayer(it) }
 				Crossfade(Editor.deleting, animationSpec = tween(FADE_MILLIS)) { if (it != null) DeleteDialog(it) }
 				if (Editor.shortcuts) ShortcutsDialog { Editor.shortcuts = false }
+				if (Editor.preloading) ImportStatusPanel()
 			}
 		}
 	}
@@ -685,6 +686,36 @@ private fun DeleteDialog(infos: List<RecordingInfo>) {
 	}
 }
 
+
+@Composable
+private fun ImportStatusPanel() {
+	val theme = OneConfigTheme.current
+	val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
+	Box(
+		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 0.97f)),
+		contentAlignment = Alignment.Center,
+	) {
+		Column(
+			Modifier.width(DIALOG_WIDTH).background(theme.componentBackground).padding(22.dp),
+			verticalArrangement = Arrangement.spacedBy(12.dp),
+			horizontalAlignment = Alignment.CenterHorizontally,
+		) {
+			Label("Importing Replay...", color = theme.textColor, size = 16.sp, weight = FontWeight.SemiBold)
+			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+				val radius = CornerRadius(size.height / 2f, size.height / 2f)
+				drawRoundRect(theme.chipBackground, cornerRadius = radius)
+				if (progress > 0f) drawRoundRect(OneConfigTheme.accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
+			}
+			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+				Label("${(progress * 100).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
+				Spacer(Modifier.weight(1f))
+				Label("Decoding into memory", color = theme.textColorSecondary, size = 10.sp)
+			}
+			ActionButton("Cancel", null, Modifier.fillMaxWidth()) { Editor.cancelPreload() }
+		}
+	}
+}
+
 private val PREVIEW_WIDTH = 64.dp
 
 internal fun previewThumbnail(info: RecordingInfo): Thumbnail? {
@@ -776,25 +807,6 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 			BlurHandles(crop.aspect, Modifier.fillMaxSize())
 			TitleHandles(crop.aspect, Modifier.fillMaxSize())
 
-			if (Editor.preloading) {
-				Box(Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 0.97f)), contentAlignment = Alignment.Center) {
-					Column(
-						Modifier.fillMaxWidth(0.72f).background(theme.componentBackground).padding(18.dp),
-						horizontalAlignment = Alignment.CenterHorizontally,
-					) {
-						Label("Importing replay...", color = theme.textColor, size = 13.sp, weight = FontWeight.Medium)
-						val progressAccent = OneConfigTheme.accent
-						val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
-						Canvas(Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp)) {
-							val radius = CornerRadius(size.height / 2f, size.height / 2f)
-							drawRoundRect(theme.chipBackground, cornerRadius = radius)
-							if (progress > 0f) drawRoundRect(progressAccent, size = Size(size.width * progress, size.height), cornerRadius = radius)
-						}
-						Label("${(progress * 100).toInt()}%", Modifier.padding(top = 6.dp), theme.textColorSecondary, 10.sp)
-						ActionButton("Cancel", null, Modifier.fillMaxWidth().padding(top = 12.dp)) { Editor.cancelPreload() }
-					}
-				}
-			}
 			val message = "Add a recording to start editing".takeIf { Editor.clips.isEmpty() }
 			Crossfade(message, animationSpec = tween(FADE_MILLIS)) { if (it != null) PreviewMessage(it) }
 			AnimatedVisibility(Editor.flying, Modifier.align(Alignment.BottomCenter).padding(8.dp), fadeIn(tween(FADE_MILLIS)), fadeOut(tween(FADE_MILLIS))) {

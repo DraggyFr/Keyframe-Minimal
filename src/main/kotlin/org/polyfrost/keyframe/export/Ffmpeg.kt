@@ -188,7 +188,7 @@ object Ffmpeg {
 		}
 		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}"))
 		addAll(encodeArgs(settings, if (totalFrames > 0) totalFrames.toDouble() / settings.fps else 0.0))
-		addAll(listOf("-fps_mode", "cfr"))
+		addAll(listOf("-fps_mode", "cfr", "-r", "${settings.fps}"))
 		addAll(listOf("-f", "matroska", output.toString()))
 	}
 
@@ -249,6 +249,9 @@ object Ffmpeg {
 			settings.encoder.qualityArgs.replace("{q}", "${settings.quality}").replace("{qindex}", "${settings.quality * 4}").replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}")
 		}
 		addAll(splitArgs(rate))
+		if (settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC) {
+			addAll(listOf("-preset", "veryfast", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
+		}
 		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
 		addAll(splitArgs(settings.extraArgs))
 		// Put the cap after user-supplied options so maxrate/VBV can't be accidentally bypassed.

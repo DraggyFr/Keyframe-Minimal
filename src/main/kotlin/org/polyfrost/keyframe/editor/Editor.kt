@@ -143,6 +143,8 @@ object Editor {
 		private set
 	var preloading by mutableStateOf(false)
 		private set
+	private var pendingImportSeek: Int? = null
+	private var preloadingClips: List<TimelineClip>? = null
 	private var selectedClip by mutableStateOf<Int?>(null)
 	private var selectedTitleIndex by mutableStateOf<Int?>(null)
 	private var selectedKeyRef by mutableStateOf<KeyRef?>(null)
@@ -276,7 +278,8 @@ object Editor {
 			clips.lastIndex
 		}
 		selected = index
-		seek(startTime(clips, index))
+		val destination = startTime(clips, index)
+		if (preloading) pendingImportSeek = destination else seek(destination)
 	}
 
 	fun openElsewhere(open: () -> Unit) {
@@ -331,6 +334,8 @@ object Editor {
 		ReplayPreloader.clear()
 		preloadProgress = null
 		preloading = false
+		pendingImportSeek = null
+		preloadingClips = null
 		HudManager.viewport = null
 		KeyframeConfig.save()
 	}
@@ -358,6 +363,7 @@ object Editor {
 
 	private fun update() {
 		val mc = Minecraft.getInstance()
+		if (preloading) return
 		val file = pendingFile
 		if (file != null) {
 			if (!Keyframe.active && mc.level == null) startPreview(file)
@@ -518,6 +524,11 @@ object Editor {
 	}
 
 	fun scrub(time: Int) {
+		if (preloading) {
+			pendingImportSeek = time
+			movePlayhead(time)
+			return
+		}
 		scrubbing = true
 		movePlayhead(time)
 	}
@@ -533,6 +544,12 @@ object Editor {
 	}
 
 	fun seek(time: Int) {
+		if (preloading) {
+			scrubbing = false
+			movePlayhead(time)
+			pendingImportSeek = time
+			return
+		}
 		scrubbing = false
 		detour = null
 		frozen = false
@@ -561,33 +578,67 @@ object Editor {
 	fun add(info: RecordingInfo) = add(listOf(info))
 
 	fun add(infos: List<RecordingInfo>) {
+		val files = infos.map { it.path }.distinct()
+		val before = clips
+		if (files.isNotEmpty()) {
+			stop()
+			pendingFile = null
+			preloading = true
+			preloadProgress = 0f
+			preloadingClips = before
+			pendingImportSeek = null
+		}
 		val added = infos.flatMap { info ->
 			info.clips.ifEmpty { listOf(Clip(info.firstTick, info.lastTick)) }.map { TimelineClip(info.fileName, it.start, it.end) }
 		}
 		commitClips(clips + added)
 		selected = clips.lastIndex
-		val files = infos.map { it.path }.distinct()
 		if (files.isNotEmpty()) {
 			val client = Minecraft.getInstance()
-			preloading = true
-			preloadProgress = 0f
-			ReplayPreloader.preload(files) { value ->
-				client.execute {
-					preloadProgress = value.coerceIn(0f, 1f)
-					if (value >= 1f) {
-						preloading = false
+			pendingImportSeek = null
+			ReplayPreloader.preload(
+				files,
+				onProgress = { value ->
+					client.execute {
+						if (!preloading) return@execute
+						preloadProgress = value.coerceIn(0f, 1f)
+						if (value >= 1f) {
+							preloading = false
 						preloadProgress = null
+						preloadingClips = null
+						val destination = pendingImportSeek
+						pendingImportSeek = null
+						if (destination != null) seek(destination)
 					}
-				}
-			}
+					}
+				},
+				onFailure = { path, reason ->
+					client.execute {
+						if (!preloading) return@execute
+						val previous = preloadingClips
+					preloading = false
+					preloadProgress = null
+					preloadingClips = null
+					pendingImportSeek = null
+					previous?.let(::commitClips)
+					selected = null
+					Notifications.error("Keyframe", hideHome("Could not fully decode ${path.fileName}: $reason. The recording was not added."))
+					}
+				},
+			)
 		}
 	}
 
 	fun cancelPreload() {
 		if (!preloading) return
 		ReplayPreloader.cancel()
+		val previous = preloadingClips
 		preloading = false
 		preloadProgress = null
+		preloadingClips = null
+		pendingImportSeek = null
+		previous?.let(::commitClips)
+		selected = null
 	}
 
 	val worlds: List<String> get() = library.map { it.world }.filter { it.isNotEmpty() }.distinct().sorted()

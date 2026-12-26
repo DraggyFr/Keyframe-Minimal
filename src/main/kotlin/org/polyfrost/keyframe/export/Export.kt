@@ -379,11 +379,7 @@ object Export {
 	*///?} else {
 	
 	@JvmStatic
-	fun presentPreview(): Boolean {
-		val session = session ?: return true
-		session.preview.view?.let { GlDevice.createCommandEncoder().presentTexture(it) }
-		return false
-	}
+	fun presentPreview(): Boolean = true
 	//?}
 
 	fun titleSeconds(): Float? = session?.takeIf { it.frame >= 0 }?.let { it.frame.toFloat() / it.settings.renderFps }

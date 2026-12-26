@@ -1,6 +1,5 @@
 package org.polyfrost.keyframe.recording
 
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -50,7 +49,11 @@ internal object ReplayPreloader {
 
 	fun cached(path: Path): ByteArray? = current(path)?.bytes
 
-	fun preload(paths: List<Path>, onProgress: (Float) -> Unit) {
+	fun preload(
+		paths: List<Path>,
+		onProgress: (Float) -> Unit,
+		onFailure: (Path, String) -> Unit = { _, _ -> },
+	) {
 		val unique = paths.map { it.toAbsolutePath().normalize() }.distinct()
 		if (unique.isEmpty()) {
 			onProgress(1f)
@@ -60,6 +63,7 @@ internal object ReplayPreloader {
 		thread(name = "Keyframe Replay Preloader", isDaemon = true) {
 			if (generation.get() != token) return@thread
 			loading = true
+			var succeeded = false
 			try {
 				val sizes = unique.associateWith { path -> runCatching { Files.size(path) }.getOrDefault(0L) }
 				val total = sizes.values.sum().coerceAtLeast(1L)
@@ -67,7 +71,13 @@ internal object ReplayPreloader {
 				unique.forEach { path ->
 					if (generation.get() != token) return@thread
 					val size = sizes[path] ?: 0L
-					if (current(path) == null && size > 0L) {
+					if (size <= 0L) {
+						if (generation.get() == token) onFailure(path, "The recording is empty or unavailable")
+						return@thread
+					}
+					val cached = current(path)
+					if (cached?.decoded == null) {
+						cached?.let { if (entries.remove(path, it)) usedBytes.addAndGet(-it.cost) }
 						val available = (budgetBytes - usedBytes.get()).coerceAtLeast(0L)
 						val decoded = try {
 							predecodeReplay(
@@ -79,45 +89,28 @@ internal object ReplayPreloader {
 									onProgress(now.toFloat() / total)
 								},
 							)
-						} catch (_: IOException) {
-							null
+						} catch (e: IOException) {
+							if (generation.get() == token) onFailure(path, e.message ?: "Could not decode the recording")
+							return@thread
 						}
 						if (generation.get() != token) return@thread
-						val modified = Files.getLastModifiedTime(path).toMillis()
-						val entry = if (decoded != null && decoded.memoryBytes <= available) {
-							Entry(null, decoded, modified, size, decoded.memoryBytes)
-						} else if (size <= available) {
-							try {
-								val out = ByteArrayOutputStream(size.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-								Files.newInputStream(path).buffered().use { input ->
-										val buffer = ByteArray(1 shl 20)
-										var read: Int
-										while (input.read(buffer).also { read = it } >= 0) {
-											if (generation.get() != token) return@thread
-											if (read == 0) continue
-											out.write(buffer, 0, read)
-											completed = (completed + read).coerceAtMost(total)
-											onProgress(completed.toFloat() / total)
-										}
-								}
-								val bytes = out.toByteArray()
-								Entry(bytes, null, modified, bytes.size.toLong(), bytes.size.toLong())
-							} catch (_: IOException) {
-								null
-							}
-						} else null
-						if (entry != null && generation.get() == token && entries.putIfAbsent(path, entry) == null) {
-							usedBytes.addAndGet(entry.cost)
+						if (decoded == null) {
+							onFailure(path, "The decoded replay exceeds the available in-memory preload budget")
+							return@thread
 						}
+						val modified = Files.getLastModifiedTime(path).toMillis()
+						val entry = Entry(null, decoded, modified, size, decoded.memoryBytes)
+						if (entries.putIfAbsent(path, entry) == null) usedBytes.addAndGet(entry.cost)
 					}
 					if (generation.get() != token) return@thread
 					completed = (completed + size).coerceAtMost(total)
 					onProgress(completed.toFloat() / total)
 				}
+				succeeded = true
 			} finally {
 				if (generation.get() == token) {
 					loading = false
-					onProgress(1f)
+					if (succeeded) onProgress(1f)
 				}
 			}
 		}
