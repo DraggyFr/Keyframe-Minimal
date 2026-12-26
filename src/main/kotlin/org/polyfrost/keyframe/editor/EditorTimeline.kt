@@ -30,6 +30,7 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -400,6 +401,21 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 						val highlight = if (index in Editor.clipSelection) selection.value else 0f
 						drawClip(layout, index, clip, clipShape, lerp(clipColor, accent.copy(alpha = 0.45f), highlight), highlight, accent, secondary, dragging == index, visible)
 					}
+					for (index in 0 until layout.clips.lastIndex) {
+						val first = layout.clips[index]
+						val second = layout.clips[index + 1]
+						if (first.file == second.file && first.end == second.start) {
+							val seam = layout.left(index + 1)
+							val top = layout.clipTop
+							val height = minOf(18.dp.toPx(), size.height - top)
+							val edge = accent.copy(alpha = 0.95f)
+							val halfGap = CLIP_GAP.toPx() / 2f + 1.dp.toPx()
+							drawLine(edge, Offset(seam - halfGap, top + 2.dp.toPx()), Offset(seam - halfGap, top + height), 2.dp.toPx())
+							drawLine(edge, Offset(seam + halfGap, top + 2.dp.toPx()), Offset(seam + halfGap, top + height), 2.dp.toPx())
+							drawLine(edge, Offset(seam - halfGap, top + height), Offset(seam - halfGap + 4.dp.toPx(), top + height), 2.dp.toPx())
+							drawLine(edge, Offset(seam + halfGap, top + height), Offset(seam + halfGap - 4.dp.toPx(), top + height), 2.dp.toPx())
+						}
+					}
 					drawCrossfades(layout, accent)
 					drawCameraLane(layout, Editor.selectedKey, selection.value, accent, secondary)
 					if (project.range != null) drawExportRange(layout, exportRange(project), accent)
@@ -445,12 +461,30 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 						)
 					}
 				}
-				Box(
-					Modifier.offset { IntOffset((Editor.playhead * pixelsPerTick).toInt(), 0) }
-						.width(2.dp)
-						.fillMaxHeight()
-						.background(accent),
-				)
+				Canvas(
+					Modifier.offset {
+						val half = with(density) { 5.dp.roundToPx() }
+						IntOffset((Editor.playhead * pixelsPerTick).toInt() - half, 0)
+					}.width(10.dp).fillMaxHeight(),
+				) {
+					val centerX = size.width / 2f
+					val stroke = 3.dp.toPx()
+					drawLine(accent, Offset(centerX, 0f), Offset(centerX, size.height), stroke)
+					val topMarker = Path().apply {
+						moveTo(0f, 0f)
+						lineTo(size.width, 0f)
+						lineTo(centerX, 7.dp.toPx())
+						close()
+					}
+					val bottomMarker = Path().apply {
+						moveTo(0f, size.height)
+						lineTo(size.width, size.height)
+						lineTo(centerX, size.height - 7.dp.toPx())
+						close()
+					}
+					drawPath(topMarker, accent)
+					drawPath(bottomMarker, accent)
+				}
 			}
 		}
 	}
@@ -639,7 +673,15 @@ private fun DrawScope.drawTitle(layout: Layout, title: TimelineTitle, shape: Sha
 	val outline = shape.createOutline(Size(width, height), layoutDirection, this)
 	translate(left, layout.rulerHeight) {
 		drawOutline(outline, TITLE_COLOR.copy(alpha = 0.75f))
-		if (highlight > 0f) drawOutline(outline, accent.copy(alpha = highlight), style = Stroke(1.dp.toPx()))
+		if (highlight > 0f) {
+			drawOutline(outline, accent.copy(alpha = highlight), style = Stroke(1.dp.toPx()))
+			val gripWidth = 4.dp.toPx()
+			val gripHeight = minOf(18.dp.toPx(), height - 4.dp.toPx()).coerceAtLeast(4.dp.toPx())
+			val gripTop = (height - gripHeight) / 2f
+			val gripColor = Color.White.copy(alpha = 0.95f * highlight)
+			drawRoundRect(gripColor, Offset(1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
+			drawRoundRect(gripColor, Offset(width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
+		}
 	}
 }
 
@@ -730,7 +772,15 @@ private fun DrawScope.drawClip(
 			}
 			drawFades(clip, width, height, layout)
 		}
-		if (highlight > 0f) drawOutline(outline, accent.copy(alpha = alpha * highlight), style = Stroke(1.dp.toPx()))
+		if (highlight > 0f) {
+			drawOutline(outline, accent.copy(alpha = alpha * highlight), style = Stroke(1.dp.toPx()))
+			val gripWidth = 4.dp.toPx()
+			val gripHeight = minOf(24.dp.toPx(), height - 10.dp.toPx()).coerceAtLeast(4.dp.toPx())
+			val gripTop = (height - gripHeight) / 2f
+			val gripColor = Color.White.copy(alpha = 0.95f * alpha * highlight)
+			drawRoundRect(gripColor, Offset(1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
+			drawRoundRect(gripColor, Offset(width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
+		}
 	}
 }
 
