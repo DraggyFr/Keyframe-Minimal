@@ -187,7 +187,8 @@ object Ffmpeg {
 			addAll(listOf("-vf", filters.joinToString(",")))
 		}
 		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}", "-fps_mode", "cfr"))
-		addAll(encodeArgs(settings))
+		addAll(listOf("-fps_mode", "cfr"))
+		addAll(encodeArgs(settings, if (totalFrames > 0) totalFrames.toDouble() / settings.fps else 0.0))
 		addAll(listOf("-f", "matroska", output.toString()))
 	}
 
@@ -230,7 +231,7 @@ object Ffmpeg {
 	private fun outputFormat(settings: ExportSettings): List<String> =
 		listOfNotNull("format=${pixelFormat(settings.encoder, settings.colorFormat)}", "hwupload".takeIf { settings.encoder.vaapi })
 
-	private fun encodeArgs(settings: ExportSettings): List<String> = buildList {
+	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
 		val rate = if (settings.videoBitrate > 0) {
 			settings.encoder.bitrateArgs.replace("{b2}", "${settings.videoBitrate * 2}").replace("{b}", "${settings.videoBitrate}")
@@ -238,6 +239,12 @@ object Ffmpeg {
 			settings.encoder.qualityArgs.replace("{q}", "${settings.quality}").replace("{qindex}", "${settings.quality * 4}").replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}")
 		}
 		addAll(splitArgs(rate))
+		if (settings.maxFileSizeMb > 0 && durationSeconds > 0.0 && settings.videoBitrate <= 0) {
+			val totalBudget = settings.maxFileSizeMb.toDouble() * 1_000_000.0 * 8.0 * 0.88 / durationSeconds
+			val audioBudget = if (settings.audio) settings.audioKbps.toDouble() * 1_000.0 * settings.audioStreams else 0.0
+			val videoRate = (totalBudget - audioBudget).toLong().coerceAtLeast(128_000L)
+			addAll(listOf("-maxrate", videoRate.toString(), "-bufsize", videoRate.toString()))
+		}
 		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
 		addAll(splitArgs(settings.extraArgs))
 	}
@@ -275,7 +282,6 @@ object Ffmpeg {
 		addAll(listOf("-c:v", "copy"))
 		if (pcm != null) addAll(listOf("-c:a", settings.container.audioCodec, "-b:a", "${settings.audioKbps}k"))
 		if (pcm != null) addAll(audioTitleArgs(settings))
-		if (settings.maxFileSizeMb > 0) addAll(listOf("-fs", (settings.maxFileSizeMb.toLong() * 1_000_000L).toString()))
 		addAll(containerArgs(settings, output))
 	}
 
@@ -351,7 +357,8 @@ object Ffmpeg {
 			addAll(listOf("-c:a", settings.container.audioCodec, "-b:a", "${settings.audioKbps}k"))
 			addAll(audioTitleArgs(settings))
 		}
-		addAll(encodeArgs(settings))
+		addAll(encodeArgs(settings, durations.sum()))
+		addAll(listOf("-fps_mode", "cfr"))
 		addAll(containerArgs(settings, output))
 	}
 
