@@ -158,7 +158,7 @@ object EditorExport {
 		val command = if (crossfades.any { it > 0 } || job.settings.maxFileSizeMb > 0) {
 			val settings = job.settings.withBestEncoder(ffmpeg)
 			val durations = job.clips.map { exportFrames(it.length, settings.fps, it.speed).toDouble() / settings.fps }
-			Ffmpeg.transitionCommand(ffmpeg, parts, Ffmpeg.transitionGraph(durations, crossfades, settings), settings, joined)
+			Ffmpeg.transitionCommand(ffmpeg, parts, Ffmpeg.transitionGraph(durations, crossfades, settings), settings, joined, durations.sum())
 		} else {
 			Ffmpeg.concatCommand(ffmpeg, list, job.settings, joined)
 		}
