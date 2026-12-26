@@ -48,6 +48,7 @@ import org.polyfrost.keyframe.recording.ReplayRecord
 import org.polyfrost.keyframe.recording.ServerPacks
 import org.slf4j.LoggerFactory
 import java.io.IOException
+import java.nio.file.Files
 import java.nio.file.Path
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -64,6 +65,9 @@ import kotlin.math.ceil
 private const val ROLL_BUDGET_NANOS = 25_000_000L
 private const val CATCH_UP_GAP_NANOS = 500_000L
 private const val SETTLE_TICKS = 5
+private const val BAKED_CHECKPOINT_TICKS = 40
+private const val EXPORT_PRUNE_INTERVAL_TICKS = 200
+private const val EXPORT_HISTORY_TAIL_TICKS = 40
 private val CARRIED_TYPES = setOf(ReplayFile.SNAPSHOT, ReplayFile.SCREEN_TRANSITION, ReplayFile.SCREEN_STATE, ReplayFile.CHANNEL, ReplayFile.CHAT_HISTORY)
 private const val CHECKPOINT_TICKS = 80
 private const val MAX_CHECKPOINTS = 256
@@ -198,6 +202,77 @@ internal class Checkpoint(
 	val chat: ByteArray?,
 )
 
+/**
+ * Holds client-thread baked snapshots independently of a live replay session.
+ * The cache is bounded conservatively because each snapshot may reference many
+ * compressed chunks and packet payloads.
+ */
+internal object ReplayCheckpointCache {
+	private const val MAX_BYTES = 768L shl 20
+
+	private data class Entry(
+		val modified: Long,
+		val size: Long,
+		val checkpoints: List<Checkpoint>,
+		val cost: Long,
+	)
+
+	private val entries = LinkedHashMap<Path, Entry>(8, 0.75f, true)
+	private var cachedBytes = 0L
+
+	@Synchronized
+	fun store(file: Path, checkpoints: List<Checkpoint>) {
+		if (checkpoints.isEmpty()) return
+		val path = file.toAbsolutePath().normalize()
+		val metadata = runCatching { Files.getLastModifiedTime(path).toMillis() to Files.size(path) }.getOrNull() ?: return
+		val snapshots = checkpoints.toList()
+		val cost = snapshots.sumOf(::estimate)
+		if (cost <= 0L || cost > MAX_BYTES) return
+
+		entries.remove(path)?.let { cachedBytes -= it.cost }
+		while (cachedBytes + cost > MAX_BYTES && entries.isNotEmpty()) {
+			val iterator = entries.entries.iterator()
+			val oldest = iterator.next()
+			cachedBytes -= oldest.value.cost
+			iterator.remove()
+		}
+		entries[path] = Entry(metadata.first, metadata.second, snapshots, cost)
+		cachedBytes += cost
+	}
+
+	@Synchronized
+	fun load(file: Path): List<Checkpoint> {
+		val path = file.toAbsolutePath().normalize()
+		val entry = entries[path] ?: return emptyList()
+		val valid = runCatching {
+			Files.getLastModifiedTime(path).toMillis() == entry.modified && Files.size(path) == entry.size
+		}.getOrDefault(false)
+		if (!valid) {
+			entries.remove(path)
+			cachedBytes -= entry.cost
+			return emptyList()
+		}
+		return entry.checkpoints
+	}
+
+	@Synchronized
+	fun clear() {
+		entries.clear()
+		cachedBytes = 0L
+	}
+
+	private fun estimate(checkpoint: Checkpoint): Long {
+		val worldBytes = (checkpoint.world as? SavedWorld)?.let { world ->
+			world.chunks.values.sumOf { it.deflated.size.toLong() + 48L } +
+				world.frames.sumOf { it.size.toLong() + 24L }
+		} ?: 0L
+		val latestBytes = checkpoint.latest.values.sumOf { it.size.toLong() + 24L }
+		val carriedBytes = checkpoint.carried.values.sumOf { it.payload.size.toLong() + 48L }
+		val slotBytes = checkpoint.slots.values.sumOf { it.size.toLong() + 24L }
+		return worldBytes + latestBytes + carriedBytes + slotBytes + (checkpoint.chat?.size?.toLong() ?: 0L) + 512L
+	}
+}
+
 private fun carryKey(record: ReplayRecord): String? = when (record.type) {
 	ReplayFile.SNAPSHOT -> "snapshot"
 	ReplayFile.SCREEN_TRANSITION -> "transition"
@@ -305,6 +380,25 @@ abstract class KeyframeCore {
 	val tick: Int
 		get() = session?.tick ?: 0
 
+	val baking: Boolean
+		get() = session?.baking == true
+
+	val bakeComplete: Boolean
+		get() = session?.let { it.baking && it.tick >= it.bakeEndTick } == true
+
+	fun bakeProgress(): Float {
+		val active = session?.takeIf { it.baking } ?: return 0f
+		val length = (active.bakeEndTick - active.bakeStartTick).coerceAtLeast(1)
+		return ((active.tick - active.bakeStartTick).toFloat() / length).coerceIn(0f, 1f)
+	}
+
+	fun finishBaking(): Int {
+		val active = session?.takeIf { it.baking && it.tick >= it.bakeEndTick } ?: return 0
+		ReplayCheckpointCache.store(active.file, active.checkpoints)
+		active.baking = false
+		return active.checkpoints.size
+	}
+
 	private var animationTime = 0L
 	private var animationSampled = Util.getNanos()
 
@@ -390,6 +484,7 @@ abstract class KeyframeCore {
 		preview: Boolean = false,
 		entries: List<Int> = emptyList(),
 		worlds: List<Int> = emptyList(),
+		bakeCheckpoints: Boolean = false,
 	) {
 		val mc = Minecraft.getInstance()
 		check(session == null && mc.level == null) { "Keyframe starts only from outside a world" }
@@ -408,6 +503,15 @@ abstract class KeyframeCore {
 		ScreenReplay.begin(sideReader(session))
 		Voice.begin(sideReader(session), export != null)
 		skipToOrigin(session)
+		if (bakeCheckpoints && preview && export == null) {
+			session.baking = true
+			session.bakeStartTick = session.tick
+			session.bakeEndTick = clip.end
+			session.rollTo = clip.end
+			session.settle = 0
+		} else if (preview && export == null) {
+			session.checkpoints.addAll(ReplayCheckpointCache.load(file))
+		}
 		ServerPacks.replay(file, protocol, clip.start)
 		ConfigReplay.begin(file, protocol)
 		started()
@@ -563,9 +667,10 @@ abstract class KeyframeCore {
 	}
 
 	private fun checkpoint(session: Session) {
-		if (session.captureFailed || !loaded) return
+		if (!session.baking || session.captureFailed || !loaded) return
+		if (session.tick - session.bakeStartTick < BAKED_CHECKPOINT_TICKS) return
 		val previous = session.checkpoints.lastOrNull { it.tick <= session.tick }
-		if (previous != null && session.tick - previous.tick < CHECKPOINT_TICKS) return
+		if (previous != null && session.tick - previous.tick < BAKED_CHECKPOINT_TICKS) return
 		val world = try {
 			captureWorld(session.channel, previous?.world)
 		} catch (e: Exception) {
@@ -577,6 +682,20 @@ abstract class KeyframeCore {
 		val index = session.checkpoints.indexOfFirst { it.tick > session.tick }
 		if (index < 0) session.checkpoints += checkpoint else session.checkpoints.add(index, checkpoint)
 		if (session.checkpoints.size > MAX_CHECKPOINTS) session.checkpoints.removeAll(session.checkpoints.filterIndexed { i, _ -> i % 2 == 1 }.toSet())
+	}
+
+	private fun pruneExportHistory(session: Session) {
+		if (session.tick - session.lastPruneTick < EXPORT_PRUNE_INTERVAL_TICKS) return
+		val cutoff = session.tick - EXPORT_HISTORY_TAIL_TICKS
+		// Export is forward-only: old restore snapshots and carried packet state are
+		// no longer needed. Keep the reader's pending future record untouched.
+		session.checkpoints.removeAll { it.tick < cutoff }
+		session.badWorlds.removeAll { it < cutoff }
+		session.latest.clear()
+		session.carried.entries.removeAll { it.value.tick < cutoff }
+		Puppet.knownSlots.clear()
+		WorldCapture.pruneSpawnData()
+		session.lastPruneTick = session.tick
 	}
 
 	private fun carry(session: Session, record: ReplayRecord) {
@@ -657,7 +776,7 @@ abstract class KeyframeCore {
 		ScreenReplay.flush()
 
 		if (session.tick < session.rollTo) {
-			if (session.preview && loaded && jumpAhead(session)) return
+			if (session.preview && !session.baking && loaded && jumpAhead(session)) return
 			val deadline = System.nanoTime() + ROLL_BUDGET_NANOS
 			do advance(session) while (session.tick < session.rollTo && System.nanoTime() < deadline)
 			return
@@ -703,7 +822,8 @@ abstract class KeyframeCore {
 
 	private fun advance(session: Session) {
 		advanceRecords(session)
-		if (session.preview) checkpoint(session)
+		if (session.preview && session.baking) checkpoint(session)
+		if (session.export != null) pruneExportHistory(session)
 	}
 
 	private fun advanceRecords(session: Session) {
@@ -821,6 +941,10 @@ abstract class KeyframeCore {
 		var rewound = false
 		var worldChanged = false
 		var captureFailed = false
+		var baking = false
+		var bakeStartTick = clip.start
+		var bakeEndTick = clip.end
+		var lastPruneTick = clip.start
 		val checkpoints = ArrayList<Checkpoint>()
 		val badWorlds = HashSet<Int>()
 		var latest = LinkedHashMap<Int, ByteArray>()
