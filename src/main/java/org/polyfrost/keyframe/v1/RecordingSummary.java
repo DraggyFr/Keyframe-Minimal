@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @since 1.0.0-rc.24
  */
+// This public Java value type preserves the stable Java ABI used by third-party mods.
 @SuppressWarnings("PreferKotlin")
 public final class RecordingSummary {
 	private final String name;
