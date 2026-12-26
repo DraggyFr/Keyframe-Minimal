@@ -932,6 +932,10 @@ internal fun ExportFooter() {
 			lines = 2,
 		)
 	}
+	Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PANEL_GAP)) {
+		ActionButton("Set Desktop", "monitor", Modifier.weight(1f)) { Editor.setDesktopExportFolder() }
+		ActionButton("Open Folder", "folder", Modifier.weight(1f)) { Editor.openExportFolder() }
+	}
 	ActionButton("Export video", null, Modifier.fillMaxWidth(), Editor.clips.isNotEmpty() && problem == null, primary = true) { Editor.export() }
 }
 
