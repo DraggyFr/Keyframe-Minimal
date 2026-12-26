@@ -222,13 +222,13 @@ internal object ReplayCheckpointCache {
 	private var cachedBytes = 0L
 
 	@Synchronized
-	fun store(file: Path, checkpoints: List<Checkpoint>) {
-		if (checkpoints.isEmpty()) return
+	fun store(file: Path, checkpoints: List<Checkpoint>): Boolean {
+		if (checkpoints.isEmpty()) return false
 		val path = file.toAbsolutePath().normalize()
-		val metadata = runCatching { Files.getLastModifiedTime(path).toMillis() to Files.size(path) }.getOrNull() ?: return
+		val metadata = runCatching { Files.getLastModifiedTime(path).toMillis() to Files.size(path) }.getOrNull() ?: return false
 		val snapshots = checkpoints.toList()
 		val cost = estimate(snapshots)
-		if (cost <= 0L || cost > MAX_BYTES) return
+		if (cost <= 0L || cost > MAX_BYTES) return false
 
 		entries.remove(path)?.let { cachedBytes -= it.cost }
 		while (cachedBytes + cost > MAX_BYTES && entries.isNotEmpty()) {
@@ -239,6 +239,7 @@ internal object ReplayCheckpointCache {
 		}
 		entries[path] = Entry(metadata.first, metadata.second, snapshots, cost)
 		cachedBytes += cost
+		return true
 	}
 
 	@Synchronized
@@ -416,9 +417,9 @@ abstract class KeyframeCore {
 
 	fun finishBaking(): Int {
 		val active = session?.takeIf { it.baking && it.tick >= it.bakeEndTick } ?: return 0
-		ReplayCheckpointCache.store(active.file, active.checkpoints)
+		val stored = ReplayCheckpointCache.store(active.file, active.checkpoints)
 		active.baking = false
-		return active.checkpoints.size
+		return if (stored) active.checkpoints.size else 0
 	}
 
 	private var animationTime = 0L
