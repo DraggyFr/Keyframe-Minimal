@@ -368,14 +368,14 @@ object Export {
 	fun partialTick(): Float = session?.schedule?.partial() ?: 0f
 
 	@JvmStatic
-	fun acquireSurface(): Boolean {
-		val session = session ?: return true
-		return session.previewDirty.also { session.previewDirty = false }
-	}
+	// Keep Minecraft's normal window surface active during export. The centered
+	// editor progress card is the only user-facing export UI; swapping in the
+	// legacy preview texture hid that card behind a black status screen.
+	fun acquireSurface(): Boolean = true
 
 	//? if >=26.2 {
 	/*@JvmStatic
-	fun surfaceView(view: GpuTextureView): GpuTextureView = session?.preview?.view ?: view
+	fun surfaceView(view: GpuTextureView): GpuTextureView = view
 	*///?} else {
 	
 	@JvmStatic
