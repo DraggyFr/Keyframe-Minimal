@@ -1,4 +1,4 @@
-name: Keyframe 1.21.1 build
+name: Keyframe 1.21.1 build (Java 21)
 
 on:
   push:
