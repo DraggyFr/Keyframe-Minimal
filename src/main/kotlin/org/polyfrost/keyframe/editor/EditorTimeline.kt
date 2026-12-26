@@ -738,15 +738,13 @@ private fun DrawScope.drawBlur(layout: Layout, blur: TimelineBlur, highlight: Fl
 	val purple = Color(0xFF9169D8)
 	val radius = 5.dp.toPx()
 	drawRoundRect(purple.copy(alpha = 0.82f), Offset(left, top), Size(width, height), CornerRadius(radius, radius))
-	if (highlight > 0f) {
-		drawRoundRect(Color.White.copy(alpha = highlight), Offset(left, top), Size(width, height), CornerRadius(radius, radius), style = Stroke(1.dp.toPx()))
-		val gripWidth = 4.dp.toPx()
-		val gripHeight = minOf(18.dp.toPx(), height - 4.dp.toPx()).coerceAtLeast(4.dp.toPx())
-		val gripTop = top + (height - gripHeight) / 2f
-		val gripColor = Color.White.copy(alpha = 0.95f * highlight)
-		drawRoundRect(gripColor, Offset(left + 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
-		drawRoundRect(gripColor, Offset(left + width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
-	}
+	if (highlight > 0f) drawRoundRect(Color.White.copy(alpha = highlight), Offset(left, top), Size(width, height), CornerRadius(radius, radius), style = Stroke(1.dp.toPx()))
+	val gripWidth = 4.dp.toPx()
+	val gripHeight = minOf(18.dp.toPx(), height - 4.dp.toPx()).coerceAtLeast(4.dp.toPx())
+	val gripTop = top + (height - gripHeight) / 2f
+	val gripColor = Color.White.copy(alpha = if (highlight > 0f) 0.95f * highlight else 0.42f)
+	drawRoundRect(gripColor, Offset(left + 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
+	drawRoundRect(gripColor, Offset(left + width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
 }
 
 private fun DrawScope.drawTitle(layout: Layout, title: TimelineTitle, shape: Shape, highlight: Float, accent: Color) {
@@ -756,15 +754,13 @@ private fun DrawScope.drawTitle(layout: Layout, title: TimelineTitle, shape: Sha
 	val outline = shape.createOutline(Size(width, height), layoutDirection, this)
 	translate(left, layout.rulerHeight) {
 		drawOutline(outline, TITLE_COLOR.copy(alpha = 0.75f))
-		if (highlight > 0f) {
-			drawOutline(outline, accent.copy(alpha = highlight), style = Stroke(1.dp.toPx()))
-			val gripWidth = 4.dp.toPx()
-			val gripHeight = minOf(18.dp.toPx(), height - 4.dp.toPx()).coerceAtLeast(4.dp.toPx())
-			val gripTop = (height - gripHeight) / 2f
-			val gripColor = Color.White.copy(alpha = 0.95f * highlight)
-			drawRoundRect(gripColor, Offset(1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
-			drawRoundRect(gripColor, Offset(width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
-		}
+		if (highlight > 0f) drawOutline(outline, accent.copy(alpha = highlight), style = Stroke(1.dp.toPx()))
+		val gripWidth = 4.dp.toPx()
+		val gripHeight = minOf(18.dp.toPx(), height - 4.dp.toPx()).coerceAtLeast(4.dp.toPx())
+		val gripTop = (height - gripHeight) / 2f
+		val gripColor = Color.White.copy(alpha = if (highlight > 0f) 0.95f * highlight else 0.42f)
+		drawRoundRect(gripColor, Offset(1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
+		drawRoundRect(gripColor, Offset(width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
 	}
 }
 
@@ -855,15 +851,13 @@ private fun DrawScope.drawClip(
 			}
 			drawFades(clip, width, height, layout)
 		}
-		if (highlight > 0f) {
-			drawOutline(outline, accent.copy(alpha = alpha * highlight), style = Stroke(1.dp.toPx()))
-			val gripWidth = 4.dp.toPx()
-			val gripHeight = minOf(24.dp.toPx(), height - 10.dp.toPx()).coerceAtLeast(4.dp.toPx())
-			val gripTop = (height - gripHeight) / 2f
-			val gripColor = Color.White.copy(alpha = 0.95f * alpha * highlight)
-			drawRoundRect(gripColor, Offset(1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
-			drawRoundRect(gripColor, Offset(width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
-		}
+		if (highlight > 0f) drawOutline(outline, accent.copy(alpha = alpha * highlight), style = Stroke(1.dp.toPx()))
+		val gripWidth = 4.dp.toPx()
+		val gripHeight = minOf(24.dp.toPx(), height - 10.dp.toPx()).coerceAtLeast(4.dp.toPx())
+		val gripTop = (height - gripHeight) / 2f
+		val gripColor = Color.White.copy(alpha = alpha * if (highlight > 0f) 0.95f * highlight else 0.42f)
+		drawRoundRect(gripColor, Offset(1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
+		drawRoundRect(gripColor, Offset(width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
 	}
 }
 
