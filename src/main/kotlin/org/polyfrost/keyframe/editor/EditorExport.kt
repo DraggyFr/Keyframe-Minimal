@@ -24,8 +24,6 @@ import org.polyfrost.keyframe.export.withBestEncoder
 import org.polyfrost.keyframe.playback.Keyframe
 import org.polyfrost.keyframe.recording.Clip
 import org.polyfrost.keyframe.recording.Recorder
-import org.polyfrost.oneconfig.api.notifications.v1.NotificationType
-import org.polyfrost.oneconfig.api.platform.v1.DesktopHelper
 import org.polyfrost.oneconfig.api.notifications.v1.Notifications
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -33,15 +31,66 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import kotlin.concurrent.thread
+import kotlin.math.ceil
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.extension
 import kotlin.io.path.listDirectoryEntries
 
+internal data class EditorExportStatus(
+	val progress: Float,
+	val framesRendered: Int,
+	val totalFrames: Int,
+	val fps: Double,
+	val etaSeconds: Int?,
+	val message: String,
+	val paused: Boolean,
+	val complete: Boolean,
+)
+
 object EditorExport {
 	private val LOGGER = LoggerFactory.getLogger(KeyframeMod.MOD_ID)
 
 	private var job: Job? = null
+	private var finishing = false
+	private var finalStatus: EditorExportStatus? = null
+
+	fun status(): EditorExportStatus? {
+		val active = job ?: return finalStatus
+		val totalFrames = active.clips.sumOf { exportFrames(it.length, active.settings.fps, it.speed) }.coerceAtLeast(1)
+		if (finishing) return EditorExportStatus(1f, totalFrames, totalFrames, 0.0, null, "Finalizing MP4...", false, false)
+		var rendered = 0
+		active.clips.forEachIndexed { index, clip ->
+			if (partFile(active, index) != null) rendered += exportFrames(clip.length, active.settings.fps, clip.speed)
+		}
+		val currentIndex = (active.next - 1).takeIf { it in active.clips.indices && partFile(active, it) == null }
+		val current = if (currentIndex != null && Export.busy) Export.progressSnapshot() else null
+		if (currentIndex != null) rendered += current?.framesRendered ?: 0
+		rendered = rendered.coerceIn(0, totalFrames)
+		val fps = current?.fps ?: 0.0
+		val eta = if (fps > 0.0) ceil((totalFrames - rendered).coerceAtLeast(0) / fps).toInt() else null
+		val message = when {
+			currentIndex != null && current != null -> current.message
+			active.next == 0 -> "Preparing..."
+			active.next < active.clips.size -> "Preparing clip ${active.next + 1} of ${active.clips.size}..."
+			else -> "Finalizing MP4..."
+		}
+		return EditorExportStatus(rendered.toFloat() / totalFrames, rendered, totalFrames, fps, eta, message, current?.paused ?: false, false)
+	}
+
+	fun cancel() {
+		val active = job ?: return
+		job = null
+		finishing = false
+		try {
+			active.process?.destroyForcibly()?.waitFor()
+		} catch (_: Exception) {
+		}
+		if (Export.busy) Export.cancel()
+		if (!failedWithLog(active)) clean(active)
+		finalStatus = null
+		Editor.open()
+	}
 
 	fun start(full: Project, base: ExportSettings): String? {
 		val project = cropped(full)
@@ -54,6 +103,8 @@ object EditorExport {
 		val free = freeBytes(settings.outputDir)
 		if (free < needed) return "Not enough disk space: this video needs about ${needed shr 20} MB and only ${free shr 20} MB is free. Free some up or pick another output folder"
 		val stem = Editor.projectName
+		finalStatus = null
+		finishing = false
 		job = Job(project, settings, stem, settings.outputDir.resolve(".$stem-parts"))
 		return null
 	}
@@ -67,7 +118,7 @@ object EditorExport {
 	fun tick() {
 		val job = job ?: return
 		val mc = Minecraft.getInstance()
-		if (Keyframe.active || Export.busy || mc.level != null) return
+		if (finishing || Keyframe.active || Export.busy || mc.level != null) return
 
 		if (job.next > 0 && partFile(job, job.next - 1) == null) return abort(job)
 		if (job.next == job.clips.size) return finish(job)
@@ -79,7 +130,6 @@ object EditorExport {
 		val clip = job.clips[index]
 		val file = Recorder.replayFile(clip.file)
 		try {
-			if (job.clips.size > 1) Notifications.info("Keyframe", "Rendering part ${index + 1} of ${job.clips.size}")
 			Keyframe.start(file, partSettings(job, index), Clip(clip.start, clip.end), entries = Editor.info(clip)?.entries.orEmpty())
 		} catch (e: Exception) {
 			LOGGER.error("Could not render {}", clip.file, e)
@@ -120,12 +170,15 @@ object EditorExport {
 
 	private fun abort(job: Job) {
 		this.job = null
+		finishing = false
+		finalStatus = null
 		if (!failedWithLog(job)) clean(job)
 		Editor.open()
 	}
 
 	private fun finish(job: Job) {
-		this.job = null
+		if (finishing) return
+		finishing = true
 		val settings = job.settings
 		val mc = Minecraft.getInstance()
 		val parts = job.clips.indices.map { partFile(job, it)!! }
@@ -139,9 +192,15 @@ object EditorExport {
 			}
 			if (failure == null) clean(job) else LOGGER.warn(hideHome("Could not join the parts in ${job.parts}: $failure"))
 			mc.execute {
+				if (this.job !== job) return@execute
+				this.job = null
+				finishing = false
 				if (failure == null) {
-					Notifications.send("Keyframe", "Saved ${output.fileName}. Click to open the folder", NotificationType.SUCCESS, onClick = Runnable { DesktopHelper.open(output.parent.toFile()) })
+					val total = job.clips.sumOf { exportFrames(it.length, settings.fps, it.speed) }.coerceAtLeast(1)
+					finalStatus = EditorExportStatus(1f, total, total, 0.0, 0, "Export Complete", false, true)
 				} else {
+					finalStatus = null
+					if (!failedWithLog(job)) clean(job)
 					Notifications.error("Keyframe", hideHome("Could not join the parts: ${failure.lines().last().take(200)}. They are in ${job.parts}"))
 				}
 				Editor.open()
@@ -166,11 +225,18 @@ object EditorExport {
 			.redirectErrorStream(true)
 			.redirectOutput(log.toFile())
 			.start()
-		process.outputStream.close()
-		val exit = process.waitFor()
-		if (exit != 0) return Files.readString(log).trim().ifEmpty { "ffmpeg exited with code $exit" }
-		Files.move(joined, output, StandardCopyOption.ATOMIC_MOVE)
-		return null
+		job.process = process
+		return try {
+			process.outputStream.close()
+			val exit = process.waitFor()
+			if (exit != 0) Files.readString(log).trim().ifEmpty { "ffmpeg exited with code $exit" }
+			else {
+				Files.move(joined, output, StandardCopyOption.ATOMIC_MOVE)
+				null
+			}
+		} finally {
+			job.process = null
+		}
 	}
 
 	private fun partDir(job: Job, index: Int) = job.parts.resolve("$index")
@@ -198,6 +264,7 @@ object EditorExport {
 
 	private class Job(val project: Project, val settings: ExportSettings, val stem: String, val parts: Path) {
 		val clips: List<TimelineClip> get() = project.clips
+		@Volatile var process: Process? = null
 		var next = 0
 	}
 }
