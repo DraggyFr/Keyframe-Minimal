@@ -41,6 +41,14 @@ class ExportPreviewTest {
 	}
 
 	@Test
+	fun normalizedGuiScaleFollowsTheExportResolution() {
+		assertEquals(1, normalizedGuiScale(2, 720, 1080))
+		assertEquals(2, normalizedGuiScale(2, 1080, 1080))
+		assertEquals(3, normalizedGuiScale(2, 1440, 1080))
+		assertEquals(4, normalizedGuiScale(2, 2160, 1080))
+	}
+
+	@Test
 	fun statusOmitsTimeLeftWithoutARate() {
 		assertEquals(3, statusLines(0, 100, 0.0, 0.0, 0.0, 0.0, 0.0).size)
 	}
