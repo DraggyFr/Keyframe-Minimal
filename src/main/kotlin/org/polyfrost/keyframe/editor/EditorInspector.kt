@@ -467,7 +467,7 @@ private fun BlurInspector(index: Int, blur: TimelineBlur) {
 	BlurSlider(index, blur.width, 0.02f..1f, "Width") { copy(width = it) }
 	BlurSlider(index, blur.height, 0.02f..1f, "Height") { copy(height = it) }
 	SmallHeading("Blur strength")
-	BlurSlider(index, blur.radius, 1f..64f, "Blur radius", 1f) { copy(radius = it) }
+	BlurSlider(index, blur.radius.coerceIn(1f, 40f), 1f..40f, "Blur radius", 1f) { copy(radius = it) }
 	Label("Runs from ${formatTimecode(blur.start)} for ${formatTimecode(blur.end - blur.start)}. Drag the bar to move it and its edges to trim it.", Modifier.padding(top = 12.dp), muted(), 11.sp, lines = 3)
 	Row(Modifier.padding(top = 16.dp)) { ActionButton("Delete", "trash") { Editor.deleteSelected() } }
 }
