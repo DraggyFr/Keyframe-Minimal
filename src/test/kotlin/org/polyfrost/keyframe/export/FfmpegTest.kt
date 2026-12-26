@@ -221,6 +221,14 @@ class FfmpegTest {
 	}
 
 	@Test
+	fun `qsv h264 uses low latency flags and constant frame rate output`() {
+		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), settings(VideoEncoder.QSV_H264), Path.of("out.mkv"), totalFrames = 120).joinToString(" ")
+		assertContains(command, "-c:v h264_qsv")
+		assertContains(command, "-preset veryfast -look_ahead 0 -async_depth 1 -bf 0")
+		assertContains(command, "-fps_mode cfr -r 60")
+	}
+
+	@Test
 	fun `blank extra args and lossless quality add nothing`() {
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), settings(VideoEncoder.FFV1, extraArgs = "  "), Path.of("out.mkv"))
 		assertFalse("" in command)
