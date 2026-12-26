@@ -87,6 +87,28 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace clean :1.21.1-fabric:build
 
+      - name: Print Detekt findings after a failed build
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, json, os
+          candidates = glob.glob('build/polyfrost/*.sarif') + glob.glob('**/build/reports/detekt/*.sarif', recursive=True)
+          for path in candidates:
+              try:
+                  with open(path, encoding='utf-8') as handle:
+                      report = json.load(handle)
+              except (OSError, json.JSONDecodeError):
+                  continue
+              for run in report.get('runs', []):
+                  for item in run.get('results', []):
+                      location = (item.get('locations') or [{}])[0].get('physicalLocation', {})
+                      artifact = location.get('artifactLocation', {}).get('uri', 'unknown')
+                      line = location.get('region', {}).get('startLine', '?')
+                      rule = item.get('ruleId', 'detekt')
+                      message = item.get('message', {}).get('text', '').replace('\n', ' ')
+                      print(f'{artifact}:{line} [{rule}] {message}')
+          PY
       - name: Upload built JAR
         uses: actions/upload-artifact@v4
         with:
