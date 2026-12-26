@@ -131,7 +131,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	var shadowReplay = true
 
 	@Keybind(title = "Save Shadow Replay", description = "Saves the last few seconds as a clip, using your clip length. Tap twice to save twice as much", category = "Shadow Replay")
-	var saveKey: OneConfigKeybind = KeybindHelper.builder().key(InputConstants.KEY_F8).name("Save Shadow Replay").category("Keyframe").inScreens()
+	var saveKey: OneConfigKeybind = KeybindHelper.builder().name("Save Shadow Replay").category("Keyframe").inScreens()
 		.action(unlessTyping(ShadowReplay::saveLast)).register()
 
 	@Keybind(title = "Save last 15 seconds", description = "Saves the last 15 seconds as a clip, ignoring your clip length", category = "Shadow Replay")
@@ -142,6 +142,17 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	var save30Key: OneConfigKeybind = KeybindHelper.builder().name("Save last 30 seconds").category("Keyframe").inScreens()
 		.action(unlessTyping { ShadowReplay.save(30) }).register()
 
+	@Keybind(title = "Save last 60 seconds", description = "Saves exactly the last 60 seconds as a clip", category = "Shadow Replay")
+	var save60Key: OneConfigKeybind = KeybindHelper.builder().name("Save last 60 seconds").category("Keyframe").inScreens()
+		.action(unlessTyping { ShadowReplay.save(60) }).register()
+
+	@Keybind(title = "Save last 120 seconds", description = "Saves exactly the last 120 seconds as a clip", category = "Shadow Replay")
+	var save120Key: OneConfigKeybind = KeybindHelper.builder().name("Save last 120 seconds").category("Keyframe").inScreens()
+		.action(unlessTyping { ShadowReplay.save(120) }).register()
+
+	@Keybind(title = "Save last 240 seconds", description = "Saves exactly the last 240 seconds as a clip", category = "Shadow Replay")
+	var save240Key: OneConfigKeybind = KeybindHelper.builder().name("Save last 240 seconds").category("Keyframe").inScreens()
+		.action(unlessTyping { ShadowReplay.save(240) }).register()
 	@Keybind(title = "Pause Shadow Replay", description = "Stops Shadow Replay from keeping the last few seconds. Press again to resume", category = "Shadow Replay")
 	var pauseKey: OneConfigKeybind = KeybindHelper.builder().name("Pause Shadow Replay").category("Keyframe").inScreens()
 		.action(unlessTyping(ShadowReplay::togglePause)).register()
