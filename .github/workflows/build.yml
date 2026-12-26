@@ -61,13 +61,20 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Select Minecraft 1.21.1 Fabric target
+      - name: Select and materialize Minecraft 1.21.1 Fabric sources
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'stonecutter active "26.4-fabric"' stonecutter.gradle.kts
-          sed -i 's/stonecutter active "26.4-fabric"/stonecutter active "1.21.1-fabric"/' stonecutter.gradle.kts
+          chmod +x ./gradlew
+          ./gradlew --no-daemon "Set active project to 1.21.1-fabric"
           grep -F 'stonecutter active "1.21.1-fabric"' stonecutter.gradle.kts
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Select Minecraft 1.21.1 source branch"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Build mod
         shell: bash
