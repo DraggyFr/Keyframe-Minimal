@@ -31,6 +31,9 @@ import org.polyfrost.keyframe.recording.Thumbnails
 object PreviewTexture {
 	private var texture: GpuTexture? = null
 	private var view: GpuTextureView? = null
+	private var blurTexture: GpuTexture? = null
+	private var blurView: GpuTextureView? = null
+	private var blurred = false
 	internal var filled = false
 		private set
 
@@ -62,6 +65,7 @@ object PreviewTexture {
 		val encoder = GlDevice.createCommandEncoder()
 		if (!Editor.frozen && !Keyframe.loaded && !Keyframe.inMenu) {
 			filled = false
+			blurred = false
 			return
 		}
 		if (Editor.frozen || Keyframe.rolling) {
@@ -71,6 +75,25 @@ object PreviewTexture {
 		encoder.copyTextureToTexture(source, texture, 0, 0, 0, 0, 0, width, height)
 		//? if <1.21.11
 		makeOpaque(texture)
+		blurred = false
+		val selected = Editor.selectedBlur?.let(Editor.blurs::getOrNull)?.takeIf {
+			Keyframe.previewing && Editor.playhead in it.start until it.end && !Editor.away
+		}
+		if (selected != null) {
+			val left = (selected.x - selected.width / 2f).coerceIn(0f, 1f)
+			val top = (selected.y - selected.height / 2f).coerceIn(0f, 1f)
+			val right = (selected.x + selected.width / 2f).coerceIn(0f, 1f)
+			val bottom = (selected.y + selected.height / 2f).coerceIn(0f, 1f)
+			val span = (crop.u1 - crop.u0).coerceAtLeast(0.001f)
+			val u0 = crop.u0 + left * span
+			val u1 = crop.u0 + right * span
+			val v0 = 1f - bottom
+			val v1 = 1f - top
+			val output = blurTexture
+			if (output != null && PreviewBlurRenderer.render(texture, output, width, height, u0, v0, u1, v1, selected.radius)) {
+				blurred = true
+			}
+		}
 		filled = true
 	}
 
@@ -99,8 +122,14 @@ object PreviewTexture {
 	fun close() {
 		view?.close()
 		texture?.close()
+		blurView?.close()
+		blurTexture?.close()
+		PreviewBlurRenderer.close()
 		view = null
 		texture = null
+		blurView = null
+		blurTexture = null
+		blurred = false
 		filled = false
 	}
 
@@ -108,12 +137,16 @@ object PreviewTexture {
 		val source = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture ?: return null
 		val width = source.getWidth(0)
 		val height = source.getHeight(0)
-		if (texture?.getWidth(0) == width && texture?.getHeight(0) == height) return view
+		if (texture?.getWidth(0) == width && texture?.getHeight(0) == height) return if (blurred) blurView else view
 		close()
 		val device = GlDevice
 		val usage = GpuTexture.USAGE_COPY_DST or GpuTexture.USAGE_COPY_SRC or GpuTexture.USAGE_TEXTURE_BINDING
-		val created = device.createTexture({ "Keyframe editor preview" }, usage, source.format, width, height, 1, 1)
+		val created = device.createTexture({ "Keyframe editor preview source" }, usage, source.format, width, height, 1, 1)
+		val filtered = device.createTexture({ "Keyframe editor preview blur" }, usage, source.format, width, height, 1, 1)
 		texture = created
-		return device.createTextureView(created).also { view = it }
+		blurTexture = filtered
+		view = device.createTextureView(created)
+		blurView = device.createTextureView(filtered)
+		return view
 	}
 }
