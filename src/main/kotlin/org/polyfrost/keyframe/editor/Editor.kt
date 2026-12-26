@@ -134,6 +134,7 @@ object Editor {
 		private set
 	val clips: List<TimelineClip> get() = project.clips
 	val titles: List<TimelineTitle> get() = project.titles
+	val blurs: List<TimelineBlur> get() = project.blurs
 	var library by mutableStateOf(emptyList<RecordingInfo>())
 		private set
 	var scanning by mutableStateOf(true)
@@ -145,6 +146,7 @@ object Editor {
 	private var selectedClip by mutableStateOf<Int?>(null)
 	private var selectedTitleIndex by mutableStateOf<Int?>(null)
 	private var selectedKeyRef by mutableStateOf<KeyRef?>(null)
+	private var selectedBlurIndex by mutableStateOf<Int?>(null)
 	var focusNewTitle = false
 	var marked by mutableStateOf(emptySet<Int>())
 		private set
@@ -157,6 +159,7 @@ object Editor {
 			if (value != null) {
 				selectedTitleIndex = null
 				selectedKeyRef = null
+				selectedBlurIndex = null
 			}
 		}
 	var selectedTitle: Int?
@@ -167,6 +170,7 @@ object Editor {
 				selectedClip = null
 				marked = emptySet()
 				selectedKeyRef = null
+				selectedBlurIndex = null
 			}
 		}
 	var selectedKey: KeyRef?
@@ -177,6 +181,18 @@ object Editor {
 				selectedClip = null
 				marked = emptySet()
 				selectedTitleIndex = null
+				selectedBlurIndex = null
+			}
+		}
+	var selectedBlur: Int?
+		get() = selectedBlurIndex
+		set(value) {
+			selectedBlurIndex = value
+			if (value != null) {
+				selectedClip = null
+				selectedTitleIndex = null
+				selectedKeyRef = null
+				marked = emptySet()
 			}
 		}
 	var flying by mutableStateOf(false)
@@ -300,6 +316,7 @@ object Editor {
 		FreeCamera.stopFlying()
 		syncFlying()
 		selectedKey = null
+		selectedBlur = null
 		opened = false
 		away = false
 		playing = false
@@ -597,13 +614,34 @@ object Editor {
 		picked = emptySet()
 	}
 
+	fun addBlur(at: Int = playhead) {
+		val start = at.coerceAtMost(maxOf(total - 1, 0))
+		val blur = TimelineBlur(start, maxOf(minOf(start + 3 * TICKS_PER_SECOND, total), start + 1))
+		commit(project.copy(blurs = blurs + blur))
+		selectedBlur = blurs.lastIndex
+	}
+
+	fun changeBlur(index: Int, change: (TimelineBlur) -> TimelineBlur) {
+		val blur = blurs.getOrNull(index) ?: return
+		commit(project.copy(blurs = blurs.toMutableList().apply { set(index, change(blur).normalized()) }))
+	}
+
+	fun previewBlurs(next: List<TimelineBlur>) {
+		project = project.copy(blurs = next)
+	}
+
+	fun finishBlurEdit(before: List<TimelineBlur>) {
+		if (blurs == before) return
+		history.push(project.copy(blurs = before))
+		afterEdit()
+	}
 	fun clearTimeline() {
-		if (clips.isEmpty() && titles.isEmpty()) return
+		if (clips.isEmpty() && titles.isEmpty() && blurs.isEmpty()) return
 		selected = null
 		selectedTitle = null
 		selectedKey = null
 		playhead = 0
-		commit(project.copy(clips = emptyList(), titles = emptyList()))
+		commit(project.copy(clips = emptyList(), titles = emptyList(), blurs = emptyList()))
 	}
 
 	fun cutAt(time: Int) = commitClips(split(clips, time))
@@ -719,6 +757,11 @@ object Editor {
 			commit(project.copy(titles = titles.filterIndexed { i, _ -> i != index }))
 			return
 		}
+		selectedBlur?.let { index ->
+			selectedBlur = null
+			commit(project.copy(blurs = blurs.filterIndexed { i, _ -> i != index }))
+			return
+		}
 		val doomed = clipSelection.ifEmpty { return }
 		selected = null
 		commitClips(clips.filterIndexed { i, _ -> i !in doomed })
@@ -728,6 +771,7 @@ object Editor {
 		selected = null
 		selectedTitle = null
 		selectedKey = null
+		selectedBlur = null
 		commit(Project())
 	}
 
@@ -1060,6 +1104,7 @@ object Editor {
 		selected = null
 		selectedTitle = null
 		selectedKey = null
+		selectedBlur = null
 		history.clear()
 		projectName = name
 		project = next
