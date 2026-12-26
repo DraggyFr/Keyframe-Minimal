@@ -60,8 +60,11 @@ object KeyframeMod : ClientModInitializer {
 						.filter { it !== label && it.width in 16..24 && it.height in 16..24 && kotlin.math.abs(it.y - label.y) <= 3 && it.x >= label.right }
 						.minByOrNull { it.x }
 				}
+				val modsButton = widgets.firstOrNull { it.message.string.equals("Mods", ignoreCase = true) }
 				val x = realmsNotificationsButton?.x ?: (realms?.right?.plus(4) ?: 4)
-				val y = realmsNotificationsButton?.let { it.y + 24 } ?: (realms?.bottom?.plus(4) ?: 4)
+				// Keep the diamond on the Mods row; the old fixed offset placed
+				// it over the Accessibility control on the lower row.
+				val y = modsButton?.y ?: (realmsNotificationsButton?.let { it.y + 24 } ?: (realms?.bottom?.plus(4) ?: 4))
 				widgets.add(
 					Button.builder(Component.literal("◆").withStyle(ChatFormatting.AQUA)) { Editor.open() }
 						.bounds(x, y, 20, 20)
