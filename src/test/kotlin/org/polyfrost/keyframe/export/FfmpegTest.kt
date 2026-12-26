@@ -232,7 +232,7 @@ class FfmpegTest {
 	fun `maximum size always forces an average video bitrate even in best quality mode`() {
 		val capped = settings().copy(maxFileSizeMb = 50)
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), capped, Path.of("out.mkv"), totalFrames = 7200).joinToString(" ")
-		assertContains(command, "-b:v 2705333 -maxrate 2705333 -bufsize 2705333")
+		assertContains(command, "-b:v 2641666 -maxrate 2641666 -bufsize 2641666")
 		assertFalse("-crf 18" in command)
 	}
 
@@ -241,6 +241,13 @@ class FfmpegTest {
 		val muted = settings().copy(audio = false, maxFileSizeMb = 50)
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), muted, Path.of("out.mkv"), totalFrames = 7200).joinToString(" ")
 		assertContains(command, "-b:v 2833333 -maxrate 2833333 -bufsize 2833333")
+	}
+
+	@Test
+	fun `short capped clips use the natural quality ceiling`() {
+		val short = settings().copy(maxFileSizeMb = 50, width = 1920, height = 1080, fps = 120)
+		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), short, Path.of("out.mkv"), totalFrames = 240).joinToString(" ")
+		assertContains(command, "-b:v 29859840 -maxrate 29859840 -bufsize 29859840")
 	}
 
 	@Test
@@ -253,6 +260,7 @@ class FfmpegTest {
 		assertContains(graph, "gblur=sigma=8.0:steps=2")
 		assertContains(graph, "scale=iw*8:ih*8:flags=bilinear")
 		assertFalse("boxblur" in graph)
+		assertContains(graph, "crop=w=max(8\\,trunc(iw*0.25/8)*8):h=max(8\\,trunc(ih*0.2/8)*8):x=trunc(iw*0.375/8)*8:y=trunc(ih*0.4/8)*8")
 	}
 
 	@Test
