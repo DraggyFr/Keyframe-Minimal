@@ -78,6 +78,8 @@ void main() {
 		val sourceId = glTextureId(source) ?: return false
 		val destinationId = glTextureId(destination) ?: return false
 		if (width <= 0 || height <= 0) return false
+		val previousVertexArray = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING)
+		val previousArrayBuffer = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING)
 		return try {
 			ensureProgram()
 			ensureGeometry()
@@ -87,8 +89,6 @@ void main() {
 			val oldReadFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING)
 			val oldViewport = BufferUtils.createIntBuffer(4).also { GL11.glGetIntegerv(GL11.GL_VIEWPORT, it) }
 			val oldProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
-			val oldVertexArray = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING)
-			val oldArrayBuffer = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING)
 			val oldActiveTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
 			GL13.glActiveTexture(GL13.GL_TEXTURE0)
 			val oldTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
@@ -125,8 +125,8 @@ void main() {
 				GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vertexBuffer)
 				GL11.glDrawArrays(GL11.GL_TRIANGLE_STRIP, 0, 4)
 			} finally {
-				GL30.glBindVertexArray(oldVertexArray)
-				GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, oldArrayBuffer)
+				GL30.glBindVertexArray(previousVertexArray)
+				GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, previousArrayBuffer)
 				GL20.glUseProgram(oldProgram)
 				GL11.glBindTexture(GL11.GL_TEXTURE_2D, oldTexture)
 				GL13.glActiveTexture(oldActiveTexture)
@@ -139,7 +139,8 @@ void main() {
 			}
 			true
 		} catch (e: Exception) {
-			logger.warn("Could not apply live preview blur", e)
+			failed = true
+			logger.warn("Could not apply live preview blur; it will be disabled until the preview texture is recreated", e)
 			false
 		}
 	}
