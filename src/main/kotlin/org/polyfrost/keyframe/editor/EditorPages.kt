@@ -104,7 +104,7 @@ internal fun EditorPages() {
 				PreviewArea(Modifier.weight(1f).fillMaxHeight())
 				if (!exporting && inspecting) ResizeDivider(vertical = true) { delta ->
 					val change = with(density) { delta.toDp() }
-					inspectorWidthOverride = (inspectorWidth - change).coerceIn(160.dp, maxOf(160.dp, maxWidth * 0.45f))
+					inspectorWidthOverride = (inspectorWidth - change).coerceIn(160.dp, maxOf(160.dp, availableWidth * 0.45f))
 				}
 				SlidePane(!exporting && inspecting, inspectorWidth, Alignment.Start) { Inspector() }
 				SlidePane(exporting, videoWidth, Alignment.Start) {
