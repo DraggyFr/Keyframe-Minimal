@@ -4,31 +4,31 @@ import com.mojang.blaze3d.platform.NativeImage
 //? if >=1.21.1
 import com.mojang.blaze3d.systems.RenderSystem
 //? if <1.21.11
-/*import org.polyfrost.keyframe.compat.GlDevice*/
+import org.polyfrost.keyframe.compat.GlDevice
 import org.polyfrost.keyframe.compat.identifier
 //? if <1.21.1 {
 /*import org.polyfrost.keyframe.compat.gameWindow
 import org.polyfrost.keyframe.compat.open
 *///?}
 //? if <1.21.11 {
-/*import org.polyfrost.keyframe.compat.GpuTexture
+import org.polyfrost.keyframe.compat.GpuTexture
 import org.polyfrost.keyframe.compat.GpuTextureView
 import org.polyfrost.keyframe.compat.TextureFormat
-*///?}
+//?}
 //? if >=1.21.1 <1.21.11 {
-/*import org.polyfrost.keyframe.compat.getPixel
+import org.polyfrost.keyframe.compat.getPixel
 import org.polyfrost.keyframe.compat.scale
 import org.polyfrost.keyframe.compat.setPixelABGR
-*///?}
+//?}
 //? if >=26.2 {
-import com.mojang.renderpearl.api.GpuFormat
-//?} elif >=1.21.11 {
-/*import com.mojang.renderpearl.api.textures.TextureFormat
+/*import com.mojang.blaze3d.GpuFormat
+*///?} elif >=1.21.11 {
+/*import com.mojang.blaze3d.textures.TextureFormat
 *///?}
 //? if >=1.21.11 {
-import com.mojang.renderpearl.api.textures.GpuTexture
-import com.mojang.renderpearl.api.textures.GpuTextureView
-//?}
+/*import com.mojang.blaze3d.textures.GpuTexture
+import com.mojang.blaze3d.textures.GpuTextureView
+*///?}
 import net.minecraft.client.Minecraft
 import kotlin.math.roundToInt
 
@@ -69,13 +69,13 @@ internal class ExportPreview(private val showFrame: Boolean) : AutoCloseable {
 
 	fun draw(pixels: ByteArray, frameWidth: Int, frameHeight: Int, hasFrame: Boolean, nv12: Boolean, lines: List<String>) {
 		//? if >=26.2 {
-		val size = Minecraft.getInstance().windowSurface().currentConfiguration().orElse(null) ?: return
+		/*val size = Minecraft.getInstance().windowSurface().currentConfiguration().orElse(null) ?: return
 		val width = size.width()
 		val height = size.height()
-		//?} else {
-		/*val width = Export.screenWidth
+		*///?} else {
+		val width = Export.screenWidth
 		val height = Export.screenHeight
-		*///?}
+		//?}
 		if (width <= 0 || height <= 0) return
 		val image = target(width, height)
 
@@ -83,9 +83,9 @@ internal class ExportPreview(private val showFrame: Boolean) : AutoCloseable {
 		if (showFrame && hasFrame) drawFrame(image, pixels, frameWidth, frameHeight, nv12)
 		drawLines(image, lines)
 		//? if >=26.4 {
-		image.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), texture!!)
-		//?} else
-		//RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture!!, image)
+		/*image.writeToGpuTexture(GlDevice.createCommandEncoder(), texture!!)
+		*///?} else
+		GlDevice.createCommandEncoder().writeToTexture(texture!!, image)
 	}
 
 	override fun close() {
@@ -101,12 +101,12 @@ internal class ExportPreview(private val showFrame: Boolean) : AutoCloseable {
 		texture?.close()
 		image?.close()
 
-		val device = RenderSystem.getDevice()
+		val device = GlDevice
 		val usage = GpuTexture.USAGE_COPY_DST or GpuTexture.USAGE_COPY_SRC or GpuTexture.USAGE_TEXTURE_BINDING or GpuTexture.USAGE_RENDER_ATTACHMENT
 		//? if >=26.2 {
-		val texture = device.createTexture({ "Keyframe preview" }, usage, GpuFormat.RGBA8_UNORM, width, height, 1, 1)
-		//?} else
-		/*val texture = device.createTexture({ "Keyframe preview" }, usage, TextureFormat.RGBA8, width, height, 1, 1)*/
+		/*val texture = device.createTexture({ "Keyframe preview" }, usage, GpuFormat.RGBA8_UNORM, width, height, 1, 1)
+		*///?} else
+		val texture = device.createTexture({ "Keyframe preview" }, usage, TextureFormat.RGBA8, width, height, 1, 1)
 		this.texture = texture
 		view = device.createTextureView(texture)
 		return NativeImage(width, height, false).also { image = it }

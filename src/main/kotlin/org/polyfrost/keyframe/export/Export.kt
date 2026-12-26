@@ -3,19 +3,19 @@ package org.polyfrost.keyframe.export
 //? if >=1.21.1
 import com.mojang.blaze3d.systems.RenderSystem
 //? if <1.21.11
-/*import org.polyfrost.keyframe.compat.GlDevice*/
+import org.polyfrost.keyframe.compat.GlDevice
 //? if >=1.21.11 {
-import com.mojang.renderpearl.api.buffers.GpuBuffer
-import com.mojang.renderpearl.api.commands.GpuFence
-//?}
+/*import com.mojang.blaze3d.buffers.GpuBuffer
+import com.mojang.blaze3d.buffers.GpuFence
+*///?}
 //? if >=26.2
-import com.mojang.renderpearl.api.textures.GpuTextureView
+//import com.mojang.blaze3d.textures.GpuTextureView
 //? if >=1.21.1
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.util.TimeSource
-import net.minecraft.util.Util
+import net.minecraft.Util
 //? if >=1.21.11 <26.4 {
 /*import net.minecraft.client.renderer.chunk.SectionRenderDispatcher
 *///?}
@@ -34,20 +34,20 @@ import org.polyfrost.keyframe.compat.open
 import org.polyfrost.keyframe.compat.tickRateManager
 *///?}
 //? if <1.21.11 {
-/*import org.polyfrost.keyframe.compat.GpuBuffer
+import org.polyfrost.keyframe.compat.GpuBuffer
 import org.polyfrost.keyframe.compat.GpuFence
 import org.polyfrost.keyframe.compat.colorTexture
-*///?}
+//?}
 //? if <26.1 {
-/*import org.polyfrost.keyframe.compat.resizeGui
-*///?}
+import org.polyfrost.keyframe.compat.resizeGui
+//?}
 //? if <26.2 {
-/*import org.polyfrost.keyframe.compat.hud
+import org.polyfrost.keyframe.compat.hud
 import org.polyfrost.keyframe.compat.mainRenderTarget
-*///?}
+//?}
 //? if >=1.21.1 <1.21.11 {
-/*import org.polyfrost.keyframe.compat.init
-*///?}
+import org.polyfrost.keyframe.compat.init
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 import org.polyfrost.keyframe.compat.submit
@@ -259,7 +259,7 @@ object Export {
 		session.frame++
 		if (session.frame == session.renderFrames) {
 			try {
-				RenderSystem.getDevice().createCommandEncoder().submit()
+				GlDevice.createCommandEncoder().submit()
 				collect(session, Int.MAX_VALUE)
 				session.writer.join()
 			} catch (e: Exception) {
@@ -278,7 +278,7 @@ object Export {
 	//? if >=1.21.11 <26.4 {
 	/*@JvmStatic
 	fun completeSyncTask(section: SectionRenderDispatcher.RenderSection) {
-		section.lastCompileTask?.isCompleted?.set(true)
+		section.lastRebuildTask?.isCompleted?.set(true)
 	}
 	*///?}
 
@@ -306,17 +306,17 @@ object Export {
 	}
 
 	//? if >=26.2 {
-	@JvmStatic
+	/*@JvmStatic
 	fun surfaceView(view: GpuTextureView): GpuTextureView = session?.preview?.view ?: view
-	//?} else {
-	/*
+	*///?} else {
+	
 	@JvmStatic
 	fun presentPreview(): Boolean {
 		val session = session ?: return true
-		session.preview.view?.let { RenderSystem.getDevice().createCommandEncoder().presentTexture(it) }
+		session.preview.view?.let { GlDevice.createCommandEncoder().presentTexture(it) }
 		return false
 	}
-	*///?}
+	//?}
 
 	fun titleSeconds(): Float? = session?.takeIf { it.frame >= 0 }?.let { it.frame.toFloat() / it.settings.renderFps }
 
@@ -359,13 +359,13 @@ object Export {
 		try {
 			resizeRenderTargets(settings.width, settings.height)
 			repeat(READBACK_SLOTS) {
-				session.slots += Readback(RenderSystem.getDevice().createBuffer(
+				session.slots += Readback(GlDevice.createBuffer(
 					{ "Keyframe readback" },
 					GpuBuffer.USAGE_MAP_READ or GpuBuffer.USAGE_COPY_DST,
 					//? if >=1.21.11 {
-					session.frameBytes.toLong(),
-					//?} else
-					/*session.frameBytes,*/
+					/*session.frameBytes.toLong(),
+					*///?} else
+					session.frameBytes,
 				))
 			}
 			session.idle += session.slots
@@ -379,10 +379,10 @@ object Export {
 		}
 
 		//? if >=1.21.11 {
-		val fadeIn = mc.options.chunkSectionFadeInTime()
+		/*val fadeIn = mc.options.chunkSectionFadeInTime()
 		session.fadeIn = fadeIn.get()
 		fadeIn.set(0.0)
-		//?}
+		*///?}
 
 		session.origin = Util.getNanos()
 		session.now = session.origin
@@ -443,16 +443,16 @@ object Export {
 		if (!levelRenderer.hasRenderedAllSections()) return false
 		if (sodium) return true
 		//? if >=1.21.11 {
-		return levelRenderer.visibleSections.none { section ->
+		/*return levelRenderer.visibleSections.none { section ->
 			//? if >=26.4 {
-			section.hasCompileTaskScheduled()
-			//?} else {
-			/*val task = section.lastCompileTask
+			/*section.hasCompileTaskScheduled()
+			*///?} else {
+			val task = section.lastRebuildTask
 			task != null && !task.isCompleted.get() && !task.isCancelled.get()
-			*///?}
+			//?}
 		}
-		//?} else
-		/*return true*/
+		*///?} else
+		return true
 	}
 
 	private fun waitedOut(session: Session): Boolean {
@@ -482,17 +482,17 @@ object Export {
 		}
 
 		val slot = session.idle.removeFirst()
-		val encoder = RenderSystem.getDevice().createCommandEncoder()
+		val encoder = GlDevice.createCommandEncoder()
 		val texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture!!
 		if (session.nv12 != null) {
 			session.nv12.convert(texture, slot.buffer)
 		} else {
 			//? if >=26.4 {
-			encoder.copyTextureToBuffer(texture, slot.buffer, 0L, 0)
-			//?} elif >=1.21.11 {
+			/*encoder.copyTextureToBuffer(texture, slot.buffer, 0L, 0)
+			*///?} elif >=1.21.11 {
 			/*encoder.copyTextureToBuffer(texture, slot.buffer, 0L, Runnable {}, 0)
 			*///?} else
-			/*encoder.copyTextureToBuffer(texture, slot.buffer, 0, Runnable {}, 0)*/
+			encoder.copyTextureToBuffer(texture, slot.buffer, 0, Runnable {}, 0)
 		}
 		slot.fence = encoder.createFence()
 		session.inFlight.addLast(slot)
@@ -651,7 +651,7 @@ object Export {
 		val ahead = maxOf(session.now - realNanos(), 0L)
 		setTimeSource(TimeSource.NanoTimeSource { realNanos() + ahead })
 		//? if >=1.21.11
-		Minecraft.getInstance().options.chunkSectionFadeInTime().set(session.fadeIn)
+		//Minecraft.getInstance().options.chunkSectionFadeInTime().set(session.fadeIn)
 		session.endTime = System.nanoTime()
 		closeReadbacks(session)
 		session.nv12?.close()
@@ -684,10 +684,10 @@ object Export {
 		window.height = size.height()
 		*///?}
 		//? if >=26.1 || <1.21.1 {
-		resizeRenderTargets(window.width, window.height)
+		/*resizeRenderTargets(window.width, window.height)
 		mc.resizeGui()
-		//?} else
-		/*mc.resizeDisplay()*/
+		*///?} else
+		mc.resizeDisplay()
 		HudManager.viewport = null
 		HudManager.invalidate()
 	}

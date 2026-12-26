@@ -1,7 +1,7 @@
 package org.polyfrost.keyframe.mixin;
 
 //? if >=1.21.11 {
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+/*import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.client.gui.render.pip.GuiBookModelRenderer;
 import org.polyfrost.keyframe.playback.ScreenReplay;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,4 +14,4 @@ abstract class Mixin_GuiBookModelRenderer_Editor {
 		return translateY * ScreenReplay.bookScale;
 	}
 }
-//?}
+*///?}

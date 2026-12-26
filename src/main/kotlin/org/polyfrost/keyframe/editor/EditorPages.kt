@@ -46,8 +46,8 @@ import org.polyfrost.keyframe.compat.videoOptionsScreen
 /*import org.polyfrost.keyframe.compat.open
 *///?}
 //? if <26.2 {
-/*import org.polyfrost.keyframe.compat.setScreen
-*///?}
+import org.polyfrost.keyframe.compat.setScreen
+//?}
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.OneConfigUI
 import org.polyfrost.oneconfig.api.ui.v1.components.onClick

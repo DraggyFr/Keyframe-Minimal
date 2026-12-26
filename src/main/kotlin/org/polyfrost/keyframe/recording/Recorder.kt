@@ -27,9 +27,9 @@ import org.polyfrost.keyframe.compat.open
 import org.polyfrost.keyframe.compat.tick
 *///?}
 //? if <26.2 {
-/*import org.polyfrost.keyframe.compat.screen
+import org.polyfrost.keyframe.compat.screen
 import org.polyfrost.keyframe.compat.toggle
-*///?}
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.submit
 *///?}
@@ -142,16 +142,16 @@ object Recorder {
 		val version = SharedConstants.getCurrentVersion()
 		val header = ReplayHeader(
 			//? if >=1.21.11 {
-			version.protocolVersion(),
+			/*version.protocolVersion(),
 			version.name(),
 			profile.id(),
 			profile.name(),
-			//?} else {
-			/*version.protocolVersion,
+			*///?} else {
+			version.protocolVersion,
 			version.name,
 			profile.id,
 			profile.name,
-			*///?}
+			//?}
 			connection.isMemoryConnection,
 			server ?: currentWorldName(),
 		)
@@ -247,9 +247,9 @@ object Recorder {
 			}
 		}
 		//? if >=1.21.11 {
-		Minecraft.getInstance().packetProcessor().runInOrder(capture)
-		//?} else
-		//Minecraft.getInstance().execute(capture)
+		/*Minecraft.getInstance().packetProcessor().runInOrder(capture)
+		*///?} else
+		Minecraft.getInstance().execute(capture)
 	}
 
 	private fun captureWorld(latest: Map<Int, ByteArray>, tick: Int): (() -> ReplayRecord?)? {

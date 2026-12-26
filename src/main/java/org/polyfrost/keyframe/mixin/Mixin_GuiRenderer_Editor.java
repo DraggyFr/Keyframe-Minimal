@@ -2,7 +2,7 @@ package org.polyfrost.keyframe.mixin;
 
 //? if >1.8.9 {
 //? if >=1.21.11 {
-import net.minecraft.client.gui.render.GuiRenderer;
+/*import net.minecraft.client.gui.render.GuiRenderer;
 import org.polyfrost.keyframe.export.PreviewTexture;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,5 +19,5 @@ abstract class Mixin_GuiRenderer_Editor {
 		PreviewTexture.capture();
 	}
 }
-//?}
+*///?}
 //?}

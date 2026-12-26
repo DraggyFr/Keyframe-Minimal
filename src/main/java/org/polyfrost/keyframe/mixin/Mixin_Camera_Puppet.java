@@ -4,12 +4,12 @@ package org.polyfrost.keyframe.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.client.Camera;
 //? if >=26.1 {
-import net.minecraft.client.DeltaTracker;
-//?} else
-/*import net.minecraft.client.Minecraft;*/
+/*import net.minecraft.client.DeltaTracker;
+*///?} else
+import net.minecraft.client.Minecraft;
 //? if >=26.1 {
-import net.minecraft.client.renderer.state.level.CameraRenderState;
-//?}
+/*import net.minecraft.client.renderer.state.level.CameraRenderState;
+*///?}
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -41,18 +41,18 @@ abstract class Mixin_Camera_Puppet {
 	@Shadow protected abstract void setPosition(double x, double y, double z);
 
 	//? if >=1.21.11 {
-	@Shadow public abstract Vec3 position();
+	/*@Shadow public abstract Vec3 position();
 
 	@Shadow public abstract float yRot();
 
 	@Shadow public abstract float xRot();
-	//?} else {
-	/*@Shadow public abstract Vec3 getPosition();
+	*///?} else {
+	@Shadow public abstract Vec3 getPosition();
 
 	@Shadow public abstract float getYRot();
 
 	@Shadow public abstract float getXRot();
-	*///?}
+	//?}
 
 	@Unique
 	private void keyframe$moveFree(float partialTick) {
@@ -78,32 +78,32 @@ abstract class Mixin_Camera_Puppet {
 			return;
 		}
 		//? if >=1.21.11 {
-		Vec3 position = position();
+		/*Vec3 position = position();
 		FreeCamera.INSTANCE.saw(new CameraPose(position.x, position.y, position.z, yRot(), xRot(), 0f, ViewCapture.lastFov()));
-		//?} else {
-		/*Vec3 position = getPosition();
+		*///?} else {
+		Vec3 position = getPosition();
 		FreeCamera.INSTANCE.saw(new CameraPose(position.x, position.y, position.z, getYRot(), getXRot(), 0f, ViewCapture.lastFov()));
-		*///?}
+		//?}
 	}
 
 	//? if >=26.1 {
-	@ModifyExpressionValue(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewYRot(F)F"))
-	//?} else
-	/*@ModifyExpressionValue(method = "setup", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewYRot(F)F"))*/
+	/*@ModifyExpressionValue(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewYRot(F)F"))
+	*///?} else
+	@ModifyExpressionValue(method = "setup", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewYRot(F)F"))
 	private float keyframe$playYaw(float yaw) {
 		return ViewCapture.playYaw(yaw);
 	}
 
 	//? if >=26.1 {
-	@ModifyExpressionValue(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewXRot(F)F"))
-	//?} else
-	/*@ModifyExpressionValue(method = "setup", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewXRot(F)F"))*/
+	/*@ModifyExpressionValue(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewXRot(F)F"))
+	*///?} else
+	@ModifyExpressionValue(method = "setup", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewXRot(F)F"))
 	private float keyframe$playPitch(float pitch) {
 		return ViewCapture.playPitch(pitch);
 	}
 
 	//? if >=26.1 {
-	@SuppressWarnings("UnusedVariable")
+	/*@SuppressWarnings("UnusedVariable")
 	@Shadow private float fovModifier;
 	@SuppressWarnings("UnusedVariable")
 	@Shadow private float oldFovModifier;
@@ -137,30 +137,30 @@ abstract class Mixin_Camera_Puppet {
 	}
 
 	//? if >=26.3 {
-	@Inject(method = "extractRenderState", at = @At("TAIL"))
+	/^@Inject(method = "render", at = @At("TAIL"))
 	private void keyframe$steadyFreeCamera(CameraRenderState cameraState, DeltaTracker deltaTracker, CallbackInfo ci) {
-	//?} else {
-	/*@Inject(method = "extractRenderState", at = @At("TAIL"))
+	^///?} else {
+	@Inject(method = "render", at = @At("TAIL"))
 	private void keyframe$steadyFreeCamera(CameraRenderState cameraState, float partialTick, CallbackInfo ci) {
-	*///?}
+	//?}
 		if (FreeCamera.INSTANCE.getCurrent() == null) return;
 		cameraState.entityRenderState.isLiving = false;
 		cameraState.entityRenderState.isPlayer = false;
 	}
-	//?} else {
-	/*@Inject(method = "setup", at = @At("HEAD"))
+	*///?} else {
+	@Inject(method = "setup", at = @At("HEAD"))
 	private void keyframe$applyCamera(CallbackInfo ci) {
-		Puppet.INSTANCE.applyCamera(Minecraft.getInstance().getDeltaTracker());
+		Puppet.INSTANCE.applyCamera(Minecraft.getInstance().getTimer());
 	}
 
 	@Inject(method = "setup", at = @At("TAIL"))
 	private void keyframe$writeCamera(CallbackInfo ci) {
-		float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		float partialTick = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
 		keyframe$moveFree(partialTick);
 		ViewCapture.capture((Camera) (Object) this, partialTick);
-		Recorder.INSTANCE.writeCamera(Minecraft.getInstance().getDeltaTracker());
+		Recorder.INSTANCE.writeCamera(Minecraft.getInstance().getTimer());
 		keyframe$see();
 	}
-	*///?}
+	//?}
 }
 //?}

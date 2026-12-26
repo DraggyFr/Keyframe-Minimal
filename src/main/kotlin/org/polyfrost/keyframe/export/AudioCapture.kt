@@ -187,10 +187,10 @@ object AudioCapture {
 
 	fun voiceGain(): Float =
 		//? if >=1.21.11 {
-		Minecraft.getInstance().options.getFinalSoundSourceVolume(SoundSource.VOICE)
-		//?} else {
-		/*Minecraft.getInstance().options.getSoundSourceVolume(SoundSource.VOICE)
-		*///?}
+		/*Minecraft.getInstance().options.getFinalSoundSourceVolume(SoundSource.VOICE)
+		*///?} else {
+		Minecraft.getInstance().options.getSoundSourceVolume(SoundSource.VOICE)
+		//?}
 
 	@JvmStatic
 	fun tick() {
@@ -237,7 +237,7 @@ internal fun runOnce(executor: Executor, timeoutNanos: Long, task: () -> Unit) {
 
 	fun entityPosition(id: UUID): DoubleArray? = null
 
-	fun voiceGain(): Float = Minecraft.getInstance().options.getSoundCategoryVolume(SoundSource.UI)
+	fun voiceGain(): Float = Minecraft.getInstance().options.getSoundCategoryVolume(SoundSource.MASTER)
 
 	@JvmStatic
 	fun tick() {

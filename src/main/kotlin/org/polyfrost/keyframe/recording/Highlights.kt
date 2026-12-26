@@ -11,8 +11,8 @@ import org.polyfrost.keyframe.KeyframeConfig
 /*import org.polyfrost.keyframe.compat.tick
 *///?}
 //? if >=1.21.1 <26.2 {
-/*import org.polyfrost.keyframe.compat.overlay
-*///?}
+import org.polyfrost.keyframe.compat.overlay
+//?}
 import org.polyfrost.keyframe.editor.TICKS_PER_SECOND
 import org.polyfrost.keyframe.playback.Keyframe
 

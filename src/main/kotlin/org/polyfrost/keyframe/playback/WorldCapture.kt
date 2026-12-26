@@ -61,7 +61,7 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.GameType
 //? if <1.21.11
-//import net.minecraft.world.entity.ExperienceOrb
+import net.minecraft.world.entity.ExperienceOrb
 //?} else {
 /*import net.minecraft.network.packet.s2c.play.AttachEntityS2CPacket
 import net.minecraft.network.packet.s2c.play.EntityAttributesS2CPacket
@@ -87,8 +87,8 @@ import net.minecraft.world.level.chunk.LevelChunk
 //? if >1.8.9 {
 import net.minecraft.world.scores.DisplaySlot
 //? if >=1.21.1 <26.2 {
-/*import org.polyfrost.keyframe.compat.hud
-*///?}
+import org.polyfrost.keyframe.compat.hud
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 *///?}
@@ -135,15 +135,15 @@ object WorldCapture {
 		val entries = players.mapNotNull { uuid ->
 			val info = connection.getPlayerInfo(uuid) ?: return@mapNotNull null
 			//? if >=1.21.11 {
-			ClientboundPlayerInfoUpdatePacket.Entry(uuid, info.profile, info in listed, info.latency, info.gameMode, info.tabListDisplayName, info.showHat(), info.tabListOrder, null)
-			//?} else
-			//ClientboundPlayerInfoUpdatePacket.Entry(uuid, info.profile, info in listed, info.latency, info.gameMode, info.tabListDisplayName, null)
+			/*ClientboundPlayerInfoUpdatePacket.Entry(uuid, info.profile, info in listed, info.latency, info.gameMode, info.tabListDisplayName, info.showHat(), info.tabListOrder, null)
+			*///?} else
+			ClientboundPlayerInfoUpdatePacket.Entry(uuid, info.profile, info in listed, info.latency, info.gameMode, info.tabListDisplayName, null)
 		}
 		val npcs = entities.filterIsInstance<Player>().filter { it.uuid !in players }.map {
 			//? if >=1.21.11 {
-			ClientboundPlayerInfoUpdatePacket.Entry(it.uuid, it.gameProfile, false, 0, GameType.DEFAULT_MODE, null, true, 0, null)
-			//?} else
-			//ClientboundPlayerInfoUpdatePacket.Entry(it.uuid, it.gameProfile, false, 0, GameType.DEFAULT_MODE, null, null)
+			/*ClientboundPlayerInfoUpdatePacket.Entry(it.uuid, it.gameProfile, false, 0, GameType.DEFAULT_MODE, null, true, 0, null)
+			*///?} else
+			ClientboundPlayerInfoUpdatePacket.Entry(it.uuid, it.gameProfile, false, 0, GameType.DEFAULT_MODE, null, null)
 		}
 		val actions = EnumSet.allOf(ClientboundPlayerInfoUpdatePacket.Action::class.java).apply { remove(ClientboundPlayerInfoUpdatePacket.Action.INITIALIZE_CHAT) }
 		add(ClientboundPlayerInfoUpdatePacket(actions, emptyList()).also { it.entries = entries + npcs })
@@ -272,11 +272,11 @@ object WorldCapture {
 			//? if >1.8.9 {
 			val base = entity.positionCodec.base
 			//? if <1.21.11 {
-			/*if (entity is ExperienceOrb) {
+			if (entity is ExperienceOrb) {
 				add(experienceOrb(entity, base))
 				continue
 			}
-			*///?}
+			//?}
 			add(ClientboundAddEntityPacket(entity.id, entity.uuid, base.x, base.y, base.z, entity.xRot, entity.yRot, entity.type, spawnData.get(entity.id), entity.deltaMovement, entity.yHeadRot.toDouble()))
 		}
 		for (entity in entities + player) {
@@ -351,7 +351,7 @@ object WorldCapture {
 	}
 
 	//? if <1.21.11 {
-	/*private fun experienceOrb(orb: ExperienceOrb, base: net.minecraft.world.phys.Vec3): Packet<*> {
+	private fun experienceOrb(orb: ExperienceOrb, base: net.minecraft.world.phys.Vec3): Packet<*> {
 		val buffer = net.minecraft.network.FriendlyByteBuf(Unpooled.buffer())
 		buffer.writeVarInt(orb.id)
 		buffer.writeDouble(base.x)
@@ -364,12 +364,12 @@ object WorldCapture {
 			buffer.release()
 		}
 	}
-	*///?}
+	//?}
 
 	//? if >=26.1 {
-	private fun key(chunk: LevelChunk) = chunk.pos.pack()
-	//?} else
-	//private fun key(chunk: LevelChunk) = chunk.pos.toLong()
+	/*private fun key(chunk: LevelChunk) = chunk.pos.pack()
+	*///?} else
+	private fun key(chunk: LevelChunk) = chunk.pos.toLong()
 
 	private fun settleLight(level: ClientLevel) {
 		while (true) (level.lightUpdateQueue.poll() ?: break).run()

@@ -3,9 +3,9 @@ package org.polyfrost.keyframe.mixin;
 //? if >1.8.9 {
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 //? if <1.21.11 {
-/*import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-*///?}
+//?}
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.audio.Library;
 import java.nio.IntBuffer;
@@ -29,12 +29,12 @@ abstract class Mixin_Library_Audio {
 	}
 
 	//? if >=1.21.11 {
-	@ModifyReturnValue(method = "createAttributes", at = @At("RETURN"))
+	/*@ModifyReturnValue(method = "createAttributes", at = @At("RETURN"))
 	private IntBuffer keyframe$loopbackFormat(IntBuffer attributes, @Local(argsOnly = true) MemoryStack stack) {
 		return AudioCapture.getArmed() ? AudioCapture.attributes(stack, attributes) : attributes;
 	}
-	//?} else {
-	/*@WrapOperation(
+	*///?} else {
+	@WrapOperation(
 		method = "init",
 		at = @At(value = "INVOKE", target = "Lorg/lwjgl/openal/ALC10;alcCreateContext(JLjava/nio/IntBuffer;)J")
 	)
@@ -44,6 +44,6 @@ abstract class Mixin_Library_Audio {
 			return original.call(device, AudioCapture.attributes(stack, attributes));
 		}
 	}
-	*///?}
+	//?}
 }
 //?}

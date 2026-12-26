@@ -1,44 +1,44 @@
 package org.polyfrost.keyframe.export
 
 //? if >=1.21.11 {
-import com.mojang.blaze3d.systems.RenderSystem
-import com.mojang.renderpearl.api.buffers.GpuBuffer
-import com.mojang.renderpearl.api.textures.FilterMode
-import com.mojang.renderpearl.api.textures.GpuTexture
-import com.mojang.renderpearl.api.textures.GpuTextureView
+/*import com.mojang.blaze3d.systems.RenderSystem
+import com.mojang.blaze3d.buffers.GpuBuffer
+import com.mojang.blaze3d.textures.FilterMode
+import com.mojang.blaze3d.textures.GpuTexture
+import com.mojang.blaze3d.textures.GpuTextureView
 import org.polyfrost.keyframe.compat.identifier
-//?}
+*///?}
 //? if >=26.4 {
-import com.mojang.blaze3d.pipeline.RenderPipeline
-import com.mojang.renderpearl.api.pipeline.ColorTargetState
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology
+/*import com.mojang.blaze3d.pipeline.RenderPipeline
+import com.mojang.blaze3d.pipeline.ColorTargetState
+import com.mojang.blaze3d.pipeline.PrimitiveTopology
 import net.minecraft.client.renderer.BindGroupLayouts
 import net.minecraft.client.renderer.RenderPassLayouts
 import net.minecraft.client.renderer.pipeline.RenderPipelines
-//?} elif >=26.3 {
-/*import com.mojang.renderpearl.api.pipeline.ColorTargetState
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology
-import com.mojang.renderpearl.api.pipeline.RenderPipeline
+*///?} elif >=26.3 {
+/*import com.mojang.blaze3d.pipeline.ColorTargetState
+import com.mojang.blaze3d.pipeline.PrimitiveTopology
+import com.mojang.blaze3d.pipeline.RenderPipeline
 import net.minecraft.client.renderer.BindGroupLayouts
 import net.minecraft.client.renderer.RenderPipelines
 import java.util.Optional
 *///?} elif >=26.2 {
 /*import com.mojang.blaze3d.PrimitiveTopology
-import com.mojang.renderpearl.api.pipeline.RenderPipeline
+import com.mojang.blaze3d.pipeline.RenderPipeline
 import net.minecraft.client.renderer.BindGroupLayouts
 import net.minecraft.client.renderer.RenderPipelines
 import java.util.Optional
 *///?} elif >=1.21.11 {
 /*import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.VertexFormat
-import com.mojang.renderpearl.api.pipeline.RenderPipeline
+import com.mojang.blaze3d.pipeline.RenderPipeline
 import java.util.OptionalInt
 *///?}
 //? if >=1.21.11 <26.1 {
 /*import com.mojang.blaze3d.platform.DepthTestFunction
 *///?}
 //? if <1.21.11 {
-/*import org.lwjgl.BufferUtils
+import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL12
 import org.lwjgl.opengl.GL13
@@ -52,12 +52,12 @@ import org.polyfrost.keyframe.compat.glBufferId
 import org.polyfrost.keyframe.compat.glTextureId
 import org.polyfrost.keyframe.compat.supportsGl32
 import java.nio.ByteBuffer
-*///?}
+//?}
 import org.slf4j.LoggerFactory
 
 //? if >=1.21.11 {
-//? if >=26.4 {
-private val PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+/*//? if >=26.4 {
+/*private val PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
 	.withLocation(identifier("keyframe", "pipeline/nv12"))
 	.withVertexShader("core/screentriangle")
 	.withFragmentShader(identifier("keyframe", "core/nv12"))
@@ -65,7 +65,7 @@ private val PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
 	.withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
 	.withColorTargetState(ColorTargetState.DEFAULT)
 	.build()
-//?} elif >=26.3 {
+*///?} elif >=26.3 {
 /*private val PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
 	.withLocation(identifier("keyframe", "pipeline/nv12"))
 	.withVertexShader("core/screenquad")
@@ -91,7 +91,7 @@ private val PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
 	.withVertexFormat(DefaultVertexFormat.EMPTY, VertexFormat.Mode.TRIANGLES)
 	.build()
 *///?} else {
-/*private val PIPELINE = RenderPipeline.builder()
+private val PIPELINE = RenderPipeline.builder()
 	.withLocation(identifier("keyframe", "pipeline/nv12"))
 	.withVertexShader("core/screenquad")
 	.withFragmentShader(identifier("keyframe", "core/nv12"))
@@ -100,7 +100,7 @@ private val PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
 	.withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
 	.withVertexFormat(DefaultVertexFormat.EMPTY, VertexFormat.Mode.TRIANGLES)
 	.build()
-*///?}
+//?}
 
 internal class Nv12Converter private constructor(
 	private val target: GpuTexture,
@@ -110,7 +110,7 @@ internal class Nv12Converter private constructor(
 	private var sourceView: GpuTextureView? = null
 
 	fun convert(texture: GpuTexture, buffer: GpuBuffer) {
-		val device = RenderSystem.getDevice()
+		val device = GlDevice
 		val input = sourceView?.takeIf { source === texture } ?: device.createTextureView(texture).also {
 			sourceView?.close()
 			sourceView = it
@@ -119,14 +119,14 @@ internal class Nv12Converter private constructor(
 		val sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST)
 		val encoder = device.createCommandEncoder()
 		//? if >=26.4 {
-		encoder.createRenderPass({ "Keyframe NV12" }, RenderPassLayouts.COLOR_ONLY, view).use { pass ->
+		/*encoder.createRenderPass({ "Keyframe NV12" }, RenderPassLayouts.COLOR_ONLY, view).use { pass ->
 			RenderSystem.bindDefaultUniforms(pass)
 			pass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE, pass.activeSubpass()))
 			pass.setUniform("InSampler", input, sampler)
 			pass.draw(3, 1, 0, 0)
 		}
 		encoder.copyTextureToBuffer(target, buffer, 0L, 0)
-		//?} elif >=26.3 {
+		*///?} elif >=26.3 {
 		/*encoder.createRenderPass({ "Keyframe NV12" }, view, Optional.empty()).use { pass ->
 			RenderSystem.bindDefaultUniforms(pass)
 			pass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE))
@@ -143,13 +143,13 @@ internal class Nv12Converter private constructor(
 		}
 		encoder.copyTextureToBuffer(target, buffer, 0L, Runnable {}, 0)
 		*///?} else {
-		/*encoder.createRenderPass({ "Keyframe NV12" }, view, OptionalInt.empty()).use { pass ->
+		encoder.createRenderPass({ "Keyframe NV12" }, view, OptionalInt.empty()).use { pass ->
 			pass.setPipeline(PIPELINE)
 			pass.bindTexture("InSampler", input, sampler)
 			pass.draw(0, 3)
 		}
 		encoder.copyTextureToBuffer(target, buffer, 0L, Runnable {}, 0)
-		*///?}
+		//?}
 	}
 
 	private var closed = false
@@ -168,11 +168,11 @@ internal class Nv12Converter private constructor(
 		private fun compiles(): Boolean {
 			val compiled = try {
 				//? if >=26.4 {
-				RenderSystem.getCompiledPipelineNullable(PIPELINE, RenderPassLayouts.COLOR_ONLY.subpass(0)) != null
-				//?} elif >=26.3 {
+				/*RenderSystem.getCompiledPipelineNullable(PIPELINE, RenderPassLayouts.COLOR_ONLY.subpass(0)) != null
+				*///?} elif >=26.3 {
 				/*RenderSystem.getCompiledPipelineNullable(PIPELINE) != null
 				*///?} else
-				/*RenderSystem.getDevice().precompilePipeline(PIPELINE).isValid*/
+				GlDevice.precompilePipeline(PIPELINE).isValid
 			} catch (e: RuntimeException) {
 				LOGGER.warn("Could not compile the NV12 shader, exporting RGB", e)
 				return false
@@ -184,15 +184,15 @@ internal class Nv12Converter private constructor(
 		fun create(width: Int, height: Int, texture: GpuTexture): Nv12Converter? {
 			if (width % 4 != 0 || height % 2 != 0) return null
 			if (!compiles()) return null
-			val device = RenderSystem.getDevice()
+			val device = GlDevice
 			val usage = GpuTexture.USAGE_RENDER_ATTACHMENT or GpuTexture.USAGE_COPY_SRC
 			val target = device.createTexture({ "Keyframe NV12" }, usage, texture.format, width / 4, height * 3 / 2, 1, 1)
 			return Nv12Converter(target, device.createTextureView(target))
 		}
 	}
 }
-//?} else {
-/*internal class Nv12Converter private constructor(
+*///?} else {
+internal class Nv12Converter private constructor(
 	private val program: Int,
 	private val vertexArray: Int,
 	private val framebuffer: Int,
@@ -323,4 +323,4 @@ internal class Nv12Converter private constructor(
 		}
 	}
 }
-*///?}
+//?}

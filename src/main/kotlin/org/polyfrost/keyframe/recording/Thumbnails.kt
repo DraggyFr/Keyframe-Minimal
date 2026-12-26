@@ -6,12 +6,12 @@ import androidx.compose.runtime.setValue
 //? if >=1.21.1
 import com.mojang.blaze3d.systems.RenderSystem
 //? if <1.21.11
-/*import org.polyfrost.keyframe.compat.GlDevice*/
+import org.polyfrost.keyframe.compat.GlDevice
 //? if >=1.21.11 {
-import com.mojang.renderpearl.api.buffers.GpuBuffer
-import com.mojang.renderpearl.api.commands.GpuFence
-import com.mojang.renderpearl.api.textures.GpuTexture
-//?}
+/*import com.mojang.blaze3d.buffers.GpuBuffer
+import com.mojang.blaze3d.buffers.GpuFence
+import com.mojang.blaze3d.textures.GpuTexture
+*///?}
 import net.minecraft.client.Minecraft
 import org.polyfrost.keyframe.KeyframeMod
 import org.polyfrost.keyframe.compat.supportsGl32
@@ -20,16 +20,16 @@ import org.polyfrost.keyframe.compat.supportsGl32
 import org.polyfrost.keyframe.compat.tick
 *///?}
 //? if <1.21.11 {
-/*import org.polyfrost.keyframe.compat.GpuBuffer
+import org.polyfrost.keyframe.compat.GpuBuffer
 import org.polyfrost.keyframe.compat.GpuFence
 import org.polyfrost.keyframe.compat.GpuTexture
-*///?}
+//?}
 //? if <26.2 {
-/*import org.polyfrost.keyframe.compat.overlay
-*///?}
+import org.polyfrost.keyframe.compat.overlay
+//?}
 //? if >=1.21.1 <1.21.11 {
-/*import org.polyfrost.keyframe.compat.init
-*///?}
+import org.polyfrost.keyframe.compat.init
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 *///?}
@@ -220,25 +220,25 @@ object Thumbnails {
 		val height = texture.getHeight(0)
 		if (width <= 0 || height <= 0) return
 		val bytes = width.toLong() * height * 4
-		val buffer = readback?.takeIf { readbackBytes == bytes } ?: RenderSystem.getDevice().createBuffer(
+		val buffer = readback?.takeIf { readbackBytes == bytes } ?: GlDevice.createBuffer(
 			{ "Keyframe thumbnail" },
 			GpuBuffer.USAGE_MAP_READ or GpuBuffer.USAGE_COPY_DST,
 			//? if >=1.21.11 {
-			bytes,
-			//?} else
-			/*bytes.toInt(),*/
+			/*bytes,
+			*///?} else
+			bytes.toInt(),
 		).also {
 			readback?.close()
 			readback = it
 			readbackBytes = bytes
 		}
-		val encoder = RenderSystem.getDevice().createCommandEncoder()
+		val encoder = GlDevice.createCommandEncoder()
 		//? if >=26.4 {
-		encoder.copyTextureToBuffer(texture, buffer, 0L, 0)
-		//?} elif >=1.21.11 {
+		/*encoder.copyTextureToBuffer(texture, buffer, 0L, 0)
+		*///?} elif >=1.21.11 {
 		/*encoder.copyTextureToBuffer(texture, buffer, 0L, Runnable {}, 0)
 		*///?} else
-		/*encoder.copyTextureToBuffer(texture, buffer, 0, Runnable {}, 0)*/
+		encoder.copyTextureToBuffer(texture, buffer, 0, Runnable {}, 0)
 		pending = Pending(encoder.createFence(), file, tick, packs, width, height)
 		busy = true
 	}

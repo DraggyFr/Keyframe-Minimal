@@ -22,12 +22,12 @@ import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.network.chat.Component
 //? if <26.2 {
-/*import org.polyfrost.keyframe.compat.toggle
-*///?}
+import org.polyfrost.keyframe.compat.toggle
+//?}
 //? if >=1.21.1 <26.2 {
-/*import org.polyfrost.keyframe.compat.screen
+import org.polyfrost.keyframe.compat.screen
 import org.polyfrost.keyframe.compat.setScreen
-*///?}
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 *///?}
@@ -52,10 +52,10 @@ object KeyframeMod : ClientModInitializer {
 		}
 		ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
 			if (screen is TitleScreen && KeyframeConfig.enabled) {
-				Screens.getWidgets(screen).add(Button.builder(Component.literal("Edit")) { Editor.open() }.bounds(4, 4, 60, 20).build())
+				Screens.getButtons(screen).add(Button.builder(Component.literal("Edit")) { Editor.open() }.bounds(4, 4, 60, 20).build())
 			}
 			if (screen is PauseScreen && screen.showsPauseMenu() && (Recorder.writing || Keyframe.active)) {
-				val widgets = Screens.getWidgets(screen)
+				val widgets = Screens.getButtons(screen)
 				val menu = widgets.filter { it !is AbstractStringWidget }
 				val right = menu.maxOfOrNull { it.right } ?: return@register
 				val rows = menu.filter { it.right == right }.map { it.y }.distinct().sorted()

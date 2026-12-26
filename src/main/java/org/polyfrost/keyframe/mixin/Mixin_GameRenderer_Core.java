@@ -173,7 +173,7 @@ abstract class Mixin_GameRenderer_Core {
 	}
 }
 *///?} elif >=1.21.11 {
-import net.minecraft.client.renderer.GameRenderer;
+/*import net.minecraft.client.renderer.GameRenderer;
 import org.polyfrost.keyframe.export.PreviewTexture;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -182,10 +182,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GameRenderer.class)
 abstract class Mixin_GameRenderer_Core {
-	// Owner-qualified because Stonecutter turns a bare "render" into "extractRenderState" on 26.1 to 26.3.
+	// Owner-qualified because Stonecutter turns a bare "render" into "render" on 26.1 to 26.3.
 	@Inject(method = "Lnet/minecraft/client/renderer/GameRenderer;render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render"))
 	private void keyframe$captureRecordingThumbnail(CallbackInfo ci) {
 		PreviewTexture.captureRecording();
 	}
 }
-//?}
+*///?}

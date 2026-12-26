@@ -8,11 +8,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //? if <26.3 {
-/*import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import org.polyfrost.keyframe.compat.CursorLock;
 import org.polyfrost.keyframe.playback.FreeCamera;
-*///?}
+//?}
 
 @Mixin(MouseHandler.class)
 abstract class Mixin_MouseHandler_Core {
@@ -22,7 +22,7 @@ abstract class Mixin_MouseHandler_Core {
 	}
 
 	//? if <26.3 {
-	/*@Inject(method = {"onMove", "onButton", "onScroll", "onDrop"}, at = @At("HEAD"), cancellable = true)
+	@Inject(method = {"onMove", "onPress", "onScroll", "onDrop"}, at = @At("HEAD"), cancellable = true)
 	private void keyframe$gateInput(CallbackInfo ci) {
 		if (Keyframe.INSTANCE.getBlocksInput()) ci.cancel();
 	}
@@ -35,6 +35,6 @@ abstract class Mixin_MouseHandler_Core {
 			CursorLock.INSTANCE.moved(window, x, y, original);
 		}
 	}
-	*///?}
+	//?}
 }
 //?}

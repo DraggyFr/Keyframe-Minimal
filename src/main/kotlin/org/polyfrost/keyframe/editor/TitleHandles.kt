@@ -18,8 +18,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import net.minecraft.client.Minecraft
 //? if <1.21.11 {
-/*import org.polyfrost.keyframe.compat.hasShiftDown
-*///?}
+import org.polyfrost.keyframe.compat.hasShiftDown
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 *///?}

@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 //? if >1.8.9 {
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import org.polyfrost.keyframe.export.Export;
 import org.polyfrost.keyframe.export.PreviewFrame;
 //?}
@@ -29,12 +29,12 @@ abstract class Mixin_OneConfig_ScreenState {
 
 	//? if >1.8.9 {
 	@WrapMethod(method = "submitHud", require = 0)
-	private static void keyframe$submitHud(GuiGraphicsExtractor graphics, Operation<Void> original) {
+	private static void keyframe$submitHud(GuiGraphics graphics, Operation<Void> original) {
 		if (Export.renderHud()) PreviewFrame.INSTANCE.unfitted(() -> original.call(graphics));
 	}
 
 	@WrapMethod(method = "submitHudLayer", require = 0)
-	private static void keyframe$submitHudLayer(GuiGraphicsExtractor graphics, int layer, Operation<Void> original) {
+	private static void keyframe$submitHudLayer(GuiGraphics graphics, int layer, Operation<Void> original) {
 		if (Export.renderHud()) PreviewFrame.INSTANCE.unfitted(() -> original.call(graphics, layer));
 	}
 	//?}

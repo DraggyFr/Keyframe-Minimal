@@ -37,7 +37,7 @@ abstract class Mixin_GameGui_Puppet {
 	}
 
 	@ModifyExpressionValue(
-		method = "extractRenderState",
+		method = "render",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/KeyMapping;isDown()Z")
 	)
 	private boolean keyframe$replayTabList(boolean down) {
@@ -45,10 +45,10 @@ abstract class Mixin_GameGui_Puppet {
 	}
 
 	@WrapWithCondition(
-		method = "extractRenderState",
+		method = "render",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/DebugScreenOverlay;render(Lnet/minecraft/client/render/Window;)V")
 	)
-	private boolean keyframe$extractDebugOverlay(DebugScreenOverlay overlay, Window window) {
+	private boolean keyframe$renderDebugOverlay(DebugScreenOverlay overlay, Window window) {
 		return Export.renderHud() && !Keyframe.INSTANCE.getPreviewing();
 	}
 }

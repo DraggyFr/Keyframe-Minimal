@@ -198,12 +198,12 @@ private fun collide(pose: CameraPose, dx: Double, dy: Double, dz: Double): Tripl
 	val level = Minecraft.getInstance().level ?: return Triple(dx, dy, dz)
 	val box = AABB(pose.x - CAMERA_RADIUS, pose.y - CAMERA_RADIUS, pose.z - CAMERA_RADIUS, pose.x + CAMERA_RADIUS, pose.y + CAMERA_RADIUS, pose.z + CAMERA_RADIUS)
 	//? if >=26.2 {
-	val moved = Entity.collideBoundingBox(CollisionContext.empty(), Vec3(dx, dy, dz), box, level, emptyList())
+	/*val moved = Entity.collideBoundingBox(CollisionContext.empty(), Vec3(dx, dy, dz), box, level, emptyList())
 	return Triple(moved.x, moved.y, moved.z)
-	//?} elif >1.8.9 {
-	/*val moved = Entity.collideBoundingBox(null, Vec3(dx, dy, dz), box, level, emptyList())
+	*///?} elif >1.8.9 {
+	val moved = Entity.collideBoundingBox(null, Vec3(dx, dy, dz), box, level, emptyList())
 	return Triple(moved.x, moved.y, moved.z)
-	*///?} else {
+	//?} else {
 	/*val shapes = level.getBlockCollisions(box.expanded(dx, dy, dz))
 	var swept = box
 	val my = shapes.fold(dy) { y, shape -> shape.intersectY(swept, y) }.also { swept = swept.moved(0.0, it, 0.0) }

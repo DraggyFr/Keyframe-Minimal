@@ -2,20 +2,20 @@ package org.polyfrost.keyframe.mixin;
 
 import net.minecraft.client.Minecraft;
 //? if <26.2
-//import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.Screen;
 //? if <1.21.11 {
-/*import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import org.polyfrost.keyframe.playback.LocalEvents;
-*///?}
+//?}
 //? if 1.8.9 {
 /*import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
-import com.mojang.renderpearl.api.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.gui.ToastGui;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -71,7 +71,7 @@ abstract class Mixin_Minecraft_Core {
 	}
 
 	//? if <26.2 {
-	/*@Inject(method = "setScreen", at = @At("HEAD"), cancellable = true, order = 1100)
+	@Inject(method = "setScreen", at = @At("HEAD"), cancellable = true, order = 1100)
 	private void keyframe$gateScreen(Screen screen, CallbackInfo ci) {
 		if (!Keyframe.INSTANCE.allowsScreen(screen)) ci.cancel();
 	}
@@ -80,10 +80,10 @@ abstract class Mixin_Minecraft_Core {
 	private void keyframe$writeScreen(CallbackInfo ci) {
 		Recorder.INSTANCE.writeScreen();
 	}
-	*///?}
+	//?}
 
 	//? if >1.8.9 <1.21.11 {
-	/*@WrapOperation(
+	@WrapOperation(
 		method = "continueAttack",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/particle/ParticleEngine;crack(Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;)V")
 	)
@@ -91,7 +91,7 @@ abstract class Mixin_Minecraft_Core {
 		LocalEvents.breaking(pos, direction, false);
 		original.call(particles, pos, direction);
 	}
-	*///?}
+	//?}
 
 	//? if 1.8.9 {
 	/*@WrapOperation(
@@ -164,7 +164,7 @@ abstract class Mixin_Minecraft_Core {
 		return !Export.getActive();
 	}
 
-	@WrapWithCondition(method = "runGame", at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/pipeline/RenderTarget;draw(II)V"))
+	@WrapWithCondition(method = "runGame", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;draw(II)V"))
 	private boolean keyframe$blitPreview(RenderTarget target, int width, int height) {
 		ScreenReplay.drawCursorOverCompose();
 		Export.endFrame();

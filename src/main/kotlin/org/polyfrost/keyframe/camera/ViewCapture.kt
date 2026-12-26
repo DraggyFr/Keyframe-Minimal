@@ -22,20 +22,20 @@ object ViewCapture {
 		val minecraft = Minecraft.getInstance()
 		val player = minecraft.player
 		//? if >=1.21.11 {
-		if (player == null || player != camera.entity()) {
-		//?} else
-		/*if (player == null || player != camera.getEntity()) {*/
+		/*if (player == null || player != camera.entity()) {
+		*///?} else
+		if (player == null || player != camera.getEntity()) {
 			yawOffset = 0f
 			pitchOffset = 0f
 			return
 		}
 		//? if >=1.21.11 {
-		var yaw = camera.yRot()
+		/*var yaw = camera.yRot()
 		var pitch = camera.xRot()
-		//?} else {
-		/*var yaw = camera.getYRot()
+		*///?} else {
+		var yaw = camera.getYRot()
 		var pitch = camera.getXRot()
-		*///?}
+		//?}
 		if (minecraft.options.cameraType.isMirrored) {
 			yaw -= 180f
 			pitch = -pitch

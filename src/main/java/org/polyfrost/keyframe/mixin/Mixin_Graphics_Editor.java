@@ -2,9 +2,9 @@ package org.polyfrost.keyframe.mixin;
 
 //? if >1.8.9 {
 //? if >=1.21.11 {
-import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.state.gui.GuiRenderState;
+/*import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.render.state.GuiRenderState;
 import org.joml.Matrix3x2fc;
 import org.polyfrost.keyframe.playback.ScreenReplay;
 import org.spongepowered.asm.mixin.Mixin;
@@ -12,19 +12,19 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-@Mixin(GuiGraphicsExtractor.class)
+@Mixin(GuiGraphics.class)
 abstract class Mixin_Graphics_Editor {
 	//? if >=26.1 {
-	@Unique private static final String ENTITY = "entity";
+	/^@Unique private static final String ENTITY = "entity";
 	@Unique private static final String BOOK = "book";
-	//?} else {
-	/*@Unique private static final String ENTITY = "submitEntityRenderState";
+	^///?} else {
+	@Unique private static final String ENTITY = "submitEntityRenderState";
 	@Unique private static final String BOOK = "submitBookModelRenderState";
-	*///?}
+	//?}
 
 	@WrapWithCondition(
 		method = "blurBeforeThisStratum",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/state/gui/GuiRenderState;blurBeforeThisStratum()V")
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/state/GuiRenderState;blurBeforeThisStratum()V")
 	)
 	private boolean keyframe$skipPreviewBlur(GuiRenderState state) {
 		return !ScreenReplay.INSTANCE.getExtractingPreview();
@@ -98,8 +98,8 @@ abstract class Mixin_Graphics_Editor {
 
 	@Unique
 	private Matrix3x2fc keyframe$pose() {
-		return ((GuiGraphicsExtractor) (Object) this).pose();
+		return ((GuiGraphics) (Object) this).pose();
 	}
 }
-//?}
+*///?}
 //?}

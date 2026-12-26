@@ -2,12 +2,12 @@ package org.polyfrost.keyframe.mixin;
 
 //? if >1.8.9 {
 //? if >=1.21.11 {
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+/*import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.network.protocol.game.ClientboundPlayerChatPacket;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.objectweb.asm.Opcodes;
-//?}
+*///?}
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import org.polyfrost.keyframe.playback.WorldCapture;
@@ -30,10 +30,10 @@ abstract class Mixin_ClientPacketListener_Core {
 	}
 
 	//? if >=1.21.11 {
-	@ModifyExpressionValue(method = "handlePlayerChat", at = @At(value = "FIELD", target = "Lnet/minecraft/client/multiplayer/ClientPacketListener;nextChatIndex:I", opcode = Opcodes.GETFIELD))
+	/*@ModifyExpressionValue(method = "handlePlayerChat", at = @At(value = "FIELD", target = "Lnet/minecraft/client/multiplayer/ClientPacketListener;nextChatIndex:I", opcode = Opcodes.GETFIELD))
 	private int keyframe$followReplayChatIndex(int expected, @Local(argsOnly = true) ClientboundPlayerChatPacket packet) {
 		return Keyframe.INSTANCE.getActive() ? packet.globalIndex() : expected;
 	}
-	//?}
+	*///?}
 }
 //?}

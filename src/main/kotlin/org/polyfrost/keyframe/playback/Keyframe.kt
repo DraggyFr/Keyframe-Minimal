@@ -27,9 +27,9 @@ import net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl
 import net.minecraft.client.multiplayer.ClientRegistryLayer
 import net.minecraft.client.multiplayer.CommonListenerCookie
 //? if >=26.4
-import net.minecraft.commands.SuggestionBox
+//import net.minecraft.commands.SuggestionBox
 //? if >=1.21.11
-import net.minecraft.client.multiplayer.LevelLoadTracker
+//import net.minecraft.client.multiplayer.LevelLoadTracker
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.client.telemetry.TelemetryEventSender
 import net.minecraft.client.telemetry.WorldSessionTelemetryManager
@@ -59,12 +59,12 @@ import com.google.gson.JsonParser
 import com.mojang.serialization.DynamicOps
 import com.mojang.serialization.JsonOps
 //? if >=26.1 {
-import net.minecraft.client.multiplayer.chat.GuiMessage
+/*import net.minecraft.client.multiplayer.chat.GuiMessage
 import net.minecraft.client.multiplayer.chat.GuiMessageSource
 import net.minecraft.client.multiplayer.chat.GuiMessageTag
-//?} else {
-/*import net.minecraft.client.GuiMessage
-*///?}
+*///?} else {
+import net.minecraft.client.GuiMessage
+//?}
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
 import net.minecraft.client.multiplayer.chat.ChatListener
 import net.minecraft.network.chat.ChatType
@@ -75,9 +75,9 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.ComponentSerialization
 //? if >=1.21.1 <26.2 {
-/*import org.polyfrost.keyframe.compat.hud
+import org.polyfrost.keyframe.compat.hud
 import org.polyfrost.keyframe.compat.overlay
-*///?}
+//?}
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -98,25 +98,25 @@ object Keyframe : KeyframeCore() {
 			CookiePacketTypes.CLIENTBOUND_COOKIE_REQUEST,
 			CommonPacketTypes.CLIENTBOUND_STORE_COOKIE,
 			//? if >=1.21.11 {
-			CommonPacketTypes.CLIENTBOUND_SHOW_DIALOG,
+			/*CommonPacketTypes.CLIENTBOUND_SHOW_DIALOG,
 			ConfigurationPacketTypes.CLIENTBOUND_CODE_OF_CONDUCT,
-			//?}
+			*///?}
 			//? if >=26.4 {
-			CommonPacketTypes.CLIENTBOUND_COMMANDS,
-			//?} else
-			//GamePacketTypes.CLIENTBOUND_COMMANDS,
+			/*CommonPacketTypes.CLIENTBOUND_COMMANDS,
+			*///?} else
+			GamePacketTypes.CLIENTBOUND_COMMANDS,
 		)
 	}
-	override val blockedConfig by lazy { packetIds(ConfigurationProtocols.CLIENTBOUND_TEMPLATE.details(), BLOCKED_TYPES) }
+	override val blockedConfig by lazy { packetIds(ConfigurationProtocols.CLIENTBOUND_TEMPLATE, BLOCKED_TYPES) }
 	override val blockedPlay by lazy { playIds(BLOCKED_TYPES) }
 	override val loginPlay by lazy { playIds(setOf(GamePacketTypes.CLIENTBOUND_LOGIN)) }
 	private val customPayloadPlay by lazy { playIds(setOf(CommonPacketTypes.CLIENTBOUND_CUSTOM_PAYLOAD)) }
 	override val chunkPlay by lazy { playIds(setOf(GamePacketTypes.CLIENTBOUND_LEVEL_CHUNK_WITH_LIGHT, GamePacketTypes.CLIENTBOUND_CHUNK_BATCH_START)) }
 	override val spawnPlay by lazy {
 		//? if >=1.21.11 {
-		playIds(setOf(GamePacketTypes.CLIENTBOUND_ADD_ENTITY))
-		//?} else
-		//playIds(setOf(GamePacketTypes.CLIENTBOUND_ADD_ENTITY, GamePacketTypes.CLIENTBOUND_ADD_EXPERIENCE_ORB))
+		/*playIds(setOf(GamePacketTypes.CLIENTBOUND_ADD_ENTITY))
+		*///?} else
+		playIds(setOf(GamePacketTypes.CLIENTBOUND_ADD_ENTITY, GamePacketTypes.CLIENTBOUND_ADD_EXPERIENCE_ORB))
 	}
 	override val positionPlay by lazy { playIds(setOf(GamePacketTypes.CLIENTBOUND_PLAYER_POSITION)) }
 	override val worldChangePlay by lazy { playIds(setOf(GamePacketTypes.CLIENTBOUND_RESPAWN, GamePacketTypes.CLIENTBOUND_START_CONFIGURATION)) }
@@ -182,11 +182,11 @@ object Keyframe : KeyframeCore() {
 	override fun started() = WorldCapture.reset()
 
 	//? if >=1.21.11 {
-	override val hidesLoadingScreen = true
+	/*override val hidesLoadingScreen = true
 
 	override val levelReady: Boolean
 		get() = Minecraft.getInstance().connection?.hasClientLoaded() == true
-	//?}
+	*///?}
 
 	override fun openChannel(header: ReplayHeader): Pair<EmbeddedChannel, Connection> {
 		val channel = EmbeddedChannel(false, false)
@@ -238,7 +238,7 @@ object Keyframe : KeyframeCore() {
 	override fun stopped() {
 		Minecraft.getInstance().gui.hud.chat.clearMessages(true)
 		//? if >=1.21.11
-		Minecraft.getInstance().gui.hud.chat.discardDraft()
+		//Minecraft.getInstance().gui.hud.chat.discardDraft()
 	}
 
 	override fun sampleChatHistory(): ByteArray? {
@@ -269,9 +269,9 @@ object Keyframe : KeyframeCore() {
 				val json = String(input.readNBytes(input.readInt()), Charsets.UTF_8)
 				val content = runCatching { ComponentSerialization.CODEC.parse(ops, JsonParser.parseString(json)).getOrThrow() }.getOrNull() ?: return@repeat
 				//? if >=26.1 {
-				messages.add(GuiMessage(hud.guiTicks - age, content, null, GuiMessageSource.SYSTEM_SERVER, null))
-				//?} else
-				//messages.add(GuiMessage(hud.guiTicks - age, content, null, null))
+				/*messages.add(GuiMessage(hud.guiTicks - age, content, null, GuiMessageSource.SYSTEM_SERVER, null))
+				*///?} else
+				messages.add(GuiMessage(hud.guiTicks - age, content, null, null))
 			}
 		}
 		hud.chat.rescaleChat()
@@ -289,9 +289,9 @@ object Keyframe : KeyframeCore() {
 		val message = allowGame(original, overlay) ?: return
 		val hud = Minecraft.getInstance().gui.hud
 		//? if >=26.1 {
-		hud.chat.addServerSystemMessage(message)
-		//?} else
-		//if (overlay) hud.setOverlayMessage(message, false) else hud.chat.addMessage(message)
+		/*hud.chat.addServerSystemMessage(message)
+		*///?} else
+		if (overlay) hud.setOverlayMessage(message, false) else hud.chat.addMessage(message)
 	}
 
 	fun showOverlay(message: Component) {
@@ -304,18 +304,18 @@ object Keyframe : KeyframeCore() {
 		if (!allowChat(decorated, message, sender, bound)) return
 		val tag = listener.evaluateTrustLevel(message, decorated, Instant.now()).createTag(message)
 		//? if >=26.1 {
-		Minecraft.getInstance().gui.hud.chat.addPlayerMessage(decorated, message.signature(), tag)
-		//?} else
-		//Minecraft.getInstance().gui.hud.chat.addMessage(decorated, message.signature(), tag)
+		/*Minecraft.getInstance().gui.hud.chat.addPlayerMessage(decorated, message.signature(), tag)
+		*///?} else
+		Minecraft.getInstance().gui.hud.chat.addMessage(decorated, message.signature(), tag)
 	}
 
 	fun showDisguisedChat(message: Component, bound: ChatType.Bound) {
 		val decorated = bound.decorate(message)
 		if (!allowChat(decorated, null, null, bound)) return
 		//? if >=26.1 {
-		Minecraft.getInstance().gui.hud.chat.addPlayerMessage(decorated, null, GuiMessageTag.system())
-		//?} else
-		//Minecraft.getInstance().gui.hud.chat.addMessage(decorated)
+		/*Minecraft.getInstance().gui.hud.chat.addPlayerMessage(decorated, null, GuiMessageTag.system())
+		*///?} else
+		Minecraft.getInstance().gui.hud.chat.addMessage(decorated)
 	}
 
 	private fun chatOps(): DynamicOps<JsonElement> =
@@ -327,9 +327,9 @@ object Keyframe : KeyframeCore() {
 			.orElseGet { ComponentSerialization.CODEC.encodeStart(ops, Component.literal(content.string)).getOrThrow() }
 			.toString()
 
-	private fun playIds(types: Set<PacketType<*>>): BitSet = packetIds(GameProtocols.CLIENTBOUND_TEMPLATE.details(), types)
+	private fun playIds(types: Set<PacketType<*>>): BitSet = packetIds(GameProtocols.CLIENTBOUND_TEMPLATE, types)
 
-	private fun packetIds(details: ProtocolInfo.Details, types: Set<PacketType<*>>): BitSet {
+	private fun packetIds(details: ProtocolInfo.Unbound<*, *>, types: Set<PacketType<*>>): BitSet {
 		val ids = BitSet()
 		details.listPackets { type, id -> if (type in types) ids.set(id) }
 		return ids
@@ -337,12 +337,12 @@ object Keyframe : KeyframeCore() {
 
 	private fun cookie(header: ReplayHeader) = CommonListenerCookie(
 		//? if >=1.21.11
-		LevelLoadTracker(),
+		//LevelLoadTracker(),
 		GameProfile(header.uuid, header.name),
 		//? if >=26.2 {
-		WorldSessionTelemetryManager(TelemetryEventSender.DISABLED, false, null, null, UUID.randomUUID()),
-		//?} else
-		//WorldSessionTelemetryManager(TelemetryEventSender.DISABLED, false, null, null),
+		/*WorldSessionTelemetryManager(TelemetryEventSender.DISABLED, false, null, null, UUID.randomUUID()),
+		*///?} else
+		WorldSessionTelemetryManager(TelemetryEventSender.DISABLED, false, null, null),
 		ClientRegistryLayer.createRegistryAccess().compositeAccess(),
 		FeatureFlags.DEFAULT_FLAGS,
 		null,
@@ -351,17 +351,17 @@ object Keyframe : KeyframeCore() {
 		mapOf(),
 		null,
 		//? if >=1.21.11 {
-		mapOf(),
+		/*mapOf(),
 		ServerLinks.EMPTY,
 		hashMapOf(),
 		false,
 		//? if >=26.4
-		SuggestionBox.EMPTY,
-		//?} else {
-		/*false,
+		//SuggestionBox.EMPTY,
+		*///?} else {
+		false,
 		mapOf(),
 		ServerLinks.EMPTY,
-		*///?}
+		//?}
 	)
 
 	private class OutboundDropper : ChannelOutboundHandlerAdapter() {

@@ -70,13 +70,13 @@ import org.polyfrost.compose.render.PolyBitmap
 /*import org.polyfrost.keyframe.compat.tick
 *///?}
 //? if <1.21.11 {
-/*import org.polyfrost.keyframe.compat.hasAltDown
+import org.polyfrost.keyframe.compat.hasAltDown
 import org.polyfrost.keyframe.compat.hasControlDown
 import org.polyfrost.keyframe.compat.hasShiftDown
-*///?}
+//?}
 //? if <26.2 {
-/*import org.polyfrost.keyframe.compat.screen
-*///?}
+import org.polyfrost.keyframe.compat.screen
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 *///?}

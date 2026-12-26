@@ -2,10 +2,10 @@ package org.polyfrost.keyframe.editor
 
 import net.minecraft.client.Minecraft
 //? if >=1.21.1 <1.21.11 {
-/*import org.polyfrost.keyframe.compat.popMatrix
+import org.polyfrost.keyframe.compat.popMatrix
 import org.polyfrost.keyframe.compat.pushMatrix
 import org.polyfrost.keyframe.compat.scale
-*///?}
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 *///?}
@@ -15,7 +15,7 @@ import org.polyfrost.keyframe.playback.Keyframe
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 //? if >=1.21.1 {
-import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.GuiGraphics
 //?} else {
 /*import net.minecraft.client.gui.GuiElement
 import net.minecraft.client.render.Window
@@ -87,7 +87,7 @@ object TitleOverlay {
 
 	//? if >=1.21.1 {
 	@JvmStatic
-	fun extract(graphics: GuiGraphicsExtractor) {
+	fun extract(graphics: GuiGraphics) {
 		val titles = shown()
 		if (titles.isEmpty()) return
 		val font = Minecraft.getInstance().font
@@ -98,9 +98,9 @@ object TitleOverlay {
 			backdrop(title, place, textWidth, font.lineHeight) { l, t, r, b -> graphics.fill(l, t, r, b, BACKDROP) }
 			graphics.pose().pushMatrix().scale(scale)
 			//? if >=26.1 {
-			graphics.text(font, title.text, x, y, title.color, true)
-			//?} else
-			/*graphics.drawString(font, title.text, x, y, title.color, true)*/
+			/*graphics.text(font, title.text, x, y, title.color, true)
+			*///?} else
+			graphics.drawString(font, title.text, x, y, title.color, true)
 			graphics.pose().popMatrix()
 		}
 	}

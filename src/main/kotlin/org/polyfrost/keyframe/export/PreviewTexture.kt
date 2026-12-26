@@ -4,24 +4,24 @@ import androidx.compose.ui.geometry.Rect
 //? if >=1.21.1
 import com.mojang.blaze3d.systems.RenderSystem
 //? if <1.21.11
-/*import org.polyfrost.keyframe.compat.GlDevice*/
+import org.polyfrost.keyframe.compat.GlDevice
 //? if >=1.21.11 {
-import com.mojang.renderpearl.api.textures.GpuTexture
-import com.mojang.renderpearl.api.textures.GpuTextureView
-//?}
+/*import com.mojang.blaze3d.textures.GpuTexture
+import com.mojang.blaze3d.textures.GpuTextureView
+*///?}
 import net.minecraft.client.Minecraft
 //? if <1.21.11 {
-/*import org.lwjgl.BufferUtils
+import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL30
 import org.polyfrost.keyframe.compat.glTextureId
 import org.polyfrost.keyframe.compat.GpuTexture
 import org.polyfrost.keyframe.compat.GpuTextureView
 import org.polyfrost.keyframe.compat.colorTexture
-*///?}
+//?}
 //? if <26.2 {
-/*import org.polyfrost.keyframe.compat.mainRenderTarget
-*///?}
+import org.polyfrost.keyframe.compat.mainRenderTarget
+//?}
 import org.polyfrost.keyframe.editor.Crop
 import org.polyfrost.keyframe.editor.Editor
 import org.polyfrost.keyframe.playback.Keyframe
@@ -59,7 +59,7 @@ object PreviewTexture {
 		val width = texture.getWidth(0)
 		val height = texture.getHeight(0)
 		if (source.getWidth(0) != width || source.getHeight(0) != height) return
-		val encoder = RenderSystem.getDevice().createCommandEncoder()
+		val encoder = GlDevice.createCommandEncoder()
 		if (!Editor.frozen && !Keyframe.loaded && !Keyframe.inMenu) {
 			filled = false
 			return
@@ -70,12 +70,12 @@ object PreviewTexture {
 		}
 		encoder.copyTextureToTexture(source, texture, 0, 0, 0, 0, 0, width, height)
 		//? if <1.21.11
-		/*makeOpaque(texture)*/
+		makeOpaque(texture)
 		filled = true
 	}
 
 	//? if <1.21.11 {
-	/*private fun makeOpaque(texture: GpuTexture) {
+	private fun makeOpaque(texture: GpuTexture) {
 		val id = glTextureId(texture) ?: return
 		val previousFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
 		val scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)
@@ -94,7 +94,7 @@ object PreviewTexture {
 		GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousFramebuffer)
 		GL30.glDeleteFramebuffers(framebuffer)
 	}
-	*///?}
+	//?}
 
 	fun close() {
 		view?.close()
@@ -110,7 +110,7 @@ object PreviewTexture {
 		val height = source.getHeight(0)
 		if (texture?.getWidth(0) == width && texture?.getHeight(0) == height) return view
 		close()
-		val device = RenderSystem.getDevice()
+		val device = GlDevice
 		val usage = GpuTexture.USAGE_COPY_DST or GpuTexture.USAGE_COPY_SRC or GpuTexture.USAGE_TEXTURE_BINDING
 		val created = device.createTexture({ "Keyframe editor preview" }, usage, source.format, width, height, 1, 1)
 		texture = created

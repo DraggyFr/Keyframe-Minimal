@@ -2,7 +2,7 @@ package org.polyfrost.keyframe.mixin;
 
 //? if >1.8.9 {
 //? if >=1.21.11 {
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+/*import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import org.joml.Matrix3x2fStack;
 import org.polyfrost.keyframe.export.PreviewFrame;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,7 +18,7 @@ abstract class Mixin_HudCapture_VanillaHud {
 
 	@ModifyExpressionValue(
 		method = "pose",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;pose()Lorg/joml/Matrix3x2fStack;", remap = true),
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphics;pose()Lorg/joml/Matrix3x2fStack;", remap = true),
 		require = 0
 	)
 	private Matrix3x2fStack keyframe$unfitPreview(Matrix3x2fStack pose) {
@@ -29,5 +29,5 @@ abstract class Mixin_HudCapture_VanillaHud {
 		return keyframe$unfitted;
 	}
 }
-//?}
+*///?}
 //?}

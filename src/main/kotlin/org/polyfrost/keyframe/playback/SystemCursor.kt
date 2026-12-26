@@ -3,23 +3,23 @@ package org.polyfrost.keyframe.playback
 import com.mojang.blaze3d.platform.NativeImage
 import net.minecraft.client.Minecraft
 //? if >=26.4 {
-import net.minecraft.client.renderer.texture.ExternalTextureProvider
+/*import net.minecraft.client.renderer.texture.ExternalTextureProvider
 import net.minecraft.client.renderer.texture.TextureResources
-//?} else
-//import net.minecraft.client.renderer.texture.DynamicTexture
-import net.minecraft.resources.Identifier
-import net.minecraft.util.Util
+*///?} else
+import net.minecraft.client.renderer.texture.DynamicTexture
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.Util
 import org.polyfrost.keyframe.KeyframeMod
 import org.polyfrost.keyframe.compat.identifier
 //? if <1.21.1
-/*import org.polyfrost.keyframe.compat.DynamicTexture*/
+//import org.polyfrost.keyframe.compat.DynamicTexture
 //? if <1.21.11 {
-/*import org.polyfrost.keyframe.compat.swapRedBlue
-*///?}
+import org.polyfrost.keyframe.compat.swapRedBlue
+//?}
 //? if >=1.21.1 <1.21.11 {
-/*import org.polyfrost.keyframe.compat.scale
+import org.polyfrost.keyframe.compat.scale
 import org.polyfrost.keyframe.compat.setPixel
-*///?}
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 *///?}
@@ -94,12 +94,12 @@ private fun curSize(buffer: ByteBuffer, entry: Int): Int {
 
 private fun readPng(data: ByteArray, hotX: Int, hotY: Int): CursorPixels =
 	//? if >=1.21.11 {
-	NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.pixels) }
-	//?} else
-	/*NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.pixelsRGBA.map(::swapRedBlue).toIntArray()) }*/
+	/*NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.pixels) }
+	*///?} else
+	NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.pixelsRGBA.map(::swapRedBlue).toIntArray()) }
 
 object SystemCursor {
-	class Loaded(val texture: Identifier, val width: Int, val height: Int, val hotX: Int, val hotY: Int, val scale: Float)
+	class Loaded(val texture: ResourceLocation, val width: Int, val height: Int, val hotX: Int, val hotY: Int, val scale: Float)
 
 	private val LOGGER = LoggerFactory.getLogger(KeyframeMod.MOD_ID)
 
@@ -129,11 +129,11 @@ object SystemCursor {
 		for (i in pixels.argb.indices) image.setPixel(i % pixels.width, i / pixels.width, pixels.argb[i])
 		val id = identifier(KeyframeMod.MOD_ID, "system_cursor")
 		//? if >=26.4 {
-		Minecraft.getInstance().textureManager.registerProvider(id, ExternalTextureProvider(TextureResources.from2dImage({ "Keyframe cursor" }, image)))
-		//?} elif >=1.21.11 {
+		/*Minecraft.getInstance().textureManager.registerProvider(id, ExternalTextureProvider(TextureResources.from2dImage({ "Keyframe cursor" }, image)))
+		*///?} elif >=1.21.11 {
 		/*Minecraft.getInstance().textureManager.register(id, DynamicTexture({ "Keyframe cursor" }, image))
 		*///?} else
-		/*Minecraft.getInstance().textureManager.register(id, DynamicTexture(image))*/
+		Minecraft.getInstance().textureManager.register(id, DynamicTexture(image))
 		return Loaded(id, pixels.width, pixels.height, pixels.hotX, pixels.hotY, pixels.scale)
 	}
 

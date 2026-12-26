@@ -106,18 +106,18 @@ import org.polyfrost.keyframe.KeyframeConfig
 /*import org.polyfrost.keyframe.compat.tick
 *///?}
 //? if <1.21.11 {
-/*import org.polyfrost.keyframe.compat.hasAltDown
+import org.polyfrost.keyframe.compat.hasAltDown
 import org.polyfrost.keyframe.compat.hasControlDown
 import org.polyfrost.keyframe.compat.hasShiftDown
-*///?}
+//?}
 //? if >=1.21.1 <1.21.11 {
-/*import org.polyfrost.keyframe.compat.scale
-*///?}
+import org.polyfrost.keyframe.compat.scale
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 *///?}
 //? if <26.2
-/*import org.polyfrost.keyframe.compat.setScreen*/
+import org.polyfrost.keyframe.compat.setScreen
 import org.polyfrost.keyframe.export.PreviewFrame
 import org.polyfrost.keyframe.export.PreviewTexture
 import org.polyfrost.keyframe.playback.FlyInput
@@ -130,7 +130,7 @@ import org.polyfrost.keyframe.recording.dayLabel
 import java.nio.file.Path
 import java.time.LocalDate
 //? if >=1.21.1 {
-import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.GuiGraphics
 //?} else {
 /*import net.minecraft.client.gui.GuiElement
 import org.lwjgl.input.Keyboard
@@ -139,7 +139,7 @@ import org.lwjgl.input.Keyboard
 /*import net.minecraft.client.input.CharacterEvent
 *///?}
 //? if >=26.3
-import org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode
+//import org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.config.v1.MetaKeys
 import org.polyfrost.oneconfig.api.config.v1.Property
@@ -243,23 +243,23 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 	}
 
 	//? if >=1.21.11 {
-	override fun blurAlpha(): Float = 1f
+	/*override fun blurAlpha(): Float = 1f
 
-	override fun extractBlurredBackground(ctx: GuiGraphicsExtractor) = ctx.blurBeforeThisStratum()
-	//?}
+	override fun renderBlurredBackground(ctx: GuiGraphics) = ctx.blurBeforeThisStratum()
+	*///?}
 
 	//? if >=1.21.1 {
 	//? if >=26.4 {
-	override fun extractBackground(ctx: GuiGraphicsExtractor) {
-		super.extractBackground(ctx)
-	//?} else {
-	/*override fun extractBackground(ctx: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, tickDelta: Float) {
+	/*override fun renderBackground(ctx: GuiGraphics) {
+		super.renderBackground(ctx)
+	*///?} else {
+	override fun renderBackground(ctx: GuiGraphics, mouseX: Int, mouseY: Int, tickDelta: Float) {
 		//? if <1.21.11 {
-		/*ctx.flush()
+		ctx.flush()
 		PreviewTexture.capture()
-		*///?}
-		super.extractBackground(ctx, mouseX, mouseY, tickDelta)
-	*///?}
+		//?}
+		super.renderBackground(ctx, mouseX, mouseY, tickDelta)
+	//?}
 		ctx.fill(0, 0, width, height, backdrop.toArgb())
 		PreviewFrame.draw(ctx)
 	}
@@ -286,14 +286,14 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 	//? if >=1.21.11 <26.3 {
 	/*override fun charTyped(event: CharacterEvent) = typed(event.codepoint()) || super.charTyped(event)
 	*///?} else if >=1.21.1 <1.21.11 {
-	/*override fun charTyped(chr: Char, modifiers: Int) = typed(chr.code) || super.charTyped(chr, modifiers)
-	*///?}
+	override fun charTyped(chr: Char, modifiers: Int) = typed(chr.code) || super.charTyped(chr, modifiers)
+	//?}
 
 	override fun handleKeyPressed(key: Int, modifiers: Int): Boolean {
 		//? if <1.21.1
-		/*if (typed(Keyboard.getEventCharacter().code)) return true*/
+		//if (typed(Keyboard.getEventCharacter().code)) return true
 		//? if >=26.3
-		if (typed(SDL_GetKeyFromScancode(key, modifiers.toShort(), false))) return true
+		//if (typed(SDL_GetKeyFromScancode(key, modifiers.toShort(), false))) return true
 		if (Editor.deleting != null) {
 			if (key == InputConstants.KEY_ESCAPE) Editor.deleting = null
 			return true
@@ -328,8 +328,8 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 			return true
 		}
 		*///?}
-		val ctrl = modifiers and (InputConstants.MOD_CONTROL or InputConstants.MOD_SUPER) != 0
-		val shift = modifiers and InputConstants.MOD_SHIFT != 0
+		val ctrl = modifiers and (InputConstants.MOD_CONTROL or org.lwjgl.glfw.GLFW.GLFW_MOD_SUPER) != 0
+		val shift = modifiers and org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT != 0
 		if (ctrl) {
 			when (key) {
 				InputConstants.KEY_Z -> if (shift) Editor.redo() else Editor.undo()

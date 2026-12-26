@@ -1,7 +1,7 @@
 package org.polyfrost.keyframe.recording
 
 //? if >=1.21.11 {
-import net.minecraft.network.PacketProcessor
+/*import net.minecraft.network.PacketProcessor
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,4 +19,4 @@ class PacketOrderTest {
 		assertEquals(listOf("before", "snapshot", "trigger"), order)
 	}
 }
-//?}
+*///?}

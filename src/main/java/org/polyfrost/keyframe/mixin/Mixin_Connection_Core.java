@@ -32,9 +32,9 @@ abstract class Mixin_Connection_Core {
 	*///?}
 	@Inject(
 		//? if >=26.4 {
-		method = "handleDisconnection(Z)V",
-		//?} else
-		//method = "handleDisconnection",
+		/*method = "handleDisconnection(Z)V",
+		*///?} else
+		method = "handleDisconnection",
 		//? if >1.8.9 {
 		at = @At(value = "FIELD", target = "Lnet/minecraft/network/Connection;disconnectionHandled:Z", opcode = Opcodes.PUTFIELD)
 		//?} else

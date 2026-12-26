@@ -3,7 +3,7 @@ package org.polyfrost.keyframe.playback
 //? if 1.8.9 {
 /*import net.minecraft.client.sound.instance.TickableSoundInstance
 import net.minecraft.client.multiplayer.ClientLevel
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import org.slf4j.LoggerFactory
 *///?}
 
@@ -18,7 +18,7 @@ import net.minecraft.world.level.block.state.BlockState
 //? if >=1.21.1 {
 import net.minecraft.client.resources.sounds.TickableSoundInstance
 import net.minecraft.core.Holder
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.sounds.SoundEvent
 import org.slf4j.LoggerFactory
 //?}
@@ -27,11 +27,11 @@ import org.polyfrost.keyframe.KeyframeMod
 import org.polyfrost.keyframe.compat.identifier
 //?}
 //? if >=1.21.1 <1.21.11 {
-/*import org.polyfrost.keyframe.compat.init
-*///?}
+import org.polyfrost.keyframe.compat.init
+//?}
 //? if >=1.21.1 <26.3 {
-/*import org.polyfrost.keyframe.compat.addBreakingBlockEffects
-*///?}
+import org.polyfrost.keyframe.compat.addBreakingBlockEffects
+//?}
 import org.polyfrost.keyframe.recording.Recorder
 import org.polyfrost.keyframe.recording.ReplayRecord
 import java.io.ByteArrayInputStream
@@ -299,7 +299,7 @@ internal inline fun <T> whileSet(flag: (Boolean) -> Unit, block: () -> T): T {
 
 //? if >=1.21.1 {
 private class ReplayedUiSound(sound: String, volume: Float, pitch: Float, looping: Boolean) :
-	AbstractTickableSoundInstance(variableRange(sound), SoundSource.UI, SoundInstance.createUnseededRandom()) {
+	AbstractTickableSoundInstance(variableRange(sound), SoundSource.MASTER, SoundInstance.createUnseededRandom()) {
 	init {
 		this.volume = volume
 		this.pitch = pitch
@@ -323,7 +323,7 @@ private class ReplayedUiSound(sound: String, volume: Float, pitch: Float, loopin
 	fun end() = stop()
 }
 
-private fun variableRange(sound: String) = SoundEvent.createVariableRangeEvent(Identifier.parse(sound))
+private fun variableRange(sound: String) = SoundEvent.createVariableRangeEvent(ResourceLocation.parse(sound))
 
 private fun play(sound: ReplayedUiSound) = sound.also { Minecraft.getInstance().soundManager.play(it) }
 
@@ -352,17 +352,17 @@ object LocalEvents {
 
 	@JvmStatic
 	fun sound(x: Double, y: Double, z: Double, sound: SoundEvent, source: SoundSource, volume: Float, pitch: Float, seed: Long) {
-		if (!fromServer) write(LocalSound(x, y, z, sound.location().toString(), source.name, volume, pitch, seed))
+		if (!fromServer) write(LocalSound(x, y, z, sound.location.toString(), source.name, volume, pitch, seed))
 	}
 
 	@JvmStatic
 	fun entitySound(entity: Int, sound: SoundEvent, source: SoundSource, volume: Float, pitch: Float, seed: Long) {
-		if (!fromServer) write(LocalEntitySound(entity, sound.location().toString(), source.name, volume, pitch, seed))
+		if (!fromServer) write(LocalEntitySound(entity, sound.location.toString(), source.name, volume, pitch, seed))
 	}
 
 	@JvmStatic
 	fun uiSound(instance: SoundInstance) {
-		if (instance.source != SoundSource.UI && !modCue || mutes(instance) || Minecraft.getInstance().soundManager.getSoundEvent(instance.identifier) == null || !Recorder.writing) return
+		if (instance.source != SoundSource.MASTER && !modCue || mutes(instance) || Minecraft.getInstance().soundManager.getSoundEvent(instance.identifier) == null || !Recorder.writing) return
 		val sound = instance.identifier.toString()
 		val volume = instance.volume
 		if (instance is TickableSoundInstance || instance.isLooping) {
@@ -381,7 +381,7 @@ object LocalEvents {
 
 	@JvmStatic
 	fun mutes(instance: SoundInstance): Boolean = Keyframe.silentExport || Keyframe.rolling || Keyframe.quietLeadIn ||
-		Keyframe.active && instance.source == SoundSource.UI && instance !is ReplayedUiSound && (muteUi || !Keyframe.previewing)
+		Keyframe.active && instance.source == SoundSource.MASTER && instance !is ReplayedUiSound && (muteUi || !Keyframe.previewing)
 
 	fun settleLoops() = loops.settle()
 
@@ -389,7 +389,7 @@ object LocalEvents {
 
 	fun stopWorldSounds() {
 		val sounds = Minecraft.getInstance().soundManager
-		SoundSource.entries.filter { it != SoundSource.UI && it != SoundSource.MUSIC && it != SoundSource.MASTER }.forEach { sounds.stop(null, it) }
+		SoundSource.entries.filter { it != SoundSource.MASTER && it != SoundSource.MUSIC && it != SoundSource.MASTER }.forEach { sounds.stop(null, it) }
 	}
 
 	@JvmStatic
@@ -464,7 +464,7 @@ object LocalEvents {
 //?}
 
 //? if 1.8.9 {
-/*private class ReplayedUiSound(sound: String, volume: Float, pitch: Float, looping: Boolean) : AbstractTickableSoundInstance(Identifier(sound)) {
+/*private class ReplayedUiSound(sound: String, volume: Float, pitch: Float, looping: Boolean) : AbstractTickableSoundInstance(ResourceLocation(sound)) {
 	init {
 		this.volume = volume
 		this.pitch = pitch
@@ -485,7 +485,7 @@ object LocalEvents {
 
 private fun play(sound: ReplayedUiSound) = sound.also { Minecraft.getInstance().soundManager.play(it) }
 
-private fun isUi(instance: SoundInstance) = Minecraft.getInstance().soundManager.get(instance.location)?.category == SoundSource.UI
+private fun isUi(instance: SoundInstance) = Minecraft.getInstance().soundManager.get(instance.location)?.category == SoundSource.MASTER
 
 object LocalEvents {
 	private val LOGGER = LoggerFactory.getLogger(KeyframeMod.MOD_ID)
@@ -540,7 +540,7 @@ object LocalEvents {
 		val sounds = Minecraft.getInstance().soundManager
 		val engine = sounds.engine
 		engine.channelsByCategory.entries()
-			.filter { (category, _) -> category != SoundSource.UI && category != SoundSource.MUSIC && category != SoundSource.MASTER }
+			.filter { (category, _) -> category != SoundSource.MASTER && category != SoundSource.MUSIC && category != SoundSource.MASTER }
 			.mapNotNull { (_, channel) -> engine.eventsByChannel[channel] }
 			.forEach(sounds::stop)
 	}

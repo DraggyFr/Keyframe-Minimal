@@ -3,7 +3,7 @@ package org.polyfrost.keyframe.playback
 import io.netty.channel.embedded.EmbeddedChannel
 import net.minecraft.SharedConstants
 import net.minecraft.client.Minecraft
-import net.minecraft.util.Util
+import net.minecraft.Util
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 //? if >=1.21.1 {
@@ -25,11 +25,11 @@ import org.polyfrost.keyframe.compat.open
 import org.polyfrost.keyframe.compat.tick
 *///?}
 //? if <26.2 {
-/*import org.polyfrost.keyframe.compat.hud
+import org.polyfrost.keyframe.compat.hud
 import org.polyfrost.keyframe.compat.overlay
 import org.polyfrost.keyframe.compat.screen
 import org.polyfrost.keyframe.compat.setScreen
-*///?}
+//?}
 import org.polyfrost.keyframe.editor.Editor
 import org.polyfrost.keyframe.editor.EditorScreen
 import org.polyfrost.keyframe.export.AudioCapture
@@ -394,7 +394,7 @@ abstract class KeyframeCore {
 		val mc = Minecraft.getInstance()
 		check(session == null && mc.level == null) { "Keyframe starts only from outside a world" }
 		Recorder.finish()
-		val protocol = SharedConstants.getCurrentVersion().protocolVersion()
+		val protocol = SharedConstants.getCurrentVersion().protocolVersion
 		val clip = range ?: ReplayReader(file, protocol).use { it.lastClip() } ?: error("$file has no recorded clip")
 		if (export?.audio == true) AudioCapture.arm()
 		val reader = ReplayReader(file, protocol)

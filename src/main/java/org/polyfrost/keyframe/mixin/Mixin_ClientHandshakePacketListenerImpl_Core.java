@@ -4,7 +4,7 @@ package org.polyfrost.keyframe.mixin;
 import net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
+import net.minecraft.network.protocol.login.ClientboundGameProfilePacket;
 import org.polyfrost.keyframe.recording.Recorder;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,8 +23,8 @@ abstract class Mixin_ClientHandshakePacketListenerImpl_Core {
 	@Final
 	private ServerData serverData;
 
-	@Inject(method = "handleLoginFinished", at = @At("HEAD"))
-	private void keyframe$openRecording(ClientboundLoginFinishedPacket packet, CallbackInfo ci) {
+	@Inject(method = "handleGameProfile", at = @At("HEAD"))
+	private void keyframe$openRecording(ClientboundGameProfilePacket packet, CallbackInfo ci) {
 		Recorder.INSTANCE.open(connection, packet.gameProfile(), serverData != null ? serverData.name : null);
 	}
 }

@@ -9,12 +9,12 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(PlayerTabOverlay.class)
 abstract class Mixin_PlayerTabOverlay_Heads {
 	//? if <26.2 {
-	/*@ModifyExpressionValue(
-		method = "extractRenderState",
+	@ModifyExpressionValue(
+		method = "render",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/network/Connection;isEncrypted()Z")
 	)
 	private boolean keyframe$showHeads(boolean encrypted) {
 		return encrypted || Keyframe.INSTANCE.getActive();
 	}
-	*///?}
+	//?}
 }

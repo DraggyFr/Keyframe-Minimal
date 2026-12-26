@@ -1,7 +1,7 @@
 package org.polyfrost.keyframe
 
 import net.fabricmc.loader.api.FabricLoader
-import net.minecraft.util.Util
+import net.minecraft.Util
 import org.polyfrost.keyframe.playback.Keyframe
 import org.polyfrost.keyframe.recording.ReplayRecord
 import org.slf4j.LoggerFactory

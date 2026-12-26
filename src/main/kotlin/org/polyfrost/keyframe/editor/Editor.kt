@@ -20,9 +20,9 @@ import org.polyfrost.keyframe.compat.open
 import org.polyfrost.keyframe.compat.tick
 *///?}
 //? if <26.2 {
-/*import org.polyfrost.keyframe.compat.screen
+import org.polyfrost.keyframe.compat.screen
 import org.polyfrost.keyframe.compat.setScreen
-*///?}
+//?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 *///?}
@@ -1171,5 +1171,5 @@ object Editor {
 		false
 	}
 
-	private fun protocol() = SharedConstants.getCurrentVersion().protocolVersion()
+	private fun protocol() = SharedConstants.getCurrentVersion().protocolVersion
 }

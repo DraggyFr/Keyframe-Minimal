@@ -22,12 +22,12 @@ abstract class Mixin_ClientPacketListener_Chat {
 	}
 
 	//? if >=26.1 {
-	@WrapOperation(method = "handleSystemChat", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/chat/ChatListener;handleOverlay(Lnet/minecraft/network/chat/Component;)V"))
+	/*@WrapOperation(method = "handleSystemChat", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/chat/ChatListener;handleOverlay(Lnet/minecraft/network/chat/Component;)V"))
 	private void keyframe$muteOverlay(ChatListener listener, Component message, Operation<Void> original) {
 		if (Keyframe.INSTANCE.getMutesChatEvents()) Keyframe.INSTANCE.showOverlay(message);
 		else original.call(listener, message);
 	}
-	//?}
+	*///?}
 
 	@WrapOperation(method = "handlePlayerChat", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/chat/ChatListener;handlePlayerChatMessage(Lnet/minecraft/network/chat/PlayerChatMessage;Lcom/mojang/authlib/GameProfile;Lnet/minecraft/network/chat/ChatType$Bound;)V"))
 	private void keyframe$mutePlayerChat(ChatListener listener, PlayerChatMessage message, GameProfile sender, ChatType.Bound bound, Operation<Void> original) {

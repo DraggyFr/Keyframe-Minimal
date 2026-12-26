@@ -2,14 +2,14 @@ package org.polyfrost.keyframe.export
 
 import net.minecraft.client.Minecraft
 //? if >1.8.9 {
-import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.GuiGraphics
 import org.polyfrost.keyframe.compat.blitPreview
 //? if >=1.21.1 <1.21.11 {
-/*import org.polyfrost.keyframe.compat.popMatrix
+import org.polyfrost.keyframe.compat.popMatrix
 import org.polyfrost.keyframe.compat.pushMatrix
 import org.polyfrost.keyframe.compat.scale
 import org.polyfrost.keyframe.compat.translate
-*///?}
+//?}
 import org.polyfrost.keyframe.editor.Editor
 import org.polyfrost.keyframe.editor.hudArea
 import org.polyfrost.keyframe.playback.Keyframe
@@ -29,7 +29,7 @@ object PreviewFrame {
 	private var windowGuiWidth = 0
 	private var windowGuiHeight = 0
 
-	fun draw(graphics: GuiGraphicsExtractor) {
+	fun draw(graphics: GuiGraphics) {
 		val area = PreviewTexture.bounds ?: return
 		if (!Keyframe.previewing && !Editor.frozen) return
 		val view = PreviewTexture.target() ?: return
@@ -46,7 +46,7 @@ object PreviewFrame {
 	}
 
 	@JvmOverloads
-	fun fitGui(graphics: GuiGraphicsExtractor, screenScale: Int? = null, extract: Runnable) {
+	fun fitGui(graphics: GuiGraphics, screenScale: Int? = null, extract: Runnable) {
 		if (!Keyframe.previewing || Editor.away || PreviewTexture.bounds == null) {
 			HudManager.viewport = null
 			return extract.run()

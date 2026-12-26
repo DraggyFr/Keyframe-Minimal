@@ -10,7 +10,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 //? if <1.21.11
-/*import net.minecraft.world.entity.player.Player;*/
+import net.minecraft.world.entity.player.Player;
 import org.polyfrost.keyframe.playback.LocalEvents;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
@@ -28,23 +28,23 @@ abstract class Mixin_ClientLevel_Audio {
 	private Minecraft minecraft;
 
 	@Inject(
-		method = "playSeededSound(Lnet/minecraft/world/entity/Entity;DDDLnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
+		method = "playSeededSound(Lnet/minecraft/world/entity/player/Player;DDDLnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
 		at = @At("HEAD")
 	)
-	private void keyframe$recordSound(@Nullable Entity except, double x, double y, double z, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed, CallbackInfo ci) {
+	private void keyframe$recordSound(@Nullable Player except, double x, double y, double z, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed, CallbackInfo ci) {
 		if (except != null && Objects.equals(except, this.minecraft.player)) LocalEvents.sound(x, y, z, sound.value(), source, volume, pitch, seed);
 	}
 
 	@Inject(
-		method = "playSeededSound(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
+		method = "playSeededSound(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
 		at = @At("HEAD")
 	)
-	private void keyframe$recordEntitySound(@Nullable Entity except, Entity entity, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed, CallbackInfo ci) {
+	private void keyframe$recordEntitySound(@Nullable Player except, Entity entity, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed, CallbackInfo ci) {
 		if (except != null && Objects.equals(except, this.minecraft.player)) LocalEvents.entitySound(entity.getId(), sound.value(), source, volume, pitch, seed);
 	}
 
 	@Inject(method = "levelEvent", at = @At("HEAD"))
-	private void keyframe$recordLevelEvent(@Nullable Entity source, int type, BlockPos pos, int data, CallbackInfo ci) {
+	private void keyframe$recordLevelEvent(@Nullable Player source, int type, BlockPos pos, int data, CallbackInfo ci) {
 		if (source != null && Objects.equals(source, this.minecraft.player)) LocalEvents.levelEvent(type, pos, data);
 	}
 
@@ -54,11 +54,11 @@ abstract class Mixin_ClientLevel_Audio {
 	}
 
 	//? if >=26.3 {
-	@Inject(method = "addBreakingBlockEffects", at = @At("HEAD"))
+	/*@Inject(method = "addBreakingBlockEffects", at = @At("HEAD"))
 	private void keyframe$recordBreaking(BlockPos pos, Direction direction, boolean playSound, CallbackInfo ci) {
 		LocalEvents.breaking(pos, direction, playSound);
 	}
-	//?} elif >=1.21.11 {
+	*///?} elif >=1.21.11 {
 	/*@Inject(method = "addBreakingBlockEffect", at = @At("HEAD"))
 	private void keyframe$recordBreaking(BlockPos pos, Direction direction, CallbackInfo ci) {
 		LocalEvents.breaking(pos, direction, false);

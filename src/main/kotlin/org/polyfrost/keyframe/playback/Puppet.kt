@@ -8,7 +8,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.item.ItemStack
 import net.minecraft.network.PacketByteBuf
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import org.polyfrost.keyframe.compat.PolyPlusCompat
 import net.minecraft.client.gui.screen.game.inventory.CreativeInventoryScreen
 import org.polyfrost.keyframe.editor.CameraPose
@@ -21,9 +21,9 @@ import io.netty.buffer.Unpooled
 import net.minecraft.client.CameraType
 import net.minecraft.client.KeyMapping
 //? if >=1.21.11 {
-import net.minecraft.client.player.ClientInput
-//?} else
-//import net.minecraft.client.player.Input
+/*import net.minecraft.client.player.ClientInput
+*///?} else
+import net.minecraft.client.player.Input
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.core.RegistryAccess
@@ -34,13 +34,13 @@ import net.minecraft.world.entity.HumanoidArm
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.Pose
 //? if >=1.21.11
-import net.minecraft.world.entity.player.Input
+//import net.minecraft.world.entity.player.Input
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.ItemStack
 //? if >=26.3 {
-import net.minecraft.world.item.SwingAnimationType
+/*import net.minecraft.world.item.SwingAnimationType
 import net.minecraft.world.item.component.SwingAnimation
-//?}
+*///?}
 import org.polyfrost.keyframe.camera.ViewCapture
 import org.polyfrost.keyframe.editor.CameraPose
 //?}
@@ -56,15 +56,15 @@ import org.polyfrost.keyframe.compat.tick
 import org.polyfrost.keyframe.compat.PolyPlusCompat
 //?}
 //? if >=1.21.1 <1.21.11 {
-/*import org.polyfrost.keyframe.compat.hasClientLoaded
+import org.polyfrost.keyframe.compat.hasClientLoaded
 import org.polyfrost.keyframe.compat.oPortalEffectIntensity
 import org.polyfrost.keyframe.compat.portalEffectIntensity
 import org.polyfrost.keyframe.compat.selectedSlot
 import org.polyfrost.keyframe.compat.tickClient
-*///?}
+//?}
 //? if >=1.21.1 <26.2 {
-/*import org.polyfrost.keyframe.compat.hud
-*///?}
+import org.polyfrost.keyframe.compat.hud
+//?}
 import org.polyfrost.keyframe.recording.ReplayFile
 import org.polyfrost.keyframe.recording.ReplayReader
 import org.polyfrost.keyframe.recording.ReplayRecord
@@ -489,21 +489,21 @@ object Puppet : PuppetCore() {
 		val player = Minecraft.getInstance().player ?: return
 		player.activeEffectsMap.values.forEach { it.tickClient() }
 		//? if >=26.3
-		player.itemActivation().tick()
+		//player.itemActivation().tick()
 	}
 
 	fun beforeTick(player: LocalPlayer) {
 		if (!Keyframe.active || Keyframe.rolling) return
 		val snapshot = snapshot ?: return
 		//? if >=1.21.11 {
-		player.input = ClientInput().apply {
+		/*player.input = ClientInput().apply {
 			keyPresses = Input(false, false, false, false, false, snapshot.has(SHIFT), false)
 		}
-		//?} else {
-		/*player.input = Input().apply {
+		*///?} else {
+		player.input = Input().apply {
 			shiftKeyDown = snapshot.has(SHIFT)
 		}
-		*///?}
+		//?}
 		applySlots(player)
 		player.inventory.selectedSlot = Math.clamp(snapshot.selectedSlot.toLong(), 0, Inventory.getSelectionSize() - 1)
 		applyBody(player, snapshot)
@@ -531,7 +531,7 @@ object Puppet : PuppetCore() {
 			useItemRemaining = snapshot.useItemRemaining
 			attackStrengthTicker = snapshot.attackStrengthTicker
 			//? if >=1.21.11
-			itemSwapTicker = snapshot.itemSwapTicker
+			//itemSwapTicker = snapshot.itemSwapTicker
 			applySwing(player, snapshot)
 		}
 		applyHands(player, snapshot)
@@ -541,14 +541,14 @@ object Puppet : PuppetCore() {
 		player.xBobO = snapshot.xBobO
 		player.yBobO = snapshot.yBobO
 		//? if >=1.21.11 {
-		(player.avatarState()).run {
+		/*(player.avatarState()).run {
 			bob = snapshot.bob
 			walkDist = snapshot.walkDist
 		}
-		//?} else {
-		/*player.bob = snapshot.bob
+		*///?} else {
+		player.bob = snapshot.bob
 		player.walkDist = snapshot.walkDist
-		*///?}
+		//?}
 	}
 
 	override fun applySample(player: LocalPlayer, sample: CameraSample) {
@@ -590,12 +590,12 @@ object Puppet : PuppetCore() {
 		}
 		val delta = player.deltaMovement
 		//? if >=1.21.11
-		val avatar = player.avatarState()
+		//val avatar = player.avatarState()
 		val living = player
 		val swing = sampleSwing(player)
 		val hands = hands(player)
 		//? if >=1.21.11
-		val spinning = spinning(player)
+		//val spinning = spinning(player)
 		val flags = flag(player.onGround(), ON_GROUND) or
 			flag(player.isShiftKeyDown, SHIFT) or
 			flag(player.isSprinting, SPRINTING) or
@@ -626,20 +626,20 @@ object Puppet : PuppetCore() {
 				player.useItemRemainingTicks,
 				living.attackStrengthTicker,
 				//? if >=1.21.11 {
-				living.itemSwapTicker,
-				//?} else
-				//0,
+				/*living.itemSwapTicker,
+				*///?} else
+				0,
 				player.xBob,
 				player.yBob,
 				player.xBobO,
 				player.yBobO,
 				//? if >=1.21.11 {
-				avatar.getInterpolatedBob(1f),
+				/*avatar.getInterpolatedBob(1f),
 				avatar.getInterpolatedWalkDistance(1f),
-				//?} else {
-				/*player.bob,
+				*///?} else {
+				player.bob,
 				player.walkDist,
-				*///?}
+				//?}
 				swing.type,
 				swing.duration,
 				swing.ticks,
@@ -655,12 +655,12 @@ object Puppet : PuppetCore() {
 					player.portalEffectIntensity,
 					player.oPortalEffectIntensity,
 					//? if >=1.21.11 {
-					spinning.spinningEffectTime,
+					/*spinning.spinningEffectTime,
 					spinning.spinningEffectSpeed,
-					//?} else {
-					/*0f,
+					*///?} else {
 					0f,
-					*///?}
+					0f,
+					//?}
 				),
 			),
 		)
@@ -742,7 +742,7 @@ object Puppet : PuppetCore() {
 	)
 
 	//? if >=26.3 {
-	private fun swingState(player: LocalPlayer) =
+	/*private fun swingState(player: LocalPlayer) =
 		player.swingState
 
 	private fun sampleSwing(player: LocalPlayer): SwingSample {
@@ -773,8 +773,8 @@ object Puppet : PuppetCore() {
 	private fun hands(player: LocalPlayer) = player.firstPersonHandsAndItems()
 
 	private fun spinning(player: LocalPlayer) = player
-	//?} else {
-	/*private fun sampleSwing(player: LocalPlayer) = SwingSample(
+	*///?} else {
+	private fun sampleSwing(player: LocalPlayer) = SwingSample(
 		player.swinging,
 		player.swingingArm == InteractionHand.OFF_HAND,
 		0,
@@ -796,8 +796,8 @@ object Puppet : PuppetCore() {
 		Minecraft.getInstance().gameRenderer.itemInHandRenderer
 
 	//? if >=1.21.11
-	private fun spinning(player: LocalPlayer) = Minecraft.getInstance().gameRenderer
-	*///?}
+	//private fun spinning(player: LocalPlayer) = Minecraft.getInstance().gameRenderer
+	//?}
 
 	private fun applyHands(player: LocalPlayer, snapshot: Snapshot) {
 		hands(player).run {
@@ -815,11 +815,11 @@ object Puppet : PuppetCore() {
 		player.portalEffectIntensity = if (free) 0f else effects.portalIntensity
 		player.oPortalEffectIntensity = if (free) 0f else effects.oPortalIntensity
 		//? if >=1.21.11 {
-		spinning(player).run {
+		/*spinning(player).run {
 			spinningEffectTime = effects.spinningTime
 			spinningEffectSpeed = effects.spinningSpeed
 		}
-		//?}
+		*///?}
 	}
 
 	private fun encodeStack(stack: ItemStack, registries: RegistryAccess): ByteArray {
@@ -964,7 +964,7 @@ object Puppet : PuppetCore() {
 	override fun playPortalTrigger() {
 		val mc = Minecraft.getInstance()
 		val player = mc.player ?: return
-		mc.soundManager.play(SimpleSoundInstance.of(Identifier("portal.trigger"), player.random.nextFloat() * 0.4f + 0.8f))
+		mc.soundManager.play(SimpleSoundInstance.of(ResourceLocation("portal.trigger"), player.random.nextFloat() * 0.4f + 0.8f))
 	}
 
 	fun ageWhileRolling() {
