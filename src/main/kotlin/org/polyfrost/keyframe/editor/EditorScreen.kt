@@ -1081,6 +1081,9 @@ internal fun EditTools() {
 		Tooltip({ Label("Add a title at the playhead (T)", lines = 2) }, Modifier, Alignment.TopCenter) {
 			ActionButton("Title", "text", enabled = Editor.clips.isNotEmpty()) { Editor.addTitle() }
 		}
+		Tooltip({ Label("Add a blur region at the playhead", lines = 2) }, Modifier, Alignment.TopCenter) {
+			ActionButton("Blur", "droplet", enabled = Editor.clips.isNotEmpty()) { Editor.addBlur() }
+		}
 	}
 	BarGroup {
 		Tooltip({ Label("Fly the camera around the replay (F)", lines = 2) }, Modifier, Alignment.TopCenter) {
