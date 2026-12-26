@@ -338,7 +338,7 @@ object Editor {
 	fun tick() {
 		if (!opened) return
 		if (away) return comeBack()
-		exportProblem = formatProblem(KeyframeConfig.chosenEncoder(), KeyframeConfig.container, KeyframeConfig.colorFormat, KeyframeConfig.sizeTarget != SizeTarget.BEST)
+		exportProblem = formatProblem(KeyframeConfig.chosenEncoder(), KeyframeConfig.container, KeyframeConfig.colorFormat, KeyframeConfig.sizeTarget != SizeTarget.BEST || KeyframeConfig.maxFileSizeMb > 0)
 		update()
 		if (FreeCamera.steering && !Minecraft.getInstance().isWindowActive) FreeCamera.releaseMouse()
 		syncFlying()
