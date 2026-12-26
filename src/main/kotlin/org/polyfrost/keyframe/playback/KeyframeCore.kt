@@ -799,8 +799,8 @@ abstract class KeyframeCore {
 		if (Minecraft.getInstance().level == null) session.connection.tick()
 		ScreenReplay.flush()
 
-		if (session.baking && loaded && session.rollTo < session.bakeEndTick) {
-			session.bakeStartTick = session.tick
+		if (session.baking && loaded && session.tick >= session.bakeStartTick && session.rollTo < session.bakeEndTick) {
+			session.bakeStartTick = maxOf(session.tick, session.bakeStartTick)
 			session.rollTo = session.bakeEndTick
 			session.settle = 0
 		}
