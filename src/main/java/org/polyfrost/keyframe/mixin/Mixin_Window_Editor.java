@@ -19,16 +19,19 @@ abstract class Mixin_Window_Editor {
 	@Shadow
 	private int height;
 
+	// Window fields are shadowed for runtime mutation by the Mixin; their use is not visible to ordinary Java analysis.
 	@SuppressWarnings("UnusedVariable")
 	@Shadow
 	private int scale;
 
+	// Window fields are shadowed for runtime mutation by the Mixin; their use is not visible to ordinary Java analysis.
 	@SuppressWarnings("UnusedVariable")
 	@Shadow
 	@Final
 	@Mutable
 	private double scaledWidth;
 
+	// Window fields are shadowed for runtime mutation by the Mixin; their use is not visible to ordinary Java analysis.
 	@SuppressWarnings("UnusedVariable")
 	@Shadow
 	@Final
