@@ -175,16 +175,49 @@ object Ffmpeg {
 		if (settings.encoder.vaapi) addAll(VAAPI_DEVICE)
 		addAll(listOf("-f", "rawvideo", "-s", "${settings.width}x${settings.height}", "-r", "${settings.renderFps}"))
 		val fades = videoFades(settings, totalFrames)
-		val blur = blurFilters(settings)
-		if (nv12) {
-			addAll(listOf("-pix_fmt", "nv12", "-color_range", "tv", "-colorspace", "bt709", "-i", "pipe:0", "-an", "-vf", (blur + fades + outputFormat(settings)).joinToString(",")))
+		val motionBlur = blurFilters(settings)
+		val inputPixelFormat = if (nv12) "nv12" else "rgb0"
+		addAll(if (nv12) listOf("-pix_fmt", inputPixelFormat, "-color_range", "tv", "-colorspace", "bt709", "-i", "pipe:0") else listOf("-pix_fmt", inputPixelFormat, "-i", "pipe:0"))
+		addAll(listOf("-an"))
+		if (settings.blurs.isNotEmpty()) {
+			val frameFilters = motionBlur + (if (nv12) emptyList() else listOf("vflip", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709")) + fades
+			addAll(listOf("-filter_complex", regionBlurGraph(settings, frameFilters), "-map", "[vout]"))
 		} else {
-			val filters = blur + listOf("vflip", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709") + fades + outputFormat(settings)
-			addAll(listOf("-pix_fmt", "rgb0", "-i", "pipe:0", "-an", "-vf", filters.joinToString(",")))
+			val filters = motionBlur + (if (nv12) emptyList() else listOf("vflip", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709")) + fades + outputFormat(settings)
+			addAll(listOf("-vf", filters.joinToString(",")))
 		}
-		if (blur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}"))
+		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}", "-fps_mode", "cfr"))
 		addAll(encodeArgs(settings))
 		addAll(listOf("-f", "matroska", output.toString()))
+	}
+
+	internal fun regionBlurGraph(settings: ExportSettings, frameFilters: List<String>): String {
+		val graph = StringBuilder()
+		val baseFilters = (frameFilters + "format=rgba").joinToString(",")
+		graph.append("[0:v]").append(baseFilters).append("[base0];")
+		var current = "base0"
+		settings.blurs.forEachIndexed { index, blur ->
+			val clean = "clean$index"
+			val roi = "roi$index"
+			val softened = "soft$index"
+			val next = "base${index + 1}"
+			val x = blur.x.coerceIn(0f, 1f)
+			val y = blur.y.coerceIn(0f, 1f)
+			val width = blur.width.coerceIn(0.01f, 1f)
+			val height = blur.height.coerceIn(0.01f, 1f)
+			val radius = blur.radius.coerceIn(1f, 64f)
+			graph.append('[').append(current).append("]split[").append(clean).append("][").append(roi).append("];")
+			graph.append('[').append(roi).append("]crop=w=iw*").append(width).append(":h=ih*").append(height)
+				.append(":x=iw*").append(x).append(":y=ih*").append(y)
+				.append(",boxblur=").append(radius).append(":2[").append(softened).append("];")
+			graph.append('[').append(clean).append("][").append(softened).append("]overlay=x=main_w*").append(x)
+				.append(":y=main_h*").append(y)
+				.append(":enable='between(t,").append(blur.from.coerceAtLeast(0f)).append(",").append(blur.to.coerceAtLeast(0f)).append(")'[")
+				.append(next).append("];")
+			current = next
+		}
+		graph.append('[').append(current).append(']').append(outputFormat(settings).joinToString(",")).append("[vout]")
+		return graph.toString()
 	}
 
 	internal fun blurFilters(settings: ExportSettings): List<String> {
