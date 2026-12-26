@@ -73,14 +73,16 @@ private const val MAX_TRACK_VOLUME = 2f
 private const val TRACK_VOLUME_STEP = 0.05f
 private const val WORLD_LIMIT = 30_000_000f
 
-internal val inspecting: Boolean get() = Editor.selected != null || Editor.selectedTitle != null || Editor.selectedKey != null
+internal val inspecting: Boolean get() = Editor.selected != null || Editor.selectedTitle != null || Editor.selectedKey != null || Editor.selectedBlur != null
 
 @Composable
 internal fun ColumnScope.Inspector() {
 	val clipIndex = Editor.selected
 	val titleIndex = Editor.selectedTitle
+	val blurIndex = Editor.selectedBlur
 	val clip = clipIndex?.let(Editor.clips::getOrNull)
 	val title = titleIndex?.let(Editor.titles::getOrNull)
+	val blur = blurIndex?.let(Editor.blurs::getOrNull)
 	val keyRef = Editor.selectedKey
 	val key = keyRef?.let(Editor::cameraKey)
 	Row(Modifier.fillMaxWidth().padding(bottom = PANEL_GAP), verticalAlignment = Alignment.CenterVertically) {
@@ -88,6 +90,7 @@ internal fun ColumnScope.Inspector() {
 			when {
 				clip != null -> Editor.label(clip, clipIndex)
 				title != null -> "Title"
+				blur != null -> "Blur"
 				key != null -> "Camera keyframe"
 				else -> ""
 			},
@@ -99,6 +102,7 @@ internal fun ColumnScope.Inspector() {
 			Editor.selected = null
 			Editor.selectedTitle = null
 			Editor.selectedKey = null
+			Editor.selectedBlur = null
 		}
 	}
 	val scroll = rememberScrollState()
@@ -106,6 +110,7 @@ internal fun ColumnScope.Inspector() {
 		when {
 			clip != null -> ClipInspector(clipIndex, clip)
 			title != null -> key(titleIndex) { TitleInspector(titleIndex, title) }
+			blur != null -> key(blurIndex) { BlurInspector(blurIndex, blur) }
 			key != null -> key(keyRef) { KeyInspector(keyRef, key) }
 		}
 	}
@@ -250,6 +255,39 @@ private fun TitleInspector(index: Int, title: TimelineTitle) {
 	Row(Modifier.padding(top = 16.dp)) {
 		ActionButton("Delete", "trash") { Editor.deleteSelected() }
 	}
+}
+
+@Composable
+private fun BlurSlider(index: Int, value: Float, range: ClosedFloatingPointRange<Float>, label: String, step: Float = 0f, change: TimelineBlur.(Float) -> TimelineBlur) {
+	var before by remember { mutableStateOf<List<TimelineBlur>?>(null) }
+	Slider(
+		value,
+		{ next ->
+			if (before == null) before = Editor.blurs
+			Editor.previewBlurs(Editor.blurs.toMutableList().apply { set(index, this[index].change(next).normalized()) })
+		},
+		Modifier.fillMaxWidth().padding(top = 8.dp),
+		range = range,
+		step = step,
+		label = label,
+		valueText = { "${it.roundToInt()}%".takeIf { label != "Blur radius" } ?: "${it.roundToInt()} px" },
+		onValueChangeFinished = { before?.let(Editor::finishBlurEdit); before = null },
+	)
+}
+
+@Composable
+private fun BlurInspector(index: Int, blur: TimelineBlur) {
+	Label("Blur is applied only while its purple duration bar overlaps the playhead.", color = muted(), size = 11.sp, lines = 2)
+	SmallHeading("Position")
+	BlurSlider(index, blur.x, 0f..1f, "X Position") { copy(x = it) }
+	BlurSlider(index, blur.y, 0f..1f, "Y Position") { copy(y = it) }
+	SmallHeading("Region size")
+	BlurSlider(index, blur.width, 0.02f..1f, "Width") { copy(width = it) }
+	BlurSlider(index, blur.height, 0.02f..1f, "Height") { copy(height = it) }
+	SmallHeading("Blur strength")
+	BlurSlider(index, blur.radius, 1f..64f, "Blur radius", 1f) { copy(radius = it) }
+	Label("Runs from ${formatTimecode(blur.start)} for ${formatTimecode(blur.end - blur.start)}. Drag the bar to move it and its edges to trim it.", Modifier.padding(top = 12.dp), muted(), 11.sp, lines = 3)
+	Row(Modifier.padding(top = 16.dp)) { ActionButton("Delete", "trash") { Editor.deleteSelected() } }
 }
 
 @Composable
