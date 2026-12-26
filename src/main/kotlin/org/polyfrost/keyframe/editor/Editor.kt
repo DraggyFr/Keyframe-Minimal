@@ -35,6 +35,7 @@ import org.polyfrost.keyframe.export.formatProblem
 import org.polyfrost.keyframe.export.hideHome
 import org.polyfrost.keyframe.playback.FreeCamera
 import org.polyfrost.keyframe.playback.Keyframe
+import org.polyfrost.keyframe.playback.ReplayCheckpointCache
 import org.polyfrost.keyframe.playback.LocalEvents
 import org.polyfrost.keyframe.playback.Voice
 import org.polyfrost.keyframe.recording.Clip
@@ -145,6 +146,11 @@ object Editor {
 		private set
 	private var pendingImportSeek: Int? = null
 	private var preloadingClips: List<TimelineClip>? = null
+	private var preloadInfos: List<RecordingInfo> = emptyList()
+	private var preloadDecodeComplete = false
+	private var preloadBakeIndex = 0
+	private var preloadBakingFile: Path? = null
+	internal val bakingCheckpoints: Boolean get() = preloading && preloadDecodeComplete
 	private var selectedClip by mutableStateOf<Int?>(null)
 	private var selectedTitleIndex by mutableStateOf<Int?>(null)
 	private var selectedKeyRef by mutableStateOf<KeyRef?>(null)
@@ -330,12 +336,18 @@ object Editor {
 		previewFile = null
 		detour = null
 		frozen = false
+		if (Keyframe.baking) Keyframe.stop(EditorScreen())
 		PreviewTexture.close()
 		ReplayPreloader.clear()
+		ReplayCheckpointCache.clear()
 		preloadProgress = null
 		preloading = false
 		pendingImportSeek = null
 		preloadingClips = null
+		preloadInfos = emptyList()
+		preloadDecodeComplete = false
+		preloadBakeIndex = 0
+		preloadBakingFile = null
 		HudManager.viewport = null
 		KeyframeConfig.save()
 	}
@@ -343,6 +355,12 @@ object Editor {
 	fun tick() {
 		if (!opened) return
 		if (away) return comeBack()
+		if (preloading) {
+			tickCheckpointBake()
+			waiting = false
+			live = Keyframe.previewing
+			return
+		}
 		exportProblem = formatProblem(KeyframeConfig.chosenEncoder(), KeyframeConfig.container, KeyframeConfig.colorFormat, KeyframeConfig.sizeTarget != SizeTarget.BEST || KeyframeConfig.maxFileSizeMb > 0)
 		update()
 		if (FreeCamera.steering && !Minecraft.getInstance().isWindowActive) FreeCamera.releaseMouse()
@@ -586,6 +604,10 @@ object Editor {
 			preloading = true
 			preloadProgress = 0f
 			preloadingClips = before
+			preloadInfos = infos.distinctBy { it.path }
+			preloadDecodeComplete = false
+			preloadBakeIndex = 0
+			preloadBakingFile = null
 			pendingImportSeek = null
 		}
 		val added = infos.flatMap { info ->
@@ -600,29 +622,33 @@ object Editor {
 				files,
 				onProgress = { value ->
 					client.execute {
-						if (!preloading) return@execute
-						preloadProgress = value.coerceIn(0f, 1f)
-						if (value >= 1f) {
-							preloading = false
-						preloadProgress = null
-						preloadingClips = null
-						val destination = pendingImportSeek
-						pendingImportSeek = null
-						if (destination != null) seek(destination)
-					}
+						if (!preloading || preloadDecodeComplete) return@execute
+						preloadProgress = value.coerceIn(0f, 1f) * 0.9f
 					}
 				},
 				onFailure = { path, reason ->
 					client.execute {
 						if (!preloading) return@execute
+						if (Keyframe.baking) Keyframe.stop(EditorScreen())
 						val previous = preloadingClips
-					preloading = false
-					preloadProgress = null
-					preloadingClips = null
-					pendingImportSeek = null
-					previous?.let(::commitClips)
-					selected = null
-					Notifications.error("Keyframe", hideHome("Could not fully decode ${path.fileName}: $reason. The recording was not added."))
+						preloading = false
+						preloadProgress = null
+						preloadingClips = null
+						preloadInfos = emptyList()
+						preloadDecodeComplete = false
+						preloadBakeIndex = 0
+						preloadBakingFile = null
+						pendingImportSeek = null
+						previous?.let(::commitClips)
+						selected = null
+						Notifications.error("Keyframe", hideHome("Could not fully decode ${path.fileName}: $reason. The recording was not added."))
+					}
+				},
+				onReady = {
+					client.execute {
+						if (!preloading) return@execute
+						preloadDecodeComplete = true
+						preloadProgress = 0.9f
 					}
 				},
 			)
@@ -632,13 +658,94 @@ object Editor {
 	fun cancelPreload() {
 		if (!preloading) return
 		ReplayPreloader.cancel()
+		if (Keyframe.baking) Keyframe.stop(EditorScreen())
 		val previous = preloadingClips
 		preloading = false
 		preloadProgress = null
 		preloadingClips = null
+		preloadInfos = emptyList()
+		preloadDecodeComplete = false
+		preloadBakeIndex = 0
+		preloadBakingFile = null
 		pendingImportSeek = null
 		previous?.let(::commitClips)
 		selected = null
+	}
+
+	private fun tickCheckpointBake() {
+		if (!preloadDecodeComplete) return
+		val infos = preloadInfos
+		if (infos.isEmpty()) return finishPreload()
+
+		val activeFile = preloadBakingFile
+		if (activeFile != null) {
+			if (Keyframe.baking) {
+				val perFile = (preloadBakeIndex + Keyframe.bakeProgress()).toFloat() / infos.size
+				preloadProgress = (0.9f + 0.1f * perFile).coerceIn(0.9f, 1f)
+				if (!Keyframe.bakeComplete) return
+				val count = Keyframe.finishBaking()
+				if (count == 0) LOGGER.warn("No dense checkpoints were retained for {}", activeFile.fileName)
+				Keyframe.stop(EditorScreen())
+				preloadBakingFile = null
+				preloadBakeIndex++
+				return
+			}
+			if (Keyframe.active) return
+			// The session ended unexpectedly. Continue with the next file rather
+			// than leaving the import progress panel stuck indefinitely.
+			preloadBakingFile = null
+			preloadBakeIndex++
+		}
+
+		if (Keyframe.active) {
+			if (Keyframe.previewing) {
+				Keyframe.stop(EditorScreen())
+				return
+			}
+			return finishPreload()
+		}
+
+		val mc = Minecraft.getInstance()
+		if (mc.level != null) {
+			// A regular multiplayer/singleplayer world must never be torn down
+			// just to bake replay snapshots. Raw replay decoding remains complete.
+			LOGGER.info("Skipping dense replay checkpoint bake while a non-Keyframe world is loaded")
+			return finishPreload()
+		}
+		if (preloadBakeIndex >= infos.size) return finishPreload()
+
+		val info = infos[preloadBakeIndex]
+		if (info.lastTick <= info.firstTick) {
+			preloadBakeIndex++
+			return
+		}
+		try {
+			Keyframe.start(
+				info.path,
+				range = Clip(info.firstTick, info.lastTick),
+				preview = true,
+				entries = info.entries,
+				worlds = info.worlds,
+				bakeCheckpoints = true,
+			)
+			preloadBakingFile = info.path
+		} catch (e: Exception) {
+			LOGGER.warn("Could not bake replay checkpoints for {}", info.path.fileName, e)
+			preloadBakeIndex++
+		}
+	}
+
+	private fun finishPreload() {
+		preloading = false
+		preloadProgress = null
+		preloadingClips = null
+		preloadInfos = emptyList()
+		preloadDecodeComplete = false
+		preloadBakeIndex = 0
+		preloadBakingFile = null
+		val destination = pendingImportSeek
+		pendingImportSeek = null
+		if (destination != null) seek(destination)
 	}
 
 	val worlds: List<String> get() = library.map { it.world }.filter { it.isNotEmpty() }.distinct().sorted()
