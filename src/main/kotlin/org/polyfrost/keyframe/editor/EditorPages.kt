@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.sp
 import net.minecraft.client.Minecraft
 import org.polyfrost.keyframe.compat.videoOptionsScreen
@@ -144,13 +145,16 @@ internal fun EditorPages() {
 private fun ExportStatusPanel(status: EditorExportStatus) {
 	val theme = OneConfigTheme.current
 	val accent = OneConfigTheme.accent
+	val windowSize = LocalWindowInfo.current.containerSize
+	val density = LocalDensity.current
+	val cardWidth = with(density) { (windowSize.width.toDp() - 32.dp).coerceAtMost(420.dp).coerceAtLeast(240.dp) }
 	val progress = status.progress.coerceIn(0f, 1f)
 	Box(
 		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 0.94f)),
 		contentAlignment = Alignment.Center,
 	) {
 		Column(
-			Modifier.width(420.dp).background(theme.componentBackground).padding(22.dp),
+			Modifier.width(cardWidth).background(theme.componentBackground).padding(22.dp),
 			verticalArrangement = Arrangement.spacedBy(12.dp),
 		) {
 			Row(verticalAlignment = Alignment.CenterVertically) {
@@ -161,7 +165,7 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 					weight = FontWeight.SemiBold,
 				)
 				Spacer(Modifier.weight(1f))
-				ActionButton("X", null) { EditorExport.dismiss() }
+				if (status.complete) ActionButton("X", null) { EditorExport.dismiss() }
 			}
 			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
 				val radius = CornerRadius(size.height / 2f, size.height / 2f)
