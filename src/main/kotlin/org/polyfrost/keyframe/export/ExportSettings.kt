@@ -106,7 +106,7 @@ private val FASTEST_FIRST = listOf(
 )
 
 internal fun ExportSettings.withBestEncoder(ffmpeg: Path): ExportSettings =
-	if (autoEncoder) copy(encoder = bestEncoder(Ffmpeg.supportedEncoders(ffmpeg), container, colorFormat, videoBitrate > 0) { Ffmpeg.encodes(ffmpeg, it, this) } ?: encoder) else this
+	if (autoEncoder) copy(encoder = bestEncoder(Ffmpeg.supportedEncoders(ffmpeg), container, colorFormat, videoBitrate > 0 || maxFileSizeMb > 0) { Ffmpeg.encodes(ffmpeg, it, this) } ?: encoder) else this
 
 internal fun bestEncoder(supported: List<VideoEncoder>, container: Container, colorFormat: ColorFormat, targetsSize: Boolean = false, encodes: (VideoEncoder) -> Boolean = { true }): VideoEncoder? =
 	FASTEST_FIRST.firstOrNull { it in supported && formatProblem(it, container, colorFormat, targetsSize) == null && encodes(it) }
