@@ -56,7 +56,6 @@ import org.polyfrost.keyframe.playback.FreeCamera
 import org.polyfrost.keyframe.playback.Keyframe
 import org.polyfrost.keyframe.playback.Voice
 import org.polyfrost.oneconfig.api.hud.v1.HudManager
-import org.polyfrost.oneconfig.api.notifications.v1.Notification
 import org.polyfrost.oneconfig.api.notifications.v1.Notifications
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -68,6 +67,7 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.ArrayBlockingQueue
+import kotlin.math.ceil
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.ceil
@@ -108,6 +108,17 @@ private val HOME = System.getProperty("user.home").orEmpty().trimEnd('/', '\\')
 
 internal fun hideHome(text: String): String = if (HOME.length < 2) text else text.replace(HOME, "~", ignoreCase = true)
 
+data class ExportProgressSnapshot(
+	val frame: Int,
+	val totalFrames: Int,
+	val framesRendered: Int,
+	val fps: Double,
+	val etaSeconds: Int?,
+	val message: String,
+	val paused: Boolean,
+	val complete: Boolean,
+)
+
 object Export {
 	private val LOGGER = LoggerFactory.getLogger("Keyframe")
 	private val READINESS_TIMEOUT = TimeUnit.SECONDS.toNanos(30)
@@ -126,7 +137,12 @@ object Export {
 	@Volatile
 	private var paused = false
 
-	private var controlNotification: Notification? = null
+	@Volatile
+	private var lastProgress: ExportProgressSnapshot? = null
+
+	@Volatile
+	var lastOutput: Path? = null
+		private set
 
 	init {
 		Runtime.getRuntime().addShutdownHook(Thread { child?.destroyForcibly() })
@@ -156,7 +172,8 @@ object Export {
 		}
 		busy = true
 		paused = false
-		showControls()
+		lastOutput = null
+		lastProgress = ExportProgressSnapshot(0, totalFrames, 0, 0.0, null, "Preparing...", false, false)
 
 		val mc = Minecraft.getInstance()
 		screenWidth = mc.window.width
@@ -198,18 +215,26 @@ object Export {
 
 	fun isPaused(): Boolean = paused
 
-	private fun showControls() {
-		controlNotification?.dismiss()
-		controlNotification = Notifications.builder("Keyframe", "Export in progress")
-			.duration(Long.MAX_VALUE)
-			.action("Pause / Resume") { togglePause() }
-			.action("Cancel export") { cancel() }
-			.send()
+	fun progressSnapshot(): ExportProgressSnapshot? {
+		val active = session
+		if (active == null) return lastProgress?.takeIf { busy || it.complete }
+		val samples = active.settings.blurSamples.coerceAtLeast(1)
+		val frame = (active.frame / samples).coerceIn(0, active.totalFrames)
+		val rendered = (active.captured / samples).coerceIn(0, active.totalFrames)
+		val now = System.nanoTime()
+		val elapsed = (now - active.firstCapture).coerceAtLeast(1L)
+		val fps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed / samples else 0.0
+		val eta = if (fps > 0.0) ceil((active.totalFrames - rendered).coerceAtLeast(0) / fps).toInt() else null
+		val message = when {
+			active.frame < 0 -> "Preparing..."
+			active.waiting -> "Waiting for chunks at frame $frame/${active.totalFrames}"
+			paused -> "Paused"
+			else -> "Rendering..."
+		}
+		return ExportProgressSnapshot(frame, active.totalFrames, rendered, fps, eta, message, paused, false)
 	}
 
 	private fun closeControls() {
-		controlNotification?.dismiss()
-		controlNotification = null
 		paused = false
 	}
 
@@ -217,13 +242,16 @@ object Export {
 		val session = session
 		if (session == null) {
 			child?.destroyForcibly()
+			busy = false
+			lastProgress = null
+			lastOutput = null
 			closeControls()
 			return
 		}
 		stopWriter(session)
 		restore(session)
 		discard(session)
-		done("Export cancelled")
+		done("Export cancelled", notify = false)
 	}
 
 	@JvmStatic
@@ -627,6 +655,9 @@ object Export {
 			}
 
 			Files.move(session.muxed, session.output, StandardCopyOption.ATOMIC_MOVE)
+			lastOutput = session.output
+			val duration = ((System.nanoTime() - session.firstCapture).coerceAtLeast(1L)).toDouble() / NANOS_PER_SECOND
+			lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.totalFrames, session.totalFrames / duration, 0, "Export Complete", false, true)
 			Files.deleteIfExists(session.video)
 			Files.deleteIfExists(session.pcm)
 			session.trackPcm.values.forEach(Files::deleteIfExists)
@@ -689,6 +720,7 @@ object Export {
 	}
 
 	private fun restore(session: Session) {
+		lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, (session.captured / session.settings.blurSamples.coerceAtLeast(1)).coerceAtMost(session.totalFrames), 0.0, null, "Finalizing MP4...", paused, false)
 		this.session = null
 		val ahead = maxOf(session.now - realNanos(), 0L)
 		setTimeSource(TimeSource.NanoTimeSource { realNanos() + ahead })
@@ -744,10 +776,14 @@ object Export {
 	private fun logTail(log: Path): String =
 		runCatching { Files.readString(log, StandardCharsets.ISO_8859_1).trim().takeLast(300).trimEnd('.') }.getOrDefault("")
 
-	private fun done(message: String) {
+	private fun done(message: String, notify: Boolean = true) {
 		busy = false
+		if (notify) {
+			lastOutput = null
+			lastProgress = null
+		}
 		closeControls()
-		report(message)
+		if (notify) report(message)
 	}
 
 	private fun report(raw: String) {
