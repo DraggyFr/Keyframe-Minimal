@@ -8,6 +8,9 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import net.minecraft.client.Minecraft
 import org.polyfrost.keyframe.compat.videoOptionsScreen
@@ -69,12 +73,19 @@ private const val MAX_PROJECT_NAME = 64
 internal fun EditorPages() {
 	val exporting = Editor.exportPage && Editor.clips.isNotEmpty()
 	BoxWithConstraints(Modifier.fillMaxSize()) {
+		val density = LocalDensity.current
+		var libraryWidthOverride by remember { mutableStateOf<Dp?>(null) }
+		var inspectorWidthOverride by remember { mutableStateOf<Dp?>(null) }
+		var timelineHeight by remember { mutableStateOf(TIMELINE_HEIGHT) }
 		val paneWidth = { bottom: Dp, min: Dp ->
 			val stageHeight = maxHeight - BAR_HEIGHT - bottom - 2.dp
 			val frameWidth = stageHeight * WIDE_ASPECT
 			maxOf(min, maxWidth - frameWidth - 1.dp)
 		}
-		val recordingsWidth = paneWidth(TIMELINE_HEIGHT, MIN_RECORDINGS_WIDTH)
+		val baseLibraryWidth = paneWidth(TIMELINE_HEIGHT, MIN_RECORDINGS_WIDTH)
+		val maxSideWidth = maxOf(MIN_RECORDINGS_WIDTH, maxWidth * 0.55f)
+		val recordingsWidth = (libraryWidthOverride ?: baseLibraryWidth).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
+		val inspectorWidth = (inspectorWidthOverride ?: INSPECTOR_WIDTH).coerceIn(160.dp, maxOf(160.dp, maxWidth * 0.45f))
 		val videoWidth = paneWidth(BAR_HEIGHT, MIN_VIDEO_WIDTH)
 		Column(Modifier.fillMaxSize().releasesFocus()) {
 			TopBar(exporting)
@@ -84,15 +95,26 @@ internal fun EditorPages() {
 					Label("Library", Modifier.padding(bottom = PANEL_GAP), size = 15.sp, weight = FontWeight.SemiBold)
 					RecordingList()
 				}
+				if (!exporting) ResizeDivider(vertical = true) { delta ->
+					val change = with(density) { delta.toDp() }
+					libraryWidthOverride = (recordingsWidth + change).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
+				}
 				PreviewArea(Modifier.weight(1f).fillMaxHeight())
-				SlidePane(!exporting && inspecting, INSPECTOR_WIDTH, Alignment.Start) { Inspector() }
+				if (!exporting && inspecting) ResizeDivider(vertical = true) { delta ->
+					val change = with(density) { delta.toDp() }
+					inspectorWidthOverride = (inspectorWidth - change).coerceIn(160.dp, maxOf(160.dp, maxWidth * 0.45f))
+				}
+				SlidePane(!exporting && inspecting, inspectorWidth, Alignment.Start) { Inspector() }
 				SlidePane(exporting, videoWidth, Alignment.Start) {
 					VideoSettings(OneConfigTheme.current.sidebarBackground)
 					ExportFooter()
 				}
 			}
-			HorizontalLine()
-			TimelinePane(exporting)
+			ResizeDivider(vertical = false) { delta ->
+				val change = with(density) { delta.toDp() }
+				timelineHeight = (timelineHeight - change).coerceIn(112.dp, maxOf(112.dp, maxHeight - BAR_HEIGHT - 100.dp))
+			}
+			TimelinePane(exporting, timelineHeight)
 		}
 	}
 }
@@ -181,8 +203,8 @@ private fun SlidePane(open: Boolean, width: Dp, edge: Alignment.Horizontal, cont
 }
 
 @Composable
-private fun TimelinePane(exporting: Boolean) {
-	val height by animateDpAsState(if (exporting) BAR_HEIGHT else TIMELINE_HEIGHT, panelMotion(Dp.VisibilityThreshold))
+private fun TimelinePane(exporting: Boolean, normalHeight: Dp) {
+	val height by animateDpAsState(if (exporting) BAR_HEIGHT else normalHeight, panelMotion(Dp.VisibilityThreshold))
 	val tools by animateFloatAsState(if (exporting) 0f else 1f, tween(FADE_MILLIS))
 	Column(
 		Modifier.fillMaxWidth()
@@ -216,6 +238,24 @@ private fun TimelinePane(exporting: Boolean) {
 					.height(TRACK_HEIGHT),
 			)
 		}
+	}
+}
+
+@Composable
+private fun ResizeDivider(vertical: Boolean, onDelta: (Float) -> Unit) {
+	val theme = OneConfigTheme.current
+	val modifier = if (vertical) Modifier.width(6.dp).fillMaxHeight() else Modifier.fillMaxWidth().height(6.dp)
+	Box(
+		modifier
+			.background(theme.sidebarBackground)
+			.draggable(
+				orientation = if (vertical) Orientation.Horizontal else Orientation.Vertical,
+				state = rememberDraggableState(onDelta),
+			),
+		contentAlignment = Alignment.Center,
+	) {
+		val grip = if (vertical) Modifier.width(1.dp).fillMaxHeight().padding(vertical = 6.dp) else Modifier.fillMaxWidth().height(1.dp).padding(horizontal = 6.dp)
+		Box(grip.background(theme.borderColor))
 	}
 }
 
