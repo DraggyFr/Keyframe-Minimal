@@ -197,13 +197,18 @@ object ShadowReplay {
 
 	fun saveLast() = save(KeyframeConfig.clipLength)
 
-	fun save(seconds: Int) {
+	fun save(seconds: Int) = saveDuration(seconds, allowDoubleTap = true)
+
+	fun saveExact(seconds: Int) = saveDuration(seconds, allowDoubleTap = false)
+
+	private fun saveDuration(seconds: Int, allowDoubleTap: Boolean) {
+		if (seconds <= 0) return
 		val player = Minecraft.getInstance().player ?: return
 		if (paused) return player.sendOverlayMessage("Shadow Replay is paused")
 		if (!KeyframeConfig.shadowReplay) return
 		val now = Recorder.currentTick
-		val doubled = now - lastSave <= DOUBLE_TAP_TICKS
-		lastSave = if (doubled) Int.MIN_VALUE / 2 else now
+		val doubled = allowDoubleTap && now - lastSave <= DOUBLE_TAP_TICKS
+		lastSave = if (allowDoubleTap && doubled) Int.MIN_VALUE / 2 else now
 		val length = if (doubled) seconds * 2 else seconds
 		val end = if (doubled) now else now + DOUBLE_TAP_TICKS
 		if (Recorder.requestClip(maxOf(now - length * TICKS_PER_SECOND, resumedAt), end)) {
