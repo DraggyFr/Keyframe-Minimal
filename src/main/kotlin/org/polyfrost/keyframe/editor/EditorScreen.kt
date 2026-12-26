@@ -1079,6 +1079,8 @@ internal fun EditTools() {
 		}
 		Tooltip({ Label("Show the camera path, blue (slow) to red (fast). Never shown in exports", lines = 3) }, Modifier, Alignment.TopCenter) {
 			ActionButton("Path", PATH_ICON, primary = Editor.path) { Editor.path = !Editor.path }
+		}
+		Tooltip({ Label("Clear every clip and overlay from this project timeline", lines = 2) }, Modifier, Alignment.TopCenter) {
 			ActionButton("Clear", "trash", enabled = Editor.clips.isNotEmpty() || Editor.titles.isNotEmpty()) { Editor.clearTimeline() }
 		}
 	}
