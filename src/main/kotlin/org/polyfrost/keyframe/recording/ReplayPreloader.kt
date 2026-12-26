@@ -53,10 +53,12 @@ internal object ReplayPreloader {
 		paths: List<Path>,
 		onProgress: (Float) -> Unit,
 		onFailure: (Path, String) -> Unit = { _, _ -> },
+		onReady: () -> Unit = {},
 	) {
 		val unique = paths.map { it.toAbsolutePath().normalize() }.distinct()
 		if (unique.isEmpty()) {
 			onProgress(1f)
+			onReady()
 			return
 		}
 		val token = generation.incrementAndGet()
@@ -110,7 +112,10 @@ internal object ReplayPreloader {
 			} finally {
 				if (generation.get() == token) {
 					loading = false
-					if (succeeded) onProgress(1f)
+					if (succeeded) {
+						onProgress(1f)
+						onReady()
+					}
 				}
 			}
 		}
