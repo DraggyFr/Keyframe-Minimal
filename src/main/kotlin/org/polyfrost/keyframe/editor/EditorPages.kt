@@ -7,6 +7,7 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +50,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import net.minecraft.client.Minecraft
 import org.polyfrost.keyframe.compat.videoOptionsScreen
+import org.polyfrost.keyframe.export.Export
+import kotlinx.coroutines.delay
 //? if <1.21.1 {
 /*import org.polyfrost.keyframe.compat.open
 *///?}
@@ -72,6 +78,17 @@ private const val MAX_PROJECT_NAME = 64
 @Composable
 internal fun EditorPages() {
 	val exporting = Editor.exportPage && Editor.clips.isNotEmpty()
+	var exportStatus by remember { mutableStateOf(EditorExport.status()) }
+	LaunchedEffect(exporting) {
+		if (exporting) {
+			while (true) {
+				exportStatus = EditorExport.status()
+				delay(100)
+			}
+		} else {
+			exportStatus = null
+		}
+	}
 	BoxWithConstraints(Modifier.fillMaxSize()) {
 		val density = LocalDensity.current
 		val availableWidth = maxWidth
@@ -117,6 +134,56 @@ internal fun EditorPages() {
 				timelineHeight = (timelineHeight - change).coerceIn(112.dp, maxOf(112.dp, availableHeight - BAR_HEIGHT - 100.dp))
 			}
 			TimelinePane(exporting, timelineHeight)
+		}
+		if (exporting) exportStatus?.let { ExportStatusPanel(it) }
+	}
+}
+
+
+@Composable
+private fun ExportStatusPanel(status: EditorExportStatus) {
+	val theme = OneConfigTheme.current
+	val progress = status.progress.coerceIn(0f, 1f)
+	Box(
+		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 0.94f)),
+		contentAlignment = Alignment.Center,
+	) {
+		Column(
+			Modifier.width(420.dp).background(theme.componentBackground).padding(22.dp),
+			verticalArrangement = Arrangement.spacedBy(12.dp),
+		) {
+			Label(
+				if (status.complete) "Export Complete" else "Exporting video",
+				color = theme.textColor,
+				size = 16.sp,
+				weight = FontWeight.SemiBold,
+			)
+			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+				val radius = CornerRadius(size.height / 2f, size.height / 2f)
+				drawRoundRect(theme.chipBackground, cornerRadius = radius)
+				if (progress > 0f) {
+					drawRoundRect(OneConfigTheme.accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
+				}
+			}
+			Row(verticalAlignment = Alignment.CenterVertically) {
+				Label("${(progress * 100f).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
+				Spacer(Modifier.weight(1f))
+				val eta = status.etaSeconds?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—"
+				Label("ETA $eta", color = theme.textColorSecondary, size = 11.sp)
+			}
+			Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+				Label("FPS ${if (status.fps > 0.0) "%.1f".format(status.fps) else "—"}", color = theme.textColorSecondary, size = 11.sp)
+				Label("Frames ${status.framesRendered} / ${status.totalFrames}", color = theme.textColorSecondary, size = 11.sp)
+			}
+			Label(status.message, color = theme.textColorSecondary, size = 11.sp)
+			if (status.complete) {
+				ActionButton("Open Folder", "folder", Modifier.fillMaxWidth(), primary = true) { Editor.openExportFolder() }
+			} else {
+				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+					ActionButton(if (status.paused) "Resume" else "Pause", if (status.paused) "play" else "pause", Modifier.weight(1f)) { EditorExport.togglePause() }
+					ActionButton("Cancel Export", "x", Modifier.weight(1f)) { EditorExport.cancel() }
+				}
+			}
 		}
 	}
 }
