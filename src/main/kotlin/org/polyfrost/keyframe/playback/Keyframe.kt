@@ -261,6 +261,7 @@ object Keyframe : KeyframeCore() {
 
 	override fun onChatHistory(payload: ByteArray) {
 		val hud = Minecraft.getInstance().gui.hud
+		hud.chat.clearMessages(true)
 		val messages = (hud.chat).allMessages
 		val ops = chatOps()
 		DataInputStream(ByteArrayInputStream(payload)).use { input ->

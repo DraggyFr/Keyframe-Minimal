@@ -33,6 +33,11 @@ abstract class Mixin_ChatComponent_Replay {
 		return !Keyframe.INSTANCE.getActive();
 	}
 
+	@Inject(method = "render", at = @At("HEAD"), cancellable = true, require = 0)
+	private void keyframe$skipDuplicatePreviewChat(CallbackInfo ci) {
+		if (ScreenReplay.INSTANCE.suppressDuplicateChatRender()) ci.cancel();
+	}
+
 	@ModifyReturnValue(method = "isChatFocused", at = @At("RETURN"))
 	private boolean keyframe$focusPreviewedChat(boolean focused) {
 		return focused || ScreenReplay.INSTANCE.previewsChat();

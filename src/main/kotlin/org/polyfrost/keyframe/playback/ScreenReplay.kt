@@ -582,6 +582,25 @@ object ScreenReplay : ScreenReplayCore() {
 	var extractingPreview = false
 		private set
 
+	@Volatile
+	private var renderingHudChat = false
+
+	fun suppressLiveHud(): Boolean = Keyframe.previewing && previewed is AbstractContainerScreen<*>
+
+	fun suppressChatHud(): Boolean = Keyframe.previewing && previewed is ChatScreen
+
+	fun withHudChatSuppressed(draw: Runnable) {
+		val previous = renderingHudChat
+		renderingHudChat = true
+		try {
+			draw.run()
+		} finally {
+			renderingHudChat = previous
+		}
+	}
+
+	fun suppressDuplicateChatRender(): Boolean = renderingHudChat
+
 	@JvmField
 	var bookScale = 1f
 
