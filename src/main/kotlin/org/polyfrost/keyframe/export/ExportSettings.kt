@@ -11,6 +11,8 @@ internal const val AUDIO_SAMPLE_RATE = 48_000L
 
 data class TitleSpan(val text: String, val from: Float, val to: Float, val x: Float, val y: Float, val height: Float, val background: TitleBackground, val color: Int)
 
+data class BlurSpan(val from: Float, val to: Float, val x: Float, val y: Float, val width: Float, val height: Float, val radius: Float)
+
 data class ExportSettings(
 	val width: Int,
 	val height: Int,
@@ -32,6 +34,7 @@ data class ExportSettings(
 	val fadeIn: Float = 0f,
 	val fadeOut: Float = 0f,
 	val titles: List<TitleSpan> = emptyList(),
+	val blurs: List<BlurSpan> = emptyList(),
 	val tracks: List<String> = emptyList(),
 	val trackVolumes: Map<String, Float> = emptyMap(),
 	val blurSamples: Int = 1,
