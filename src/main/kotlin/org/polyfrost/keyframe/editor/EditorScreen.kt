@@ -790,11 +790,7 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 					}
 				}
 			}
-			val message = when {
-				Editor.clips.isEmpty() -> "Add a recording to start editing"
-				Editor.waiting -> "Finding this moment in the replay"
-				else -> null
-			}
+			val message = "Add a recording to start editing".takeIf { Editor.clips.isEmpty() }
 			Crossfade(message, animationSpec = tween(FADE_MILLIS)) { if (it != null) PreviewMessage(it) }
 			AnimatedVisibility(Editor.flying, Modifier.align(Alignment.BottomCenter).padding(8.dp), fadeIn(tween(FADE_MILLIS)), fadeOut(tween(FADE_MILLIS))) {
 				PreviewMessage(
@@ -803,6 +799,12 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 				)
 			}
 		}
+		Crossfade(
+			"Finding this moment in the replay".takeIf { Editor.waiting && Editor.clips.isNotEmpty() },
+			Modifier.offset(x = 0.dp, y = (top + frameHeight + 2.dp).coerceAtMost((maxHeight - 34.dp).coerceAtLeast(0.dp)))
+				.fillMaxWidth().height(30.dp),
+			animationSpec = tween(FADE_MILLIS),
+		) { text -> if (text != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PreviewMessage(text) } }
 	}
 }
 
