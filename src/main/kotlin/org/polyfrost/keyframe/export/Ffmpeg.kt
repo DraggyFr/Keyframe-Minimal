@@ -210,8 +210,8 @@ object Ffmpeg {
 			val sigma = (radius / 3f).coerceIn(2f, 10f)
 			// Crop on 8-pixel boundaries so the downscaled intermediate can be
 			// enlarged back to the exact same dimensions without leaving seams.
-			val cropWidth = "max(8\,trunc(iw*$width/8)*8)"
-			val cropHeight = "max(8\,trunc(ih*$height/8)*8)"
+			val cropWidth = """max(8\,trunc(iw*$width/8)*8)"""
+			val cropHeight = """max(8\,trunc(ih*$height/8)*8)"""
 			val cropX = "trunc(iw*$x/8)*8"
 			val cropY = "trunc(ih*$y/8)*8"
 			graph.append('[').append(current).append("]split[").append(clean).append("][").append(roi).append("];")
