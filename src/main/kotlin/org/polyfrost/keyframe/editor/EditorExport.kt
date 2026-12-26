@@ -53,7 +53,7 @@ object EditorExport {
 	private var userPaused = false
 	private var finalStatus: EditorExportStatus? = null
 
-	fun status(): EditorExportStatus? {
+	internal fun status(): EditorExportStatus? {
 		val active = job ?: return finalStatus
 		val totalFrames = active.clips.sumOf { exportFrames(it.length, active.settings.fps, it.speed) }.coerceAtLeast(1)
 		if (finishing) return EditorExportStatus(1f, totalFrames, totalFrames, 0.0, null, "Finalizing MP4...", userPaused, false)
