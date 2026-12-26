@@ -143,6 +143,7 @@ internal fun EditorPages() {
 @Composable
 private fun ExportStatusPanel(status: EditorExportStatus) {
 	val theme = OneConfigTheme.current
+	val accent = OneConfigTheme.accent
 	val progress = status.progress.coerceIn(0f, 1f)
 	Box(
 		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 0.94f)),
@@ -162,7 +163,7 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 				val radius = CornerRadius(size.height / 2f, size.height / 2f)
 				drawRoundRect(theme.chipBackground, cornerRadius = radius)
 				if (progress > 0f) {
-					drawRoundRect(OneConfigTheme.accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
+					drawRoundRect(accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
 				}
 			}
 			Row(verticalAlignment = Alignment.CenterVertically) {
