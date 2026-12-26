@@ -20,7 +20,6 @@ import org.polyfrost.keyframe.export.ffmpegInstallRoot
 import org.polyfrost.keyframe.export.hideHome
 import org.polyfrost.keyframe.export.exportFrames
 import org.polyfrost.keyframe.export.roughExportBytes
-import org.polyfrost.keyframe.export.sizedTo
 import org.polyfrost.keyframe.export.withBestEncoder
 import org.polyfrost.keyframe.playback.Keyframe
 import org.polyfrost.keyframe.recording.Clip
@@ -115,6 +114,7 @@ object EditorExport {
 			blurSamples = if (clip.skipBlur) 1 else job.settings.blurSamples,
 			part = if (job.clips.size > 1) "Rendering clip ${index + 1} of ${job.clips.size}" else null,
 			quietLeadIn = job.clips.getOrNull(index - 1).let { it == null || it.file != clip.file || it.end != clip.start },
+			maxFileSizeMb = 0,
 		)
 	}
 
@@ -155,7 +155,7 @@ object EditorExport {
 		val joined = job.parts.resolve("joined.tmp")
 		Files.writeString(list, Ffmpeg.concatList(parts))
 		val crossfades = job.clips.indices.map { overlap(job.clips, it).toDouble() / TICKS_PER_SECOND }
-		val command = if (crossfades.any { it > 0 }) {
+		val command = if (crossfades.any { it > 0 } || job.settings.maxFileSizeMb > 0) {
 			val settings = job.settings.withBestEncoder(ffmpeg)
 			val durations = job.clips.map { exportFrames(it.length, settings.fps, it.speed).toDouble() / settings.fps }
 			Ffmpeg.transitionCommand(ffmpeg, parts, Ffmpeg.transitionGraph(durations, crossfades, settings), settings, joined)
