@@ -20,7 +20,7 @@ abstract class Mixin_KeyboardHandler_Core {
 	/*private void keyframe$gateKey(long handle, int action, KeyEvent event, CallbackInfo ci) {
 		if (!Keyframe.INSTANCE.getBlocksInput()) return;
 		if (action == InputConstants.PRESS && event.key() == InputConstants.KEY_ESCAPE) {
-			if (!Export.getActive()) Keyframe.INSTANCE.stop();
+			if (!Export.getBusy()) Keyframe.INSTANCE.stop();
 			ci.cancel();
 			return;
 		}
