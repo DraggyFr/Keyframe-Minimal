@@ -159,7 +159,7 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 		) {
 			Row(verticalAlignment = Alignment.CenterVertically) {
 				Label(
-					if (status.complete) "Export Complete" else "Exporting video",
+					if (status.complete) status.message else "Exporting video",
 					color = theme.textColor,
 					size = 16.sp,
 					weight = FontWeight.SemiBold,
