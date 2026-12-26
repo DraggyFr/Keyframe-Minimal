@@ -56,6 +56,7 @@ import org.polyfrost.keyframe.playback.FreeCamera
 import org.polyfrost.keyframe.playback.Keyframe
 import org.polyfrost.keyframe.playback.Voice
 import org.polyfrost.oneconfig.api.hud.v1.HudManager
+import org.polyfrost.oneconfig.api.notifications.v1.Notification
 import org.polyfrost.oneconfig.api.notifications.v1.Notifications
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -122,6 +123,11 @@ object Export {
 	@Volatile
 	private var child: Process? = null
 
+	@Volatile
+	private var paused = false
+
+	private var controlNotification: Notification? = null
+
 	init {
 		Runtime.getRuntime().addShutdownHook(Thread { child?.destroyForcibly() })
 		//? if >=1.21.1
@@ -149,6 +155,8 @@ object Export {
 			return
 		}
 		busy = true
+		paused = false
+		showControls()
 
 		val mc = Minecraft.getInstance()
 		screenWidth = mc.window.width
@@ -174,10 +182,42 @@ object Export {
 		}
 	}
 
+	fun pause() {
+		if (!busy || session == null) return
+		paused = true
+	}
+
+	fun resume() {
+		if (!busy) return
+		paused = false
+	}
+
+	fun togglePause() {
+		if (paused) resume() else pause()
+	}
+
+	fun isPaused(): Boolean = paused
+
+	private fun showControls() {
+		controlNotification?.dismiss()
+		controlNotification = Notifications.builder("Keyframe", "Export in progress")
+			.duration(Long.MAX_VALUE)
+			.action("Pause / Resume") { togglePause() }
+			.action("Cancel export") { cancel() }
+			.send()
+	}
+
+	private fun closeControls() {
+		controlNotification?.dismiss()
+		controlNotification = null
+		paused = false
+	}
+
 	fun cancel() {
 		val session = session
 		if (session == null) {
 			child?.destroyForcibly()
+			closeControls()
 			return
 		}
 		stopWriter(session)
@@ -189,6 +229,7 @@ object Export {
 	@JvmStatic
 	fun beginFrame(): Int {
 		val session = session ?: return 0
+		if (paused) return 0
 		val mc = Minecraft.getInstance()
 		if (mc.level == null && !Keyframe.inMenu) {
 			abort(session, "the world was unloaded")
@@ -600,6 +641,7 @@ object Export {
 				"%.1f".format(session.totalFfmpegNanos / 1e6 / session.totalFrames),
 			)
 			busy = false
+			closeControls()
 			LOGGER.info("Exported {}", session.output.fileName)
 		} catch (e: IOException) {
 			failed(session, e.message ?: e.toString())
@@ -704,6 +746,7 @@ object Export {
 
 	private fun done(message: String) {
 		busy = false
+		closeControls()
 		report(message)
 	}
 
