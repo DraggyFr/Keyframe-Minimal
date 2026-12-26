@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +52,7 @@ import org.polyfrost.oneconfig.api.ui.v1.components.fadingEdges
 import org.polyfrost.oneconfig.api.ui.v1.components.onClick
 import org.polyfrost.oneconfig.api.ui.v1.components.rememberInteractionSource
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val FADES = listOf(0 to "Off", 10 to "0.5s", 20 to "1s", 40 to "2s")
@@ -214,6 +216,120 @@ private fun TitleSlider(index: Int, value: Float, range: ClosedFloatingPointRang
 	)
 }
 
+
+private fun colorToHsv(argb: Int): Triple<Float, Float, Float> {
+	val red = ((argb ushr 16) and 0xFF) / 255f
+	val green = ((argb ushr 8) and 0xFF) / 255f
+	val blue = (argb and 0xFF) / 255f
+	val maximum = maxOf(red, green, blue)
+	val minimum = minOf(red, green, blue)
+	val delta = maximum - minimum
+	val hue = when {
+		delta == 0f -> 0f
+		maximum == red -> 60f * (((green - blue) / delta) % 6f)
+		maximum == green -> 60f * ((blue - red) / delta + 2f)
+		else -> 60f * ((red - green) / delta + 4f)
+	}.let { if (it < 0f) it + 360f else it }
+	return Triple(hue, if (maximum == 0f) 0f else delta / maximum, maximum)
+}
+
+private fun hsvToColor(hue: Float, saturation: Float, brightness: Float): Int {
+	val h = ((hue % 360f) + 360f) % 360f
+	val chroma = brightness.coerceIn(0f, 1f) * saturation.coerceIn(0f, 1f)
+	val x = chroma * (1f - abs((h / 60f) % 2f - 1f))
+	val rgb = when {
+		h < 60f -> Triple(chroma, x, 0f)
+		h < 120f -> Triple(x, chroma, 0f)
+		h < 180f -> Triple(0f, chroma, x)
+		h < 240f -> Triple(0f, x, chroma)
+		h < 300f -> Triple(x, 0f, chroma)
+		else -> Triple(chroma, 0f, x)
+	}
+	val m = brightness.coerceIn(0f, 1f) - chroma
+	val red = ((rgb.first + m) * 255f).roundToInt().coerceIn(0, 255)
+	val green = ((rgb.second + m) * 255f).roundToInt().coerceIn(0, 255)
+	val blue = ((rgb.third + m) * 255f).roundToInt().coerceIn(0, 255)
+	return (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
+}
+
+@Composable
+private fun TitleColorPicker(index: Int, title: TimelineTitle) {
+	val initial = remember(title.color) { colorToHsv(title.color) }
+	var hue by remember(title.color) { mutableFloatStateOf(initial.first) }
+	var saturation by remember(title.color) { mutableFloatStateOf(initial.second) }
+	var brightness by remember(title.color) { mutableFloatStateOf(initial.third) }
+	var hex by remember(title.color) { mutableStateOf("#%06X".format(title.color and 0xFFFFFF)) }
+	var before by remember { mutableStateOf<List<TimelineTitle>?>(null) }
+
+	fun update(nextHue: Float = hue, nextSaturation: Float = saturation, nextBrightness: Float = brightness) {
+		if (before == null) before = Editor.titles
+		val color = hsvToColor(nextHue, nextSaturation, nextBrightness)
+		Editor.previewTitles(Editor.titles.toMutableList().apply { set(index, this[index].copy(color = color)) })
+		hex = "#%06X".format(color and 0xFFFFFF)
+	}
+	fun finish() {
+		before?.let(Editor::finishTitleEdit)
+		before = null
+	}
+
+	SmallHeading("Custom color")
+	Slider(
+		hue,
+		{ hue = it; update(nextHue = it) },
+		Modifier.fillMaxWidth().padding(top = 8.dp),
+		range = 0f..360f,
+		step = 1f,
+		label = "Hue",
+		valueText = { "${it.roundToInt()}°" },
+		onValueChangeFinished = ::finish,
+	)
+	Slider(
+		saturation,
+		{ saturation = it; update(nextSaturation = it) },
+		Modifier.fillMaxWidth().padding(top = 8.dp),
+		range = 0f..1f,
+		step = 0.01f,
+		label = "Saturation",
+		valueText = { "${(it * 100).roundToInt()}%" },
+		onValueChangeFinished = ::finish,
+	)
+	Slider(
+		brightness,
+		{ brightness = it; update(nextBrightness = it) },
+		Modifier.fillMaxWidth().padding(top = 8.dp),
+		range = 0f..1f,
+		step = 0.01f,
+		label = "Brightness",
+		valueText = { "${(it * 100).roundToInt()}%" },
+		onValueChangeFinished = ::finish,
+	)
+	Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+		Box(Modifier.size(24.dp).background(Color(title.color)).border(1.dp, OneConfigTheme.current.borderColor))
+		TextInput(
+			hex,
+			Modifier.weight(1f),
+			filter = { it.uppercase().filter { c -> c == '#' || c in '0'..'9' || c in 'A'..'F' }.take(7) },
+			onChange = { hex = it },
+		) { raw ->
+			val digits = raw.trim().removePrefix("#")
+			val parsed = digits.takeIf { it.length == 6 && it.all { c -> c in '0'..'9' || c in 'A'..'F' } }?.toIntOrNull(16)
+			if (parsed != null) {
+				finish()
+				val color = (0xFF shl 24) or parsed
+				Editor.changeTitle(index) { it.copy(color = color) }
+				val selected = colorToHsv(color)
+				hue = selected.first
+				saturation = selected.second
+				brightness = selected.third
+				hex = "#%06X".format(parsed)
+			} else {
+				hex = "#%06X".format(title.color and 0xFFFFFF)
+			}
+			hex
+		}
+	}
+}
+
 @Composable
 private fun TitleInspector(index: Int, title: TimelineTitle) {
 	SmallHeading("Text")
@@ -245,6 +361,7 @@ private fun TitleInspector(index: Int, title: TimelineTitle) {
 	ChipRow {
 		TITLE_COLORS.forEach { (color, label) -> Chip(label, title.color == color, { Editor.changeTitle(index) { it.copy(color = color) } }) }
 	}
+	TitleColorPicker(index, title)
 	Label(
 		"Shows from ${formatTimecode(title.start)} for ${formatTimecode(title.end - title.start)}. Drag it on the timeline to move it.",
 		Modifier.padding(top = 12.dp),
