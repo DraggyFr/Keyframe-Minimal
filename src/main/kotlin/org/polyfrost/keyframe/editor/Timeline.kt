@@ -86,8 +86,37 @@ data class TimelineTitle(
 	)
 }
 
-data class Project(val clips: List<TimelineClip> = emptyList(), val titles: List<TimelineTitle> = emptyList(), val range: Clip? = null) {
-	internal fun normalized(): Project = Project(clips.orEmpty().map { it.normalized() }, titles.orEmpty().map { it.normalized() }, range)
+data class TimelineBlur(
+	val start: Int,
+	val end: Int,
+	val x: Float = 0.5f,
+	val y: Float = 0.5f,
+	val width: Float = 0.25f,
+	val height: Float = 0.2f,
+	val radius: Float = 12f,
+) {
+	internal fun normalized(): TimelineBlur = copy(
+		x = x.coerceIn(0f, 1f),
+		y = y.coerceIn(0f, 1f),
+		width = width.coerceIn(0.01f, 1f),
+		height = height.coerceIn(0.01f, 1f),
+		radius = radius.coerceIn(1f, 64f),
+		end = maxOf(end, start + 1),
+	)
+}
+
+data class Project(
+	val clips: List<TimelineClip> = emptyList(),
+	val titles: List<TimelineTitle> = emptyList(),
+	val range: Clip? = null,
+	val blurs: List<TimelineBlur> = emptyList(),
+) {
+	internal fun normalized(): Project = Project(
+		clips.orEmpty().map { it.normalized() },
+		titles.orEmpty().map { it.normalized() },
+		range,
+		blurs.orEmpty().map { it.normalized() },
+	)
 }
 
 internal fun exportRange(project: Project): Clip {
@@ -121,7 +150,10 @@ internal fun cropped(project: Project): Project {
 	val titles = project.titles.filter { it.end > range.start && it.start < range.end }.map {
 		it.copy(start = maxOf(it.start, range.start) - range.start, end = minOf(it.end, range.end) - range.start)
 	}
-	return Project(kept, titles)
+	val blurs = project.blurs.filter { it.end > range.start && it.start < range.end }.map {
+		it.copy(start = maxOf(it.start, range.start) - range.start, end = minOf(it.end, range.end) - range.start)
+	}
+	return Project(kept, titles, blurs = blurs)
 }
 
 internal data class Located(val index: Int, val offset: Int)
