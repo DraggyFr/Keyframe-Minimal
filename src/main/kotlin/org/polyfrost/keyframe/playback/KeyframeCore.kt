@@ -65,6 +65,8 @@ import java.util.zip.Inflater
 import kotlin.math.ceil
 
 private const val ROLL_BUDGET_NANOS = 25_000_000L
+private const val BAKE_ROLL_BUDGET_NANOS = 12_000_000L
+private const val BAKE_WORLD_TIMEOUT_NANOS = 30_000_000_000L
 private const val CATCH_UP_GAP_NANOS = 500_000L
 private const val SETTLE_TICKS = 5
 private const val BAKED_CHECKPOINT_TICKS = 40
@@ -409,6 +411,31 @@ abstract class KeyframeCore {
 	val bakeComplete: Boolean
 		get() = session?.let { it.baking && it.tick >= it.bakeEndTick } == true
 
+	val bakeFailed: Boolean
+		get() = session?.bakeFailure != null
+
+	val bakeFailureReason: String?
+		get() = session?.bakeFailure
+
+	fun cancelBaking(file: Path? = null) {
+		val active = session ?: return
+		if (file != null && active.file.toAbsolutePath().normalize() != file.toAbsolutePath().normalize()) return
+		if (!active.baking && active.bakeFailure == null) return
+		active.bakeCancelled = true
+		active.baking = false
+		active.checkpoints.clear()
+		stop(EditorScreen())
+	}
+
+	private fun failBake(active: Session, reason: String, cause: Throwable? = null) {
+		if (active.bakeFailure != null || active.bakeCancelled) return
+		active.bakeFailure = reason
+		active.baking = false
+		active.checkpoints.clear()
+		if (cause == null) logger.warn("Checkpoint bake aborted for {}: {}", active.file.fileName, reason)
+		else logger.warn("Checkpoint bake aborted for {}: {}", active.file.fileName, reason, cause)
+	}
+
 	fun bakeProgress(): Float {
 		val active = session?.takeIf { it.baking } ?: return 0f
 		val length = (active.bakeEndTick - active.bakeStartTick).coerceAtLeast(1)
@@ -699,8 +726,7 @@ abstract class KeyframeCore {
 		val world = try {
 			captureWorld(session.channel, previous?.world)
 		} catch (e: Exception) {
-			logger.warn("Could not capture a checkpoint at tick {}, rewinds will replay from the session start", session.tick, e)
-			session.captureFailed = true
+			failBake(session, "Could not capture a world checkpoint at tick ${session.tick}", e)
 			null
 		} ?: return
 		val checkpoint = Checkpoint(session.tick, world, LinkedHashMap(session.latest), HashMap(session.carried), HashMap(Puppet.knownSlots), sampleChatHistory())
@@ -791,14 +817,36 @@ abstract class KeyframeCore {
 		burst = if (System.nanoTime() - tickEnded < CATCH_UP_GAP_NANOS) burst + 1 else 0
 		val session = session ?: return
 		if (!session.channel.isOpen) return stop(Minecraft.getInstance().gui.screen() ?: TitleScreen())
-		LocalEvents.muted { pump(session) }
+		if (session.baking) {
+			try {
+				LocalEvents.muted { pump(session) }
+			} catch (e: Exception) {
+				failBake(session, "An exception interrupted replay checkpoint baking", e)
+			}
+		} else {
+			LocalEvents.muted { pump(session) }
+		}
 	}
 
 	private fun pump(session: Session) {
-		if (Minecraft.getInstance().gui.overlay() != null) return
+		if (session.bakeCancelled || session.bakeFailure != null) return
+		if (Minecraft.getInstance().gui.overlay() != null && !session.baking) return
 		Voice.pump(session.preview && !session.playing)
 		if (Minecraft.getInstance().level == null) session.connection.tick()
 		ScreenReplay.flush()
+
+		if (session.baking && session.tick >= session.bakeStartTick && session.tick < session.bakeEndTick) {
+			val now = System.nanoTime()
+			if (!loaded) {
+				if (session.bakeWaitingSinceNanos == 0L) session.bakeWaitingSinceNanos = now
+				else if (now - session.bakeWaitingSinceNanos >= BAKE_WORLD_TIMEOUT_NANOS) {
+					failBake(session, "The replay world did not finish loading within 30 seconds")
+					return
+				}
+			} else {
+				session.bakeWaitingSinceNanos = 0L
+			}
+		}
 
 		if (session.baking && loaded && session.tick >= session.bakeStartTick && session.rollTo < session.bakeEndTick) {
 			session.bakeStartTick = maxOf(session.tick, session.bakeStartTick)
@@ -806,10 +854,22 @@ abstract class KeyframeCore {
 			session.settle = 0
 		}
 
+		if (session.baking && session.tick >= session.bakeEndTick) return
+
 		if (session.tick < session.rollTo) {
 			if (session.preview && !session.baking && loaded && jumpAhead(session)) return
-			val deadline = System.nanoTime() + ROLL_BUDGET_NANOS
-			do advance(session) while (session.tick < session.rollTo && System.nanoTime() < deadline)
+			val budget = if (session.baking) BAKE_ROLL_BUDGET_NANOS else ROLL_BUDGET_NANOS
+			val deadline = System.nanoTime() + budget
+			do {
+				if (session.bakeCancelled || (session.baking && session.tick >= session.bakeEndTick)) break
+				val previousTick = session.tick
+				advance(session)
+				if (session.bakeFailure != null || session.bakeCancelled) break
+				if (session.baking && session.tick <= previousTick) {
+					failBake(session, "The replay tick cursor did not advance")
+					break
+				}
+			} while (session.tick < session.rollTo && System.nanoTime() < deadline)
 			return
 		}
 
@@ -858,6 +918,7 @@ abstract class KeyframeCore {
 	}
 
 	private fun advanceRecords(session: Session) {
+		if (session.baking && (session.bakeCancelled || session.tick >= session.bakeEndTick)) return
 		session.tick++
 		ticked(session.tick)
 		ConfigReplay.at(session.tick)
@@ -973,6 +1034,9 @@ abstract class KeyframeCore {
 		var worldChanged = false
 		var captureFailed = false
 		var baking = false
+		var bakeCancelled = false
+		var bakeFailure: String? = null
+		var bakeWaitingSinceNanos = 0L
 		var bakeStartTick = clip.start
 		var bakeEndTick = clip.end
 		var lastPruneTick = clip.start

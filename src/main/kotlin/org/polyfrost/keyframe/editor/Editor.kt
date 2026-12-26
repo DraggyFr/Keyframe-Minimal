@@ -61,6 +61,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.io.path.exists
 import kotlin.io.path.extension
@@ -75,6 +76,7 @@ private const val SWEEP_DELAY_TICKS = 2 * TICKS_PER_SECOND
 private const val STUCK_TICKS = 10 * TICKS_PER_SECOND
 
 private const val MENU_SOUND_TICKS = 3
+private const val CHECKPOINT_BAKE_IDLE_TIMEOUT_NANOS = 45_000_000_000L
 
 data class ContextMenu(val x: Float, val y: Float, val clip: Int?, val title: Int?, val time: Int, val key: KeyRef? = null)
 
@@ -150,6 +152,10 @@ object Editor {
 	private var preloadDecodeComplete = false
 	private var preloadBakeIndex = 0
 	private var preloadBakingFile: Path? = null
+	private val importGenerationId = AtomicLong()
+	private var preloadBakeLastProgress = 0f
+	private var preloadBakeLastProgressAt = 0L
+	private var preloadFinishPending = false
 	internal val bakingCheckpoints: Boolean get() = preloading && preloadDecodeComplete
 	private var selectedClip by mutableStateOf<Int?>(null)
 	private var selectedTitleIndex by mutableStateOf<Int?>(null)
@@ -322,6 +328,8 @@ object Editor {
 	}
 
 	private fun leave() {
+		importGenerationId.incrementAndGet()
+		preloadFinishPending = false
 		FreeCamera.stopFlying()
 		syncFlying()
 		selectedKey = null
@@ -336,11 +344,14 @@ object Editor {
 		previewFile = null
 		detour = null
 		frozen = false
-		if (Keyframe.baking) Keyframe.stop(EditorScreen())
+		if (Keyframe.baking || Keyframe.bakeFailed) Keyframe.cancelBaking()
 		PreviewTexture.close()
 		ReplayPreloader.clear()
 		ReplayCheckpointCache.clear()
 		preloadProgress = null
+		preloadFinishPending = false
+		preloadBakeLastProgress = 0f
+		preloadBakeLastProgressAt = 0L
 		preloading = false
 		pendingImportSeek = null
 		preloadingClips = null
@@ -356,6 +367,17 @@ object Editor {
 		if (!opened) return
 		if (away) return comeBack()
 		if (preloading) {
+			if (preloadFinishPending) {
+				preloadFinishPending = false
+				preloading = false
+				preloadProgress = null
+				waiting = false
+				val destination = pendingImportSeek
+				pendingImportSeek = null
+				if (destination != null) seek(destination)
+				live = Keyframe.previewing
+				return
+			}
 			tickCheckpointBake()
 			waiting = false
 			live = Keyframe.previewing
@@ -596,19 +618,27 @@ object Editor {
 	fun add(info: RecordingInfo) = add(listOf(info))
 
 	fun add(infos: List<RecordingInfo>) {
+		// Invalidate and restore an unfinished import before accepting its replacement.
+		if (preloading) cancelPreload()
 		val files = infos.map { it.path }.distinct()
 		val before = clips
+		val generationId = if (files.isNotEmpty()) importGenerationId.incrementAndGet() else importGenerationId.get()
 		if (files.isNotEmpty()) {
 			stop()
 			pendingFile = null
 			preloading = true
+			preloadFinishPending = false
 			preloadProgress = 0f
 			preloadingClips = before
 			preloadInfos = infos.distinctBy { it.path }
 			preloadDecodeComplete = false
 			preloadBakeIndex = 0
 			preloadBakingFile = null
+			preloadBakeLastProgress = 0f
+			preloadBakeLastProgressAt = 0L
 			pendingImportSeek = null
+			ReplayPreloader.clear()
+			ReplayCheckpointCache.clear()
 		}
 		val added = infos.flatMap { info ->
 			info.clips.ifEmpty { listOf(Clip(info.firstTick, info.lastTick)) }.map { TimelineClip(info.fileName, it.start, it.end) }
@@ -617,36 +647,40 @@ object Editor {
 		selected = clips.lastIndex
 		if (files.isNotEmpty()) {
 			val client = Minecraft.getInstance()
-			pendingImportSeek = null
 			ReplayPreloader.preload(
 				files,
 				onProgress = { value ->
 					client.execute {
-						if (!preloading || preloadDecodeComplete) return@execute
+						if (generationId != importGenerationId.get() || !preloading || preloadDecodeComplete) return@execute
 						preloadProgress = value.coerceIn(0f, 1f) * 0.9f
 					}
 				},
 				onFailure = { path, reason ->
 					client.execute {
-						if (!preloading) return@execute
-						if (Keyframe.baking) Keyframe.stop(EditorScreen())
+						if (generationId != importGenerationId.get() || !preloading) return@execute
 						val previous = preloadingClips
+						if (preloadBakingFile != null && Keyframe.active && Keyframe.file == preloadBakingFile) Keyframe.cancelBaking(preloadBakingFile)
+						ReplayPreloader.clear()
+						ReplayCheckpointCache.clear()
 						preloading = false
 						preloadProgress = null
+						preloadFinishPending = false
 						preloadingClips = null
 						preloadInfos = emptyList()
 						preloadDecodeComplete = false
 						preloadBakeIndex = 0
 						preloadBakingFile = null
+						preloadBakeLastProgress = 0f
+						preloadBakeLastProgressAt = 0L
 						pendingImportSeek = null
 						previous?.let(::commitClips)
 						selected = null
-						Notifications.error("Keyframe", hideHome("Could not fully decode ${path.fileName}: $reason. The recording was not added."))
+						Notifications.error("Keyframe", hideHome("Could not fully decode ${path.fileName}: ${reason}. The recording was not added."))
 					}
 				},
 				onReady = {
 					client.execute {
-						if (!preloading) return@execute
+						if (generationId != importGenerationId.get() || !preloading) return@execute
 						preloadDecodeComplete = true
 						preloadProgress = 0.9f
 					}
@@ -657,44 +691,86 @@ object Editor {
 
 	fun cancelPreload() {
 		if (!preloading) return
-		ReplayPreloader.cancel()
-		if (Keyframe.baking) Keyframe.stop(EditorScreen())
+		importGenerationId.incrementAndGet()
 		val previous = preloadingClips
+		val activeFile = preloadBakingFile
+		ReplayPreloader.clear()
+		if (activeFile != null && Keyframe.active && Keyframe.file == activeFile) {
+			Keyframe.cancelBaking(activeFile)
+		} else if (Keyframe.baking) {
+			Keyframe.cancelBaking()
+		}
+		ReplayCheckpointCache.clear()
 		preloading = false
 		preloadProgress = null
+		preloadFinishPending = false
 		preloadingClips = null
 		preloadInfos = emptyList()
 		preloadDecodeComplete = false
 		preloadBakeIndex = 0
 		preloadBakingFile = null
+		preloadBakeLastProgress = 0f
+		preloadBakeLastProgressAt = 0L
 		pendingImportSeek = null
 		previous?.let(::commitClips)
 		selected = null
 	}
 
+	private fun skipCheckpointBake(file: Path, reason: String) {
+		LOGGER.warn("Skipping dense checkpoint bake for {}: {}", file.fileName, reason)
+		if (Keyframe.active && Keyframe.file == file) Keyframe.cancelBaking(file)
+		// Do not evict successful checkpoints for earlier files in this import.
+		preloadBakingFile = null
+		preloadBakeIndex++
+		preloadBakeLastProgress = 0f
+		preloadBakeLastProgressAt = 0L
+		val count = preloadInfos.size.coerceAtLeast(1)
+		val completed = 0.9f + 0.1f * (preloadBakeIndex.toFloat() / count)
+		preloadProgress = maxOf(preloadProgress ?: 0.9f, completed.coerceIn(0.9f, 1f))
+	}
+
 	private fun tickCheckpointBake() {
-		if (!preloadDecodeComplete) return
+		if (preloadFinishPending || !preloadDecodeComplete) return
 		val infos = preloadInfos
-		if (infos.isEmpty()) return finishPreload()
+		if (infos.isEmpty()) return finishPreload(importGenerationId.get())
 
 		val activeFile = preloadBakingFile
 		if (activeFile != null) {
+			if (Keyframe.bakeFailed) {
+				return skipCheckpointBake(activeFile, Keyframe.bakeFailureReason ?: "The replay bake failed")
+			}
 			if (Keyframe.baking) {
-				val perFile = (preloadBakeIndex + Keyframe.bakeProgress()).toFloat() / infos.size
-				preloadProgress = (0.9f + 0.1f * perFile).coerceIn(0.9f, 1f)
+				val now = System.nanoTime()
+				val progress = Keyframe.bakeProgress().coerceIn(0f, 1f)
+				if (progress > preloadBakeLastProgress + 0.000001f) {
+					preloadBakeLastProgress = progress
+					preloadBakeLastProgressAt = now
+				} else if (preloadBakeLastProgressAt != 0L && now - preloadBakeLastProgressAt >= CHECKPOINT_BAKE_IDLE_TIMEOUT_NANOS) {
+					return skipCheckpointBake(activeFile, "No replay ticks advanced for 45 seconds")
+				}
+				val perFile = (preloadBakeIndex + progress).toFloat() / infos.size
+				val nextProgress = (0.9f + 0.1f * perFile).coerceIn(0.9f, 1f)
+				preloadProgress = maxOf(preloadProgress ?: 0.9f, nextProgress)
 				if (!Keyframe.bakeComplete) return
-				val count = Keyframe.finishBaking()
-				if (count == 0) LOGGER.warn("No dense checkpoints were retained for {}", activeFile.fileName)
-				Keyframe.stop(EditorScreen())
+				try {
+					val count = Keyframe.finishBaking()
+					if (count == 0) LOGGER.warn("No dense checkpoints were retained for {}", activeFile.fileName)
+				} catch (e: Exception) {
+					LOGGER.warn("Could not finalize dense checkpoints for {}", activeFile.fileName, e)
+					ReplayCheckpointCache.clear()
+				} finally {
+					if (Keyframe.active && Keyframe.file == activeFile) Keyframe.stop(EditorScreen())
+				}
 				preloadBakingFile = null
 				preloadBakeIndex++
+				preloadBakeLastProgress = 0f
+				preloadBakeLastProgressAt = 0L
 				return
 			}
-			if (Keyframe.active) return
-			// The session ended unexpectedly. Continue with the next file rather
-			// than leaving the import progress panel stuck indefinitely.
-			preloadBakingFile = null
-			preloadBakeIndex++
+			if (Keyframe.active && Keyframe.file == activeFile) {
+				return skipCheckpointBake(activeFile, "The replay session stopped baking unexpectedly")
+			}
+			return skipCheckpointBake(activeFile, "The replay session ended before checkpoint baking completed")
 		}
 
 		if (Keyframe.active) {
@@ -702,21 +778,21 @@ object Editor {
 				Keyframe.stop(EditorScreen())
 				return
 			}
-			return finishPreload()
+			return finishPreload(importGenerationId.get())
 		}
 
 		val mc = Minecraft.getInstance()
 		if (mc.level != null) {
-			// A regular multiplayer/singleplayer world must never be torn down
-			// just to bake replay snapshots. Raw replay decoding remains complete.
 			LOGGER.info("Skipping dense replay checkpoint bake while a non-Keyframe world is loaded")
-			return finishPreload()
+			return finishPreload(importGenerationId.get())
 		}
-		if (preloadBakeIndex >= infos.size) return finishPreload()
+		if (preloadBakeIndex >= infos.size) return finishPreload(importGenerationId.get())
 
 		val info = infos[preloadBakeIndex]
 		if (info.lastTick <= info.firstTick) {
 			preloadBakeIndex++
+			val done = 0.9f + 0.1f * (preloadBakeIndex.toFloat() / infos.size.coerceAtLeast(1))
+			preloadProgress = maxOf(preloadProgress ?: 0.9f, done.coerceIn(0.9f, 1f))
 			return
 		}
 		try {
@@ -729,23 +805,26 @@ object Editor {
 				bakeCheckpoints = true,
 			)
 			preloadBakingFile = info.path
+			preloadBakeLastProgress = Keyframe.bakeProgress()
+			preloadBakeLastProgressAt = System.nanoTime()
 		} catch (e: Exception) {
-			LOGGER.warn("Could not bake replay checkpoints for {}", info.path.fileName, e)
+			if (Keyframe.active && Keyframe.file == info.path) Keyframe.cancelBaking(info.path)
+			LOGGER.warn("Could not start checkpoint bake for {}", info.path.fileName, e)
 			preloadBakeIndex++
 		}
 	}
 
-	private fun finishPreload() {
-		preloading = false
-		preloadProgress = null
+	private fun finishPreload(generationId: Long) {
+		if (generationId != importGenerationId.get()) return
+		preloadProgress = 1f
+		preloadFinishPending = true
 		preloadingClips = null
 		preloadInfos = emptyList()
 		preloadDecodeComplete = false
 		preloadBakeIndex = 0
 		preloadBakingFile = null
-		val destination = pendingImportSeek
-		pendingImportSeek = null
-		if (destination != null) seek(destination)
+		preloadBakeLastProgress = 0f
+		preloadBakeLastProgressAt = 0L
 	}
 
 	val worlds: List<String> get() = library.map { it.world }.filter { it.isNotEmpty() }.distinct().sorted()
@@ -1280,8 +1359,11 @@ object Editor {
 
 	private fun switchProject(name: String, next: Project) {
 		stop()
-		ReplayPreloader.cancel()
+		if (preloading) cancelPreload() else importGenerationId.incrementAndGet()
+		ReplayPreloader.clear()
 		ReplayPreloader.unload(clips.map { Recorder.replayFile(it.file) })
+		ReplayCheckpointCache.clear()
+		preloadFinishPending = false
 		preloadProgress = null
 		preloading = false
 		menu = null

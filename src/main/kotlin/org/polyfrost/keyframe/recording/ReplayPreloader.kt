@@ -4,8 +4,8 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.concurrent.thread
 
 /**
  * Keeps a bounded, parsed copy of recently imported replay timelines in memory.
@@ -22,19 +22,24 @@ internal object ReplayPreloader {
 	)
 
 	private val entries = ConcurrentHashMap<Path, Entry>()
+	private val cacheLock = Any()
 	private val usedBytes = AtomicLong()
 	private val generation = AtomicLong()
+	// Leave room for the 768 MiB checkpoint cache and the active import session.
 	private val budgetBytes: Long
-		get() = minOf(768L shl 20, Runtime.getRuntime().maxMemory() / 5).coerceAtLeast(64L shl 20)
+		get() = minOf(256L shl 20, Runtime.getRuntime().maxMemory() / 8).coerceAtLeast(64L shl 20)
+	private val executor = Executors.newSingleThreadExecutor { task ->
+		Thread(task, "Keyframe Replay Preloader").apply { isDaemon = true }
+	}
 
 	@Volatile
 	var loading: Boolean = false
 		private set
 
-	private fun current(path: Path): Entry? {
+	private fun current(path: Path): Entry? = synchronized(cacheLock) {
 		val normalized = path.toAbsolutePath().normalize()
-		val entry = entries[normalized] ?: return null
-		return try {
+		val entry = entries[normalized] ?: return@synchronized null
+		try {
 			if (Files.size(normalized) != entry.size || Files.getLastModifiedTime(normalized).toMillis() != entry.modified) {
 				if (entries.remove(normalized, entry)) usedBytes.addAndGet(-entry.cost)
 				null
@@ -62,24 +67,30 @@ internal object ReplayPreloader {
 			return
 		}
 		val token = generation.incrementAndGet()
-		thread(name = "Keyframe Replay Preloader", isDaemon = true) {
-			if (generation.get() != token) return@thread
-			loading = true
+		loading = true
+		// Serialize workers: a cancelled decoder must unwind and release its
+		// temporary chunks before another import can allocate its decode buffers.
+		executor.execute {
+			if (generation.get() != token) return@execute
 			var succeeded = false
 			try {
 				val sizes = unique.associateWith { path -> runCatching { Files.size(path) }.getOrDefault(0L) }
 				val total = sizes.values.sum().coerceAtLeast(1L)
 				var completed = 0L
 				unique.forEach { path ->
-					if (generation.get() != token) return@thread
+					if (generation.get() != token) return@execute
 					val size = sizes[path] ?: 0L
 					if (size <= 0L) {
 						if (generation.get() == token) onFailure(path, "The recording is empty or unavailable")
-						return@thread
+						return@execute
 					}
 					val cached = current(path)
 					if (cached?.decoded == null) {
-						cached?.let { if (entries.remove(path, it)) usedBytes.addAndGet(-it.cost) }
+						cached?.let {
+							synchronized(cacheLock) {
+								if (entries.remove(path, it)) usedBytes.addAndGet(-it.cost)
+							}
+						}
 						val available = (budgetBytes - usedBytes.get()).coerceAtLeast(0L)
 						val decoded = try {
 							predecodeReplay(
@@ -87,24 +98,33 @@ internal object ReplayPreloader {
 								available,
 								cancelled = { generation.get() != token },
 								onProgress = { read ->
-									val now = (completed + read).coerceAtMost(total)
-									onProgress(now.toFloat() / total)
+									if (generation.get() == token) {
+										val now = (completed + read).coerceAtMost(total)
+										onProgress(now.toFloat() / total)
+									}
 								},
 							)
 						} catch (e: IOException) {
 							if (generation.get() == token) onFailure(path, e.message ?: "Could not decode the recording")
-							return@thread
+							return@execute
 						}
-						if (generation.get() != token) return@thread
+						if (generation.get() != token) return@execute
 						if (decoded == null) {
-							onFailure(path, "The decoded replay exceeds the available in-memory preload budget")
-							return@thread
+							if (generation.get() == token) onFailure(path, "The decoded replay exceeds the available in-memory preload budget")
+							return@execute
 						}
 						val modified = Files.getLastModifiedTime(path).toMillis()
 						val entry = Entry(null, decoded, modified, size, decoded.memoryBytes)
-						if (entries.putIfAbsent(path, entry) == null) usedBytes.addAndGet(entry.cost)
+						val inserted = synchronized(cacheLock) {
+							if (generation.get() != token) false
+							else {
+								if (entries.putIfAbsent(path, entry) == null) usedBytes.addAndGet(entry.cost)
+								true
+							}
+						}
+						if (!inserted) return@execute
 					}
-					if (generation.get() != token) return@thread
+					if (generation.get() != token) return@execute
 					completed = (completed + size).coerceAtMost(total)
 					onProgress(completed.toFloat() / total)
 				}
@@ -127,16 +147,21 @@ internal object ReplayPreloader {
 	}
 
 	fun unload(paths: Collection<Path>) {
-		paths.forEach { raw ->
-			val path = raw.toAbsolutePath().normalize()
-			entries.remove(path)?.let { usedBytes.addAndGet(-it.cost) }
+		synchronized(cacheLock) {
+			paths.forEach { raw ->
+				val path = raw.toAbsolutePath().normalize()
+				entries.remove(path)?.let { usedBytes.addAndGet(-it.cost) }
+			}
 		}
 	}
 
 	fun clear() {
-		cancel()
-		entries.clear()
-		usedBytes.set(0L)
+		generation.incrementAndGet()
+		loading = false
+		synchronized(cacheLock) {
+			entries.clear()
+			usedBytes.set(0L)
+		}
 	}
 
 	internal fun cachedBytes(): Long = usedBytes.get()
