@@ -88,6 +88,9 @@ import java.util.BitSet
 import java.util.UUID
 
 object Keyframe : KeyframeCore() {
+	override val hidesLoadingScreen: Boolean
+		get() = baking || super.hidesLoadingScreen
+
 	private val BLOCKED_CHANNELS = setOf("voicechat:secret")
 
 	private val BLOCKED_TYPES by lazy {
