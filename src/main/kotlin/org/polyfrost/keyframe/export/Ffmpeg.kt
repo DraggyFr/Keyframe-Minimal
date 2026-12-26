@@ -202,10 +202,12 @@ object Ffmpeg {
 			val roi = "roi$index"
 			val softened = "soft$index"
 			val next = "base${index + 1}"
-			val x = blur.x.coerceIn(0f, 1f)
-			val y = blur.y.coerceIn(0f, 1f)
 			val width = blur.width.coerceIn(0.01f, 1f)
 			val height = blur.height.coerceIn(0.01f, 1f)
+			// Timeline blur coordinates are the region centre; FFmpeg crop/overlay
+			// coordinates are its top-left, matching PreviewBlurRenderer.
+			val x = (blur.x - width / 2f).coerceIn(0f, 1f - width)
+			val y = (blur.y - height / 2f).coerceIn(0f, 1f - height)
 			val radius = blur.radius.coerceIn(1f, 64f)
 			val sigma = (radius / 3f).coerceIn(2f, 10f)
 			// Crop on 8-pixel boundaries so the downscaled intermediate can be
@@ -245,12 +247,17 @@ object Ffmpeg {
 		// Always switch to bitrate control when a maximum size is specified,
 		// including "Best quality". Reserve 15% for audio/container overhead.
 		val videoRateCap = if (settings.maxFileSizeMb > 0 && durationSeconds > 0.0) {
-			val targetBits = settings.maxFileSizeMb.toDouble() * 8_000_000.0 * 0.85
-			val audioBps = if (settings.audio) 128_000.0 else 0.0
-			(targetBits / durationSeconds - audioBps).toLong().coerceAtLeast(250_000L)
+			val targetBits = settings.maxFileSizeMb.toLong() * 8_000_000L * 85L / 100L
+			val audioBps = if (settings.audio) settings.audioKbps * 1000L else 0L
+			val budgetVideoBps = ((targetBits / durationSeconds).toLong() - audioBps).coerceAtLeast(250_000L)
+			val naturalCapBps = (settings.width.toDouble() * settings.height * settings.fps * 0.12)
+				.toLong().coerceAtLeast(8_000_000L)
+			minOf(budgetVideoBps, naturalCapBps)
 		} else null
 		val rate = if (videoRateCap != null) {
-			emptyList()
+			splitArgs(settings.encoder.bitrateArgs
+				.replace("{b2}", "${videoRateCap * 2}")
+				.replace("{b}", "$videoRateCap"))
 		} else {
 			val effectiveBitrate = settings.videoBitrate
 			if (effectiveBitrate > 0) {
