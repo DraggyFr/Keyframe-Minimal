@@ -505,9 +505,11 @@ abstract class KeyframeCore {
 		skipToOrigin(session)
 		if (bakeCheckpoints && preview && export == null) {
 			session.baking = true
-			session.bakeStartTick = session.tick
+			session.bakeStartTick = maxOf(session.tick, clip.start)
 			session.bakeEndTick = clip.end
-			session.rollTo = clip.end
+			// First replay only through the clip start so Minecraft can finish
+			// constructing the client world. The full bake begins once loaded.
+			session.rollTo = clip.start
 			session.settle = 0
 		} else if (preview && export == null) {
 			session.checkpoints.addAll(ReplayCheckpointCache.load(file))
@@ -774,6 +776,12 @@ abstract class KeyframeCore {
 		Voice.pump(session.preview && !session.playing)
 		if (Minecraft.getInstance().level == null) session.connection.tick()
 		ScreenReplay.flush()
+
+		if (session.baking && loaded && session.rollTo < session.bakeEndTick) {
+			session.bakeStartTick = session.tick
+			session.rollTo = session.bakeEndTick
+			session.settle = 0
+		}
 
 		if (session.tick < session.rollTo) {
 			if (session.preview && !session.baking && loaded && jumpAhead(session)) return
