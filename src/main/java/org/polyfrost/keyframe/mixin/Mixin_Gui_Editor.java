@@ -13,7 +13,6 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.GameRenderer;
 //?}
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.Minecraft;
 //? if >=1.21.11 {
 /*import net.minecraft.client.gui.components.toasts.ToastManager;
 *///?} else
@@ -74,8 +73,6 @@ abstract class Mixin_Gui_Editor {
 				} else {
 					original.call(gui, graphics, deltaTracker);
 				}
-			} else {
-				Minecraft.getInstance().gameRenderer.setupGuiState();
 			}
 			TitleOverlay.extract(graphics);
 		});
