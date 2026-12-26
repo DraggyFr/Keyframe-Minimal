@@ -275,6 +275,7 @@ object Ffmpeg {
 		addAll(listOf("-c:v", "copy"))
 		if (pcm != null) addAll(listOf("-c:a", settings.container.audioCodec, "-b:a", "${settings.audioKbps}k"))
 		if (pcm != null) addAll(audioTitleArgs(settings))
+		if (settings.maxFileSizeMb > 0) addAll(listOf("-fs", (settings.maxFileSizeMb.toLong() * 1_000_000L).toString()))
 		addAll(containerArgs(settings, output))
 	}
 
