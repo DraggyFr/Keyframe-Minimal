@@ -13,11 +13,14 @@ import net.minecraft.client.renderer.GameRenderer;
 //?}
 import net.minecraft.client.gui.GuiGraphics;
 import org.polyfrost.keyframe.export.Export;
+import org.polyfrost.keyframe.editor.EditorScreen;
 import net.minecraft.client.gui.screens.Screen;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.polyfrost.keyframe.playback.ScreenReplay;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 //? if >=26.2 {
 /*@Mixin(Gui.class)
@@ -65,7 +68,25 @@ public abstract class Mixin_Gui_Export {
 	/*private boolean keyframe$hideScreenInFreeCamera(Screen screen, GuiGraphics graphics) {
 	*///?} else
 	private boolean keyframe$hideScreenInFreeCamera(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-		return ScreenReplay.INSTANCE.showsReplayedScreen();
+		// The editor is the export control surface while a replay is rendered
+		// with the free camera. Keep that one screen visible, but capture the
+		// clean frame immediately before it is drawn (see below).
+		return ScreenReplay.INSTANCE.showsReplayedScreen() || (Export.getActive() && screen instanceof EditorScreen);
 	}
+
+	//? if >=1.21.1 <1.21.11 {
+	@Inject(
+		method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
+		at = @At(
+			value = "INVOKE",
+			target = "Lnet/minecraft/client/gui/screens/Screen;renderWithTooltip(Lnet/minecraft/client/gui/GuiGraphics;IIF)V"
+		)
+	)
+	private void keyframe$captureBeforeEditorOverlay(CallbackInfo ci) {
+		if (Export.getActive() && Minecraft.getInstance().screen instanceof EditorScreen) {
+			Export.captureBeforeEditorOverlay();
+		}
+	}
+	//?}
 }
 //?}
