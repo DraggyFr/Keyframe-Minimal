@@ -273,7 +273,7 @@ internal class EntryTracker {
 private class ChunkHeader(val compressedLen: Int, val crc: Int, val tick: Int, val rawLen: Int)
 
 class ReplayReader(path: Path, protocol: Int) : Closeable {
-	private val input = DataInputStream(Files.newInputStream(path).buffered())
+	private val input = DataInputStream((ReplayPreloader.cached(path)?.inputStream() ?: Files.newInputStream(path)).buffered())
 	private var chunk: ByteBuffer = ByteBuffer.allocate(0)
 	private var peeked: ChunkHeader? = null
 	private var atEnd = false
