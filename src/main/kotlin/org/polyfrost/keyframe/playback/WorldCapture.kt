@@ -523,6 +523,7 @@ object WorldCapture {
 	}
 
 	private fun encoder(protocol: ProtocolInfo<*>): (Packet<*>) -> ByteArray {
+		// Minecraft's packet codec erases the concrete packet subtype; this boundary cast is required to encode the heterogeneous Packet API.
 		@Suppress("UNCHECKED_CAST")
 		val codec = protocol.codec() as StreamCodec<ByteBuf, Packet<*>>
 		return { packet ->
