@@ -212,7 +212,7 @@ class FfmpegTest {
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), settings(extraArgs = " -preset  slow\t-tune film "), Path.of("out.mkv"))
 		assertEquals(
 			"ffmpeg -hide_banner -loglevel warning -y -f rawvideo -s 1920x1080 -r 60 -pix_fmt rgb0 -i pipe:0 -an " +
-				"-vf vflip,scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p " +
+				"-vf vflip,scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p -fps_mode cfr " +
 				"-c:v libx264 -g 120 -crf 18 " +
 				"-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv " +
 				"-preset slow -tune film -f matroska out.mkv",
@@ -370,7 +370,7 @@ class FfmpegTest {
 		val blurred = settings().copy(blurSamples = 8, shutter = 0.5f)
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), blurred, Path.of("out.mkv"), nv12 = true).joinToString(" ")
 		assertContains(command, "-f rawvideo -s 1920x1080 -r 480 ")
-		assertContains(command, "-vf tmix=frames=4,select=not(mod(n+1\\,8)),setpts=N/60/TB,format=yuv420p -r 60 -c:v libx264 ")
+		assertContains(command, "-vf tmix=frames=4,select=not(mod(n+1\\,8)),setpts=N/60/TB,format=yuv420p -r 60 -fps_mode cfr -c:v libx264 ")
 		assertEquals(emptyList(), Ffmpeg.blurFilters(settings()))
 	}
 
@@ -384,6 +384,17 @@ class FfmpegTest {
 		val audio = Ffmpeg.muxCommand(Path.of("ffmpeg"), Path.of("v.mkv"), Path.of("a.pcm"), sized.copy(audio = true), Path.of("o.mp4")).joinToString(" ")
 		assertContains(audio, "-b:a 128k")
 		assertEquals("ffv1 can't aim for a file size. Pick another encoder or Best quality", formatProblem(VideoEncoder.FFV1, Container.MKV, ColorFormat.YUV420, targetsSize = true))
+	}
+
+	@Test
+	fun `custom size ceiling keeps quality mode and adds duration-based VBV limits`() {
+		val capped = settings().copy(maxFileSizeMb = 10)
+		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), capped, Path.of("out.mkv"), totalFrames = 1200).joinToString(" ")
+		assertContains(command, "-crf 18")
+		assertContains(command, "-maxrate 3520000 -bufsize 3520000")
+		assertFalse("-fs" in command)
+		val mux = Ffmpeg.muxCommand(Path.of("ffmpeg"), Path.of("v.mkv"), null, capped, Path.of("o.mp4")).joinToString(" ")
+		assertFalse("-fs" in mux)
 	}
 
 	@Test
