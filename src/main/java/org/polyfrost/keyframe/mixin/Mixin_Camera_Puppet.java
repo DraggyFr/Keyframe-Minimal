@@ -105,7 +105,9 @@ abstract class Mixin_Camera_Puppet {
 
 	// The following version-gated suppressions are for Camera fields shadowed by this Mixin at runtime.
 	//? if >=26.1 {
-	/*@SuppressWarnings("UnusedVariable") // Mixin field shadow is referenced by injected target-class code.
+	/*
+	// The Camera FOV modifier is read by injected Mixin target-class code.
+	@SuppressWarnings("UnusedVariable")
 	@Shadow private float fovModifier;
 	// Mixin shadow fields are injected into Minecraft's Camera class at runtime; the source analyser cannot see those target-class bindings.
 	@SuppressWarnings("UnusedVariable")
