@@ -1,6 +1,8 @@
 package org.polyfrost.keyframe.recording
 
 import net.minecraft.client.Minecraft
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
+import net.minecraft.sounds.SoundEvents
 import org.polyfrost.keyframe.KeyframeConfig
 import org.polyfrost.keyframe.decodeChannel
 import org.polyfrost.keyframe.compat.sendOverlayMessage
@@ -14,12 +16,6 @@ import org.polyfrost.keyframe.compat.tick
 import org.polyfrost.keyframe.editor.TICKS_PER_SECOND
 import org.polyfrost.keyframe.export.MAX_PRE_ROLL_TICKS
 import org.polyfrost.keyframe.playback.packetId
-import org.polyfrost.oneconfig.api.notifications.v1.Notification
-import org.polyfrost.oneconfig.api.notifications.v1.NotificationAction
-import org.polyfrost.oneconfig.api.notifications.v1.NotificationType
-import org.polyfrost.oneconfig.api.notifications.v1.Notifications
-import org.polyfrost.oneconfig.utils.v1.NetworkUtils
-import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.BitSet
@@ -177,16 +173,10 @@ internal fun trimClips(from: Path, to: Path, protocol: Int, clips: List<Clip>, l
 	Files.move(temp, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
 }
 
-private const val OFFER_MILLIS = 10_000L
 private const val DOUBLE_TAP_TICKS = 8
 private const val MARKER_COLOUR = 0xFFFFFF
 
 object ShadowReplay {
-	private class Offer(val label: String, val clip: Clip) {
-		lateinit var notification: Notification
-	}
-
-	private var offer: Offer? = null
 	private var lastSave = Int.MIN_VALUE / 2
 
 	var paused = false
@@ -222,25 +212,8 @@ object ShadowReplay {
 	}
 
 	internal fun offer(kind: HighlightKind, clip: Clip) {
-		val label = kind.label.lowercase()
-		val merged = offer?.let { Clip(minOf(it.clip.start, clip.start), maxOf(it.clip.end, clip.end)) } ?: clip
-		val next = Offer(label, merged)
-		offer?.notification?.dismiss()
-		offer = next
-		val keys = listOf(KeyframeConfig.acceptHighlightKey to "save", KeyframeConfig.declineHighlightKey to "skip")
-			.filter { (key) -> key.isBound }
-			.joinToString { (key, action) -> "${key.displayName()} to $action" }
-		// Expired popups stay clickable in OneConfig's notification history, so the buttons must not touch a newer offer.
-		next.notification = Notifications.builder("Keyframe", if (keys.isEmpty()) "Save the $label?" else "Save the $label? ($keys)")
-			.duration(OFFER_MILLIS)
-			.action(NotificationAction("Save", primary = true) { if (offer === next) acceptOffer() })
-			.action("No") { if (offer === next) declineOffer() }
-			.action("Don't show again") {
-				if (offer === next) declineOffer()
-				KeyframeConfig.stopOffering(kind)
-			}
-			.onDismiss { if (offer === next) offer = null }
-			.send()
+		// Keep detected highlights automatically; never interrupt live gameplay with a prompt.
+		Recorder.requestClip(clip.start, clip.end)
 	}
 
 	fun acceptOffer() {
@@ -252,10 +225,7 @@ object ShadowReplay {
 		}
 	}
 
-	fun declineOffer() {
-		offer?.notification?.dismiss()
-		offer = null
-	}
+	fun declineOffer() = Unit
 
 	fun togglePause() {
 		paused = !paused
@@ -264,15 +234,10 @@ object ShadowReplay {
 	}
 
 	internal fun announceSaved() {
-		if (!KeyframeConfig.clipNotifications) return
+		val volume = KeyframeConfig.clipSoundVolume.coerceIn(0f, 1f)
+		if (volume <= 0f) return
 		Minecraft.getInstance().execute {
-			Notifications.builder("Keyframe", "Saved a clip")
-				.type(NotificationType.SUCCESS)
-				.action("Open folder") {
-					Files.createDirectories(Recorder.clipsDirectory)
-					NetworkUtils.browseLink(Recorder.clipsDirectory.toUri().toString())
-				}
-				.send()
+			Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, volume))
 		}
 	}
 }

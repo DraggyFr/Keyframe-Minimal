@@ -167,8 +167,8 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	@Slider(title = "Clip length", description = "Seconds of gameplay in each clip", min = 5f, max = 120f, step = 5f, category = "Shadow Replay")
 	var clipLength = 30
 
-	@Switch(title = "Notify when a clip is saved", category = "Shadow Replay")
-	var clipNotifications = true
+	@Slider(title = "Clip sound volume", description = "Volume of the in-game sound when a Shadow Replay clip is saved", min = 0f, max = 1f, step = 0.05f, category = "Shadow Replay")
+	var clipSoundVolume = 0.65f
 
 	@Text(title = "Clips folder", description = "Empty saves to keyframe/clips", category = "Shadow Replay")
 	var clipsFolder = ""
