@@ -7,6 +7,7 @@ import net.minecraft.client.KeyboardHandler;
 //? if >=1.21.11
 //import net.minecraft.client.input.KeyEvent;
 import org.polyfrost.keyframe.playback.Keyframe;
+import org.polyfrost.keyframe.export.Export;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -18,13 +19,21 @@ abstract class Mixin_KeyboardHandler_Core {
 	//? if >=1.21.11 {
 	/*private void keyframe$gateKey(long handle, int action, KeyEvent event, CallbackInfo ci) {
 		if (!Keyframe.INSTANCE.getBlocksInput()) return;
-		if (action == InputConstants.PRESS && event.key() == InputConstants.KEY_ESCAPE) Keyframe.INSTANCE.stop();
+		if (action == InputConstants.PRESS && event.key() == InputConstants.KEY_ESCAPE) {
+			if (!Export.getActive()) Keyframe.INSTANCE.stop();
+			ci.cancel();
+			return;
+		}
 		ci.cancel();
 	}
 	*///?} else {
 	private void keyframe$gateKey(long handle, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
 		if (!Keyframe.INSTANCE.getBlocksInput()) return;
-		if (action == InputConstants.PRESS && key == InputConstants.KEY_ESCAPE) Keyframe.INSTANCE.stop();
+		if (action == InputConstants.PRESS && key == InputConstants.KEY_ESCAPE) {
+			if (!Export.getActive()) Keyframe.INSTANCE.stop();
+			ci.cancel();
+			return;
+		}
 		ci.cancel();
 	}
 	//?}
