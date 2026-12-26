@@ -583,6 +583,13 @@ object Editor {
 		}
 	}
 
+	fun cancelPreload() {
+		if (!preloading) return
+		ReplayPreloader.cancel()
+		preloading = false
+		preloadProgress = null
+	}
+
 	val worlds: List<String> get() = library.map { it.world }.filter { it.isNotEmpty() }.distinct().sorted()
 
 	val activeWorld: String? get() = worldFilter?.takeIf { it in worlds }
@@ -1115,6 +1122,7 @@ object Editor {
 
 	private fun switchProject(name: String, next: Project) {
 		stop()
+		ReplayPreloader.cancel()
 		ReplayPreloader.unload(clips.map { Recorder.replayFile(it.file) })
 		preloadProgress = null
 		preloading = false

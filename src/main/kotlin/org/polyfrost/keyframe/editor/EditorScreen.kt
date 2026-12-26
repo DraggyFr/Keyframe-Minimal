@@ -776,17 +776,21 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 			TitleHandles(crop.aspect, Modifier.fillMaxSize())
 
 			if (Editor.preloading) {
-				Column(
-					Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth(0.72f),
-					horizontalAlignment = Alignment.CenterHorizontally,
-				) {
-					Label("Pre-loading replay data into memory", color = Color.White, size = 11.sp, weight = FontWeight.Medium)
-					val progressAccent = OneConfigTheme.accent
-					Canvas(Modifier.fillMaxWidth().height(5.dp)) {
-						val radius = CornerRadius(size.height / 2f, size.height / 2f)
-						drawRoundRect(theme.chipBackground, cornerRadius = radius)
+				Box(Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 0.97f)), contentAlignment = Alignment.Center) {
+					Column(
+						Modifier.fillMaxWidth(0.72f).background(theme.popupBackground).padding(18.dp),
+						horizontalAlignment = Alignment.CenterHorizontally,
+					) {
+						Label("Importing replay...", color = theme.textColor, size = 13.sp, weight = FontWeight.Medium)
+						val progressAccent = OneConfigTheme.accent
 						val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
-						if (progress > 0f) drawRoundRect(progressAccent, size = Size(size.width * progress, size.height), cornerRadius = radius)
+						Canvas(Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp)) {
+							val radius = CornerRadius(size.height / 2f, size.height / 2f)
+							drawRoundRect(theme.chipBackground, cornerRadius = radius)
+							if (progress > 0f) drawRoundRect(progressAccent, size = Size(size.width * progress, size.height), cornerRadius = radius)
+						}
+						Label("${(progress * 100).toInt()}%", Modifier.padding(top = 6.dp), theme.textColorSecondary, 10.sp)
+						ActionButton("Cancel", null, Modifier.fillMaxWidth().padding(top = 12.dp)) { Editor.cancelPreload() }
 					}
 				}
 			}
