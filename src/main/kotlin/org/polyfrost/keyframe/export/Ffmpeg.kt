@@ -187,8 +187,8 @@ object Ffmpeg {
 			addAll(listOf("-vf", filters.joinToString(",")))
 		}
 		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}"))
-		addAll(listOf("-fps_mode", "cfr"))
 		addAll(encodeArgs(settings, if (totalFrames > 0) totalFrames.toDouble() / settings.fps else 0.0))
+		addAll(listOf("-fps_mode", "cfr"))
 		addAll(listOf("-f", "matroska", output.toString()))
 	}
 
