@@ -277,7 +277,7 @@ object Export {
 		session.armed = true
 		session.ticking = true
 		session.readyBefore = ready()
-		return session.pendingTicks.also { session.pendingTicks = 0 }
+		return (if (session.backpressured) 0 else session.pendingTicks).also { session.pendingTicks = 0 }
 	}
 
 	@JvmStatic
@@ -301,7 +301,13 @@ object Export {
 			}
 
 			try {
-				capture(session)
+				if (!capture(session)) {
+					session.backpressured = true
+					session.pendingTicks = 0
+					session.waiting = true
+					return
+				}
+				session.backpressured = false
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
 				return
@@ -528,21 +534,17 @@ object Export {
 		return true
 	}
 
-	private fun capture(session: Session) {
+	private fun capture(session: Session): Boolean {
 		session.writeFailure?.let { throw it }
 		val start = System.nanoTime()
 		if (session.captured == 0) session.firstCapture = start
-		reclaim(session, false)
-		var waited = 0L
+		reclaim(session)
+		collect(session, 0)
+		// Never wait for the encoder or a GPU fence on the render thread. Keep
+		// this exact export timestamp armed and retry on the next client frame.
 		if (session.idle.isEmpty()) {
-			if (session.inFlight.size == session.slots.size) {
-				collect(session, 1)
-			} else {
-				val waitStart = System.nanoTime()
-				reclaim(session, true)
-				waited = System.nanoTime() - waitStart
-				session.ffmpegNanos += waited
-			}
+			session.readbackNanos += System.nanoTime() - start
+			return false
 		}
 
 		val slot = session.idle.removeFirst()
@@ -560,8 +562,9 @@ object Export {
 		}
 		slot.fence = encoder.createFence()
 		session.inFlight.addLast(slot)
-		session.readbackNanos += System.nanoTime() - start - waited
+		session.readbackNanos += System.nanoTime() - start
 		collect(session, 0)
+		return true
 	}
 
 	private fun collect(session: Session, blockingWaits: Int) {
@@ -588,21 +591,14 @@ object Export {
 		}
 	}
 
-	private fun reclaim(session: Session, wait: Boolean) {
-		var slot = if (wait) awaitWritten(session) else session.written.poll()
+	private fun reclaim(session: Session) {
+		var slot = session.written.poll()
 		while (slot != null) {
 			slot.view!!.close()
 			slot.view = null
 			slot.data = null
 			session.idle.addLast(slot)
 			slot = session.written.poll()
-		}
-	}
-
-	private fun awaitWritten(session: Session): Readback {
-		while (true) {
-			session.writeFailure?.let { throw it }
-			session.written.poll(100, TimeUnit.MILLISECONDS)?.let { return it }
 		}
 	}
 
@@ -834,6 +830,7 @@ object Export {
 		val firstFrame = -preRollFrames(startTick, settings.renderFps)
 		var frame = firstFrame
 		var pendingTicks = 0
+		var backpressured = false
 		var origin = 0L
 
 		@Volatile
