@@ -217,7 +217,7 @@ object EditorExport {
 				finishing = false
 				finalStatus = EditorExportStatus(1f, exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), 0.0, 0, "Export Complete", false, true)
 				clean(job, preserve = output)
-				mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f, 1.0f))
+				mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
 				Editor.open()
 			} catch (e: IOException) {
 				this.job = null
@@ -246,7 +246,7 @@ object EditorExport {
 				if (failure == null) {
 					val total = job.clips.sumOf { exportFrames(it.length, settings.fps, it.speed) }.coerceAtLeast(1)
 					finalStatus = EditorExportStatus(1f, total, total, 0.0, 0, "Export Complete", false, true)
-					mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f, 1.0f))
+					mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
 				} else {
 					finalStatus = EditorExportStatus(0f, 0, job.clips.sumOf { exportFrames(it.length, settings.fps, it.speed) }.coerceAtLeast(1), 0.0, null, "Export Failed", false, true)
 					panelVisible = true
