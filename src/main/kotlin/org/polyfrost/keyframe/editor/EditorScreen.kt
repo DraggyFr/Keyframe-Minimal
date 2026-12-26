@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -690,6 +691,7 @@ private fun DeleteDialog(infos: List<RecordingInfo>) {
 @Composable
 private fun ImportStatusPanel() {
 	val theme = OneConfigTheme.current
+	val accent = OneConfigTheme.accent
 	val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
 	Box(
 		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 0.97f)),
@@ -704,7 +706,7 @@ private fun ImportStatusPanel() {
 			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
 				val radius = CornerRadius(size.height / 2f, size.height / 2f)
 				drawRoundRect(theme.chipBackground, cornerRadius = radius)
-				if (progress > 0f) drawRoundRect(OneConfigTheme.accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
+				if (progress > 0f) drawRoundRect(accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
 			}
 			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
 				Label("${(progress * 100).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
