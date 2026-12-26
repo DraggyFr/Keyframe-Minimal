@@ -30,6 +30,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,9 @@ import org.polyfrost.oneconfig.api.ui.v1.components.onClick
 import org.polyfrost.oneconfig.api.ui.v1.components.rememberInteractionSource
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import kotlin.math.abs
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val FADES = listOf(0 to "Off", 10 to "0.5s", 20 to "1s", 40 to "2s")
@@ -197,12 +201,40 @@ private fun FadeChips(current: Int, onPick: (Int) -> Unit) {
 
 @Composable
 private fun TitleSlider(index: Int, value: Float, range: ClosedFloatingPointRange<Float>, label: String, valueText: (Float) -> String, step: Float = 0f, change: TimelineTitle.(Float) -> TimelineTitle) {
+	val scope = rememberCoroutineScope()
 	var before by remember { mutableStateOf<List<TimelineTitle>?>(null) }
+	var pendingValue by remember(value) { mutableFloatStateOf(value) }
+	var pendingJob by remember { mutableStateOf<Job?>(null) }
+
+	fun preview(next: Float) {
+		Editor.previewTitles(Editor.titles.toMutableList().apply { set(index, this[index].change(next)) })
+	}
+	fun flush() {
+		pendingJob?.cancel()
+		pendingJob = null
+		if (before != null) preview(pendingValue)
+	}
+	DisposableEffect(Unit) {
+		onDispose {
+			pendingJob?.cancel()
+			before?.let {
+				preview(pendingValue)
+				Editor.finishTitleEdit(it)
+			}
+		}
+	}
 	Slider(
 		value,
 		{ next ->
 			if (before == null) before = Editor.titles
-			Editor.previewTitles(Editor.titles.toMutableList().apply { set(index, this[index].change(next)) })
+			pendingValue = next
+			if (pendingJob == null) {
+				pendingJob = scope.launch {
+					delay(16)
+					preview(pendingValue)
+					pendingJob = null
+				}
+			}
 		},
 		Modifier.fillMaxWidth().padding(top = 8.dp),
 		range = range,
@@ -210,6 +242,7 @@ private fun TitleSlider(index: Int, value: Float, range: ClosedFloatingPointRang
 		label = label,
 		valueText = valueText,
 		onValueChangeFinished = {
+			flush()
 			before?.let(Editor::finishTitleEdit)
 			before = null
 		},
@@ -376,19 +409,51 @@ private fun TitleInspector(index: Int, title: TimelineTitle) {
 
 @Composable
 private fun BlurSlider(index: Int, value: Float, range: ClosedFloatingPointRange<Float>, label: String, step: Float = 0f, change: TimelineBlur.(Float) -> TimelineBlur) {
+	val scope = rememberCoroutineScope()
 	var before by remember { mutableStateOf<List<TimelineBlur>?>(null) }
+	var pendingValue by remember(value) { mutableFloatStateOf(value) }
+	var pendingJob by remember { mutableStateOf<Job?>(null) }
+
+	fun preview(next: Float) {
+		Editor.previewBlurs(Editor.blurs.toMutableList().apply { set(index, this[index].change(next).normalized()) })
+	}
+	fun flush() {
+		pendingJob?.cancel()
+		pendingJob = null
+		if (before != null) preview(pendingValue)
+	}
+	DisposableEffect(Unit) {
+		onDispose {
+			pendingJob?.cancel()
+			before?.let {
+				preview(pendingValue)
+				Editor.finishBlurEdit(it)
+			}
+		}
+	}
 	Slider(
 		value,
 		{ next ->
 			if (before == null) before = Editor.blurs
-			Editor.previewBlurs(Editor.blurs.toMutableList().apply { set(index, this[index].change(next).normalized()) })
+			pendingValue = next
+			if (pendingJob == null) {
+				pendingJob = scope.launch {
+					delay(16)
+					preview(pendingValue)
+					pendingJob = null
+				}
+			}
 		},
 		Modifier.fillMaxWidth().padding(top = 8.dp),
 		range = range,
 		step = step,
 		label = label,
 		valueText = { if (label == "Blur radius") "${it.roundToInt()} px" else "${(it * 100f).roundToInt()}%" },
-		onValueChangeFinished = { before?.let(Editor::finishBlurEdit); before = null },
+		onValueChangeFinished = {
+			flush()
+			before?.let(Editor::finishBlurEdit)
+			before = null
+		},
 	)
 }
 
