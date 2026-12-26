@@ -242,7 +242,6 @@ object Editor {
 		scanLibrary()
 		probeEncoders()
 		Minecraft.getInstance().gui.setScreen(EditorScreen())
-		seek(playhead)
 	}
 
 	fun open(recording: Path) {
