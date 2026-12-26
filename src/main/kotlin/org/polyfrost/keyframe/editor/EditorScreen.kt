@@ -998,6 +998,7 @@ private fun Setting(id: String) {
 
 private fun write(property: Property<*>, value: Any?) {
 	property.setAs(value)
+	KeyframeConfig.save()
 	settingsVersion++
 }
 
