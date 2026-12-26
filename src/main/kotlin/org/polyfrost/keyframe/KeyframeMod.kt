@@ -21,6 +21,7 @@ import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.network.chat.Component
+import net.minecraft.ChatFormatting
 //? if <26.2 {
 import org.polyfrost.keyframe.compat.toggle
 //?}
@@ -52,7 +53,21 @@ object KeyframeMod : ClientModInitializer {
 		}
 		ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
 			if (screen is TitleScreen && KeyframeConfig.enabled) {
-				Screens.getButtons(screen).add(Button.builder(Component.literal("Edit")) { Editor.open() }.bounds(4, 4, 60, 20).build())
+				val widgets = Screens.getButtons(screen)
+				val realms = widgets.firstOrNull { it.message.string.contains("Realms", ignoreCase = true) }
+				val realmsIcon = realms?.let { label ->
+					widgets.asSequence()
+						.filter { it !== label && it.width in 16..24 && it.height in 16..24 && kotlin.math.abs(it.y - label.y) <= 3 && it.x >= label.right }
+						.minByOrNull { it.x }
+				}
+				val x = (realmsIcon?.x ?: realms?.right?.plus(4) ?: 4).coerceIn(4, (screen.width - 24).coerceAtLeast(4))
+				val y = (realmsIcon?.bottom?.plus(4) ?: realms?.bottom?.plus(4) ?: 4).coerceIn(4, (screen.height - 24).coerceAtLeast(4))
+				widgets.add(
+					Button.builder(Component.literal("◆").withStyle(ChatFormatting.AQUA)) { Editor.open() }
+						.bounds(x, y, 20, 20)
+						.tooltip(Tooltip.create(Component.literal("Open Keyframe")))
+						.build()
+				)
 			}
 			if (screen is PauseScreen && screen.showsPauseMenu() && (Recorder.writing || Keyframe.active)) {
 				val widgets = Screens.getButtons(screen)
