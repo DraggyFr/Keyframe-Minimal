@@ -49,7 +49,8 @@ object EditorExport {
 		if (project.clips.isEmpty()) return "The export range is too short to render"
 		val seconds = totalTicks(project.clips).toDouble() / TICKS_PER_SECOND
 		val tracks = project.clips.flatMap { Editor.info(it)?.tracks.orEmpty() }.distinct()
-		val settings = base.copy(tracks = tracks).sizedTo(KeyframeConfig.sizeTarget.megabytes, seconds)
+		val sizeCeiling = KeyframeConfig.maxFileSizeMb.takeIf { it > 0 } ?: KeyframeConfig.sizeTarget.megabytes
+		val settings = base.copy(tracks = tracks, maxFileSizeMb = sizeCeiling)
 		val needed = roughExportBytes(settings, seconds)
 		val free = freeBytes(settings.outputDir)
 		if (free < needed) return "Not enough disk space: this video needs about ${needed shr 20} MB and only ${free shr 20} MB is free. Free some up or pick another output folder"
