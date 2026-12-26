@@ -574,6 +574,15 @@ object Editor {
 		picked = emptySet()
 	}
 
+	fun clearTimeline() {
+		if (clips.isEmpty() && titles.isEmpty()) return
+		selected = null
+		selectedTitle = null
+		selectedKey = null
+		playhead = 0
+		commit(project.copy(clips = emptyList(), titles = emptyList()))
+	}
+
 	fun cutAt(time: Int) = commitClips(split(clips, time))
 
 	val hasMenuTime: Boolean
