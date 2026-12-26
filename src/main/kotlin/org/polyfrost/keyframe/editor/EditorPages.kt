@@ -74,6 +74,8 @@ internal fun EditorPages() {
 	val exporting = Editor.exportPage && Editor.clips.isNotEmpty()
 	BoxWithConstraints(Modifier.fillMaxSize()) {
 		val density = LocalDensity.current
+		val availableWidth = maxWidth
+		val availableHeight = maxHeight
 		var libraryWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		var inspectorWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		var timelineHeight by remember { mutableStateOf(TIMELINE_HEIGHT) }
@@ -85,7 +87,7 @@ internal fun EditorPages() {
 		val baseLibraryWidth = paneWidth(TIMELINE_HEIGHT, MIN_RECORDINGS_WIDTH)
 		val maxSideWidth = maxOf(MIN_RECORDINGS_WIDTH, maxWidth * 0.55f)
 		val recordingsWidth = (libraryWidthOverride ?: baseLibraryWidth).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
-		val inspectorWidth = (inspectorWidthOverride ?: INSPECTOR_WIDTH).coerceIn(160.dp, maxOf(160.dp, maxWidth * 0.45f))
+		val inspectorWidth = (inspectorWidthOverride ?: INSPECTOR_WIDTH).coerceIn(160.dp, maxOf(160.dp, availableWidth * 0.45f))
 		val videoWidth = paneWidth(BAR_HEIGHT, MIN_VIDEO_WIDTH)
 		Column(Modifier.fillMaxSize().releasesFocus()) {
 			TopBar(exporting)
@@ -112,7 +114,7 @@ internal fun EditorPages() {
 			}
 			ResizeDivider(vertical = false) { delta ->
 				val change = with(density) { delta.toDp() }
-				timelineHeight = (timelineHeight - change).coerceIn(112.dp, maxOf(112.dp, maxHeight - BAR_HEIGHT - 100.dp))
+				timelineHeight = (timelineHeight - change).coerceIn(112.dp, maxOf(112.dp, availableHeight - BAR_HEIGHT - 100.dp))
 			}
 			TimelinePane(exporting, timelineHeight)
 		}
