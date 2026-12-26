@@ -186,7 +186,7 @@ object Ffmpeg {
 			val filters = motionBlur + (if (nv12) emptyList() else listOf("vflip", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709")) + fades + outputFormat(settings)
 			addAll(listOf("-vf", filters.joinToString(",")))
 		}
-		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}", "-fps_mode", "cfr"))
+		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}"))
 		addAll(listOf("-fps_mode", "cfr"))
 		addAll(encodeArgs(settings, if (totalFrames > 0) totalFrames.toDouble() / settings.fps else 0.0))
 		addAll(listOf("-f", "matroska", output.toString()))
@@ -239,14 +239,14 @@ object Ffmpeg {
 			settings.encoder.qualityArgs.replace("{q}", "${settings.quality}").replace("{qindex}", "${settings.quality * 4}").replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}")
 		}
 		addAll(splitArgs(rate))
+		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
+		addAll(splitArgs(settings.extraArgs))
 		if (settings.maxFileSizeMb > 0 && durationSeconds > 0.0 && settings.videoBitrate <= 0) {
 			val totalBudget = settings.maxFileSizeMb.toDouble() * 1_000_000.0 * 8.0 * 0.88 / durationSeconds
 			val audioBudget = if (settings.audio) settings.audioKbps.toDouble() * 1_000.0 * settings.audioStreams else 0.0
 			val videoRate = (totalBudget - audioBudget).toLong().coerceAtLeast(128_000L)
 			addAll(listOf("-maxrate", videoRate.toString(), "-bufsize", videoRate.toString()))
 		}
-		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
-		addAll(splitArgs(settings.extraArgs))
 	}
 
 	internal fun videoFades(settings: ExportSettings, totalFrames: Int): List<String> {
