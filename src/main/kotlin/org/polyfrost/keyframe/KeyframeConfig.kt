@@ -78,6 +78,9 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	)
 	var sizeTarget = SizeTarget.BEST
 
+	@NumberOption(title = "Maximum file size", description = "Maximum output file size in MB. Zero uses the selected preset; encoding uses quality-based rate control and stops at the ceiling", unit = "MB", min = 0f, max = 4096f, category = "Export")
+	var maxFileSizeMb = 0
+
 	@Switch(title = "Motion blur", description = "Blends several rendered frames into each video frame, like a real camera. Exports take longer", category = "Export", subcategory = "Motion blur")
 	var motionBlur = false
 
@@ -209,7 +212,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 		addCallback<SizeTarget>("sizeTarget") { pickEncoder(sizeTarget = it); false }
 		listOf(
 			"width", "height", "fps", "keyframeInterval", "autoEncoder", "encoder", "quality", "colorFormat", "container", "sizeTarget",
-			"motionBlur", "blurSamples", "shutterAngle", "outputFolder", "audio", "hud", "hand", "normalizeGuiScale", "preview",
+			"motionBlur", "blurSamples", "shutterAngle", "outputFolder", "maxFileSizeMb", "audio", "hud", "hand", "normalizeGuiScale", "preview",
 			"extraArgs", "ffmpegPath",
 			"freeCameraCollision",
 		).forEach { hideIf(it) { true } }
