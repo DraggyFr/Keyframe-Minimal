@@ -14,10 +14,10 @@ Record Minecraft exactly as you saw it, then edit and export videos without leav
 
 ### Shadow Replay
 
-Keyframe keeps the last few seconds in the background even when you aren't recording. Press F8 to save them as a clip, or tap it twice to save twice as much.
+Keyframe keeps the last few seconds in the background even when you aren't recording. Bind “Save Shadow Replay” in Controls to choose your own save key; it can be tapped twice to save twice as much. Fixed-duration shortcuts can independently be bound for 15, 30, 60, 120 or 240 seconds.
 
 - Clip length from 5 seconds up to 2 minutes
-- Extra keys for the last 15 or 30 seconds
+- Separate keybinds for 15, 30, 60, 120 and 240-second clips
 - Pause it when you don't need it
 - Drop a marker to find a moment later
 
