@@ -8,11 +8,19 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.GameRenderer;
 import org.polyfrost.keyframe.camera.ViewCapture;
 import org.polyfrost.keyframe.playback.FreeCamera;
+import org.polyfrost.keyframe.playback.Keyframe;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(GameRenderer.class)
 abstract class Mixin_GameRenderer_Puppet {
+	@Inject(method = "renderLevel", at = @At("HEAD"), cancellable = true)
+	private void keyframe$skipWorldRenderDuringCheckpointBake(CallbackInfo ci) {
+		if (Keyframe.INSTANCE.getBaking()) ci.cancel();
+	}
+
 	//? if >=1.21.11 {
 	/*@ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;getFov(Lnet/minecraft/client/Camera;FZ)F", ordinal = 0))
 	private float keyframe$fov(float fov) {
