@@ -435,6 +435,28 @@ class ReplayFileTest {
 	}
 
 	@Test
+	fun predecodedReplayBuildsAnExactTickIndex() {
+		val path = write("tick-index.pbrm") { writer ->
+			writer.write(ReplayFile.PLAY_FRAME, 0, byteArrayOf(1))
+			writer.write(ReplayFile.SCREEN_STATE, 0, byteArrayOf(2))
+			writer.write(ReplayFile.PLAY_FRAME, 1, byteArrayOf(3))
+			writer.write(ReplayFile.WORLD, 4, byteArrayOf(4))
+			writer.write(ReplayFile.CHANNEL, 4, byteArrayOf(5))
+		}
+		val progress = mutableListOf<Long>()
+		val replay = predecodeReplay(path, 4L * 1024 * 1024, { false }, progress::add)!!
+
+		assertEquals(listOf(0, 0, 1, 4, 4), replay.records.map { it.tick })
+		assertEquals(0, replay.indexAtOrAfter(0))
+		assertEquals(2, replay.indexAtOrAfter(1))
+		assertEquals(3, replay.indexAtOrAfter(2))
+		assertEquals(3, replay.indexAtOrAfter(4))
+		assertEquals(replay.records.size, replay.indexAtOrAfter(100))
+		assertEquals(listOf(ReplayFile.PLAY_FRAME, ReplayFile.SCREEN_STATE, ReplayFile.PLAY_FRAME, ReplayFile.WORLD, ReplayFile.CHANNEL), replay.records.map { it.type })
+		assertEquals(path.fileSize(), progress.last())
+	}
+
+	@Test
 	fun droppedPayloadsKeepTheirTicks() {
 		val path = write("payloads.pbrm") { writer ->
 			writer.write(ReplayFile.PLAY_FRAME, 3, byteArrayOf(1, 2, 3))
