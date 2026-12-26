@@ -23,6 +23,7 @@ internal object ReplayPreloader {
 
     private val entries = ConcurrentHashMap<Path, Entry>()
     private val usedBytes = AtomicLong()
+    private val generation = AtomicLong()
     private val budgetBytes: Long
         get() = minOf(768L shl 20, Runtime.getRuntime().maxMemory() / 5).coerceAtLeast(64L shl 20)
 
@@ -54,15 +55,19 @@ internal object ReplayPreloader {
             onProgress(1f)
             return
         }
+        val token = generation.incrementAndGet()
         thread(name = "Keyframe Replay Preloader", isDaemon = true) {
+            if (generation.get() != token) return@thread
             loading = true
             try {
                 val sizes = unique.associateWith { path -> runCatching { Files.size(path) }.getOrDefault(0L) }
                 val total = sizes.values.sum().coerceAtLeast(1L)
                 var completed = 0L
                 unique.forEach { path ->
+                    if (generation.get() != token) return@thread
                     val size = sizes[path] ?: 0L
                     if (cached(path) == null && size > 0L && size <= budgetBytes && usedBytes.get() + size <= budgetBytes) {
+                        var cancelled = false
                         try {
                             val modified = Files.getLastModifiedTime(path).toMillis()
                             val out = ByteArrayOutputStream(size.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
@@ -70,28 +75,41 @@ internal object ReplayPreloader {
                                 val buffer = ByteArray(1 shl 20)
                                 var read: Int
                                 while (input.read(buffer).also { read = it } >= 0) {
+                                    if (generation.get() != token) {
+                                        cancelled = true
+                                        break
+                                    }
                                     if (read == 0) continue
                                     out.write(buffer, 0, read)
                                     completed = (completed + read).coerceAtMost(total)
                                     onProgress(completed.toFloat() / total)
                                 }
                             }
+                            if (cancelled || generation.get() != token) return@thread
                             val bytes = out.toByteArray()
                             val entry = Entry(bytes, modified, bytes.size.toLong())
                             if (entries.putIfAbsent(path, entry) == null) usedBytes.addAndGet(bytes.size.toLong())
                         } catch (_: IOException) {
                             completed = (completed + size).coerceAtMost(total)
                         }
+                        if (generation.get() != token) return@thread
                     } else {
                         completed = (completed + size).coerceAtMost(total)
                     }
                     onProgress(completed.toFloat() / total)
                 }
             } finally {
-                loading = false
-                onProgress(1f)
+                if (generation.get() == token) {
+                    loading = false
+                    onProgress(1f)
+                }
             }
         }
+    }
+
+    fun cancel() {
+        generation.incrementAndGet()
+        loading = false
     }
 
     fun unload(paths: Collection<Path>) {
@@ -102,6 +120,7 @@ internal object ReplayPreloader {
     }
 
     fun clear() {
+        cancel()
         entries.clear()
         usedBytes.set(0L)
     }
