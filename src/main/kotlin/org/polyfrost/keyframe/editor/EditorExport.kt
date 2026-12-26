@@ -53,12 +53,13 @@ object EditorExport {
 
 	private var job: Job? = null
 	private var finishing = false
+	private var userPaused = false
 	private var finalStatus: EditorExportStatus? = null
 
 	fun status(): EditorExportStatus? {
 		val active = job ?: return finalStatus
 		val totalFrames = active.clips.sumOf { exportFrames(it.length, active.settings.fps, it.speed) }.coerceAtLeast(1)
-		if (finishing) return EditorExportStatus(1f, totalFrames, totalFrames, 0.0, null, "Finalizing MP4...", false, false)
+		if (finishing) return EditorExportStatus(1f, totalFrames, totalFrames, 0.0, null, "Finalizing MP4...", userPaused, false)
 		var rendered = 0
 		active.clips.forEachIndexed { index, clip ->
 			if (partFile(active, index) != null) rendered += exportFrames(clip.length, active.settings.fps, clip.speed)
@@ -75,7 +76,12 @@ object EditorExport {
 			active.next < active.clips.size -> "Preparing clip ${active.next + 1} of ${active.clips.size}..."
 			else -> "Finalizing MP4..."
 		}
-		return EditorExportStatus(rendered.toFloat() / totalFrames, rendered, totalFrames, fps, eta, message, current?.paused ?: false, false)
+		return EditorExportStatus(rendered.toFloat() / totalFrames, rendered, totalFrames, fps, eta, if (userPaused) "Paused" else message, userPaused || (current?.paused ?: false), false)
+	}
+
+	fun togglePause() {
+		userPaused = !userPaused
+		if (userPaused) Export.pause() else Export.resume()
 	}
 
 	fun cancel() {
@@ -105,6 +111,7 @@ object EditorExport {
 		val stem = Editor.projectName
 		finalStatus = null
 		finishing = false
+		userPaused = false
 		job = Job(project, settings, stem, settings.outputDir.resolve(".$stem-parts"))
 		return null
 	}
@@ -118,7 +125,7 @@ object EditorExport {
 	fun tick() {
 		val job = job ?: return
 		val mc = Minecraft.getInstance()
-		if (finishing || Keyframe.active || Export.busy || mc.level != null) return
+		if (userPaused || finishing || Keyframe.active || Export.busy || mc.level != null) return
 
 		if (job.next > 0 && partFile(job, job.next - 1) == null) return abort(job)
 		if (job.next == job.clips.size) return finish(job)
@@ -171,6 +178,7 @@ object EditorExport {
 	private fun abort(job: Job) {
 		this.job = null
 		finishing = false
+		userPaused = false
 		finalStatus = null
 		if (!failedWithLog(job)) clean(job)
 		Editor.open()
@@ -195,6 +203,7 @@ object EditorExport {
 				if (this.job !== job) return@execute
 				this.job = null
 				finishing = false
+				userPaused = false
 				if (failure == null) {
 					val total = job.clips.sumOf { exportFrames(it.length, settings.fps, it.speed) }.coerceAtLeast(1)
 					finalStatus = EditorExportStatus(1f, total, total, 0.0, 0, "Export Complete", false, true)
