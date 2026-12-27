@@ -707,7 +707,7 @@ private fun ImportStatusPanel() {
 	) {
 		Column(
 			Modifier.width(320.dp)
-				.height(112.dp)
+				.height(110.dp)
 				.clip(RoundedCornerShape(10.dp))
 				.background(card)
 				.padding(horizontal = 16.dp, vertical = 10.dp),

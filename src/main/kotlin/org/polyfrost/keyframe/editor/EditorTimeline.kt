@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -298,6 +297,7 @@ internal object ThumbnailImages {
 internal fun Timeline(modifier: Modifier = Modifier) {
 	val clipShape = OneConfigTheme.current.backgroundShape.concentric(PANEL_PADDING)
 	BoxWithConstraints(modifier.clip(clipShape)) {
+		val viewportWidth = maxWidth
 		val density = LocalDensity.current
 		val project by remember {
 			derivedStateOf(structuralEqualityPolicy()) {
@@ -305,7 +305,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 			}
 		}
 		val total = maxOf(totalTicks(project.clips), 1)
-		val viewportPx = with(density) { maxWidth.toPx() }
+		val viewportPx = with(density) { viewportWidth.toPx() }
 		val zoom by animateFloatAsState(Editor.zoom, panelMotion())
 		val pixelsPerTick = viewportPx / total * zoom
 		val layout = with(density) {
@@ -348,224 +348,226 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 			if (x !in Editor.scroll.value..<Editor.scroll.value + viewportPx.toInt()) Editor.scroll.scrollTo(x - viewportPx.toInt() / 2)
 		}
 
-		Box(
-			Modifier.fillMaxSize()
-				.pointerInput(Unit) {
-					awaitPointerEventScope {
-						while (true) {
-							val event = awaitPointerEvent(PointerEventPass.Initial)
-							if (event.type != PointerEventType.Scroll) continue
-							val change = event.changes.first()
-							val notch = change.scrollDelta.x * WHEEL_HORIZONTAL_BOOST + change.scrollDelta.y
-							val mc = Minecraft.getInstance()
-							if (mc.hasControlDown() || mc.hasAltDown()) {
-								val before = Editor.zoom
-								Editor.zoomAroundPlayhead(if (notch < 0) WHEEL_ZOOM else 1 / WHEEL_ZOOM)
-								if (Editor.zoom == before) zoomAnchor = null
-							} else {
-								Editor.scroll.dispatchRawDelta(notch * WHEEL_DISTANCE * density.density)
+		Box(Modifier.width(viewportWidth).fillMaxHeight()) {
+			Box(
+				Modifier.fillMaxSize()
+					.pointerInput(Unit) {
+						awaitPointerEventScope {
+							while (true) {
+								val event = awaitPointerEvent(PointerEventPass.Initial)
+								if (event.type != PointerEventType.Scroll) continue
+								val change = event.changes.first()
+								val notch = change.scrollDelta.x * WHEEL_HORIZONTAL_BOOST + change.scrollDelta.y
+								val mc = Minecraft.getInstance()
+								if (mc.hasControlDown() || mc.hasAltDown()) {
+									val before = Editor.zoom
+									Editor.zoomAroundPlayhead(if (notch < 0) WHEEL_ZOOM else 1 / WHEEL_ZOOM)
+									if (Editor.zoom == before) zoomAnchor = null
+								} else {
+									Editor.scroll.dispatchRawDelta(notch * WHEEL_DISTANCE * density.density)
+								}
+								change.consume()
 							}
-							change.consume()
 						}
 					}
-				}
-				.horizontalScroll(Editor.scroll),
-		) {
-			Box(Modifier.width(contentWidth).fillMaxHeight()) {
-				Canvas(
-					Modifier.fillMaxSize()
-						.onGloballyPositioned { coordinates = it }
-						.pointerHoverIcon(cursor(hover))
-						.pointerInput(Unit) {
-							awaitEachGesture {
-								val down = awaitFirstDown()
-								val start = down.position
-								val hit = current.hit(start)
-								if (currentEvent.button == PointerButton.Secondary) {
-									val root = coordinates?.localToRoot(start) ?: start
-									if (hit is Hit.CameraKey) {
-										Editor.selectedKey = hit.ref
-										Editor.menu = ContextMenu(root.x, root.y, null, null, current.timeAt(start.x), hit.ref)
+					.horizontalScroll(Editor.scroll),
+			) {
+				Box(Modifier.width(contentWidth).fillMaxHeight()) {
+					Canvas(
+						Modifier.fillMaxSize()
+							.onGloballyPositioned { coordinates = it }
+							.pointerHoverIcon(cursor(hover))
+							.pointerInput(Unit) {
+								awaitEachGesture {
+									val down = awaitFirstDown()
+									val start = down.position
+									val hit = current.hit(start)
+									if (currentEvent.button == PointerButton.Secondary) {
+										val root = coordinates?.localToRoot(start) ?: start
+										if (hit is Hit.CameraKey) {
+											Editor.selectedKey = hit.ref
+											Editor.menu = ContextMenu(root.x, root.y, null, null, current.timeAt(start.x), hit.ref)
+											return@awaitEachGesture
+										}
+										hit.clip?.let { Editor.selected = it }
+										hit.title?.let { Editor.selectedTitle = it }
+										Editor.menu = ContextMenu(root.x, root.y, hit.clip, hit.title, current.timeAt(start.x))
 										return@awaitEachGesture
 									}
-									hit.clip?.let { Editor.selected = it }
-									hit.title?.let { Editor.selectedTitle = it }
-									Editor.menu = ContextMenu(root.x, root.y, hit.clip, hit.title, current.timeAt(start.x))
-									return@awaitEachGesture
-								}
-								if (specialPress(hit, start.x, current)) return@awaitEachGesture
-								val shift = Minecraft.getInstance().hasShiftDown()
-								if (start.y >= current.clipTop && (hit == Hit.Ruler || (shift && (hit is Hit.Body || hit is Hit.Grip)))) {
-									marquee(hit.clip, shift, start) { band = it }
-									val range = band
-									band = null
-									if (range != null) {
-										val picked = current.clips.indices.filterTo(HashSet()) { current.right(it) > range.start && current.left(it) < range.endInclusive }
-										Editor.selectClips(if (shift) Editor.clipSelection + picked else picked)
-									}
-									return@awaitEachGesture
-								}
-								when (hit) {
-									Hit.Ruler -> {
-										if (start.y >= current.cameraTop) {
-											Editor.selected = null
-											Editor.selectedTitle = null
-											Editor.selectedKey = null
+									if (specialPress(hit, start.x, current)) return@awaitEachGesture
+									val shift = Minecraft.getInstance().hasShiftDown()
+									if (start.y >= current.clipTop && (hit == Hit.Ruler || (shift && (hit is Hit.Body || hit is Hit.Grip)))) {
+										marquee(hit.clip, shift, start) { band = it }
+										val range = band
+										band = null
+										if (range != null) {
+											val picked = current.clips.indices.filterTo(HashSet()) { current.right(it) > range.start && current.left(it) < range.endInclusive }
+											Editor.selectClips(if (shift) Editor.clipSelection + picked else picked)
 										}
-										scrub(start.x) { current }
+										return@awaitEachGesture
 									}
-									is Hit.Edge -> trim(hit, start.x) { current }
-									is Hit.Body -> {
-										Editor.selected = hit.index
-										scrub(start.x) { current }
-									}
-									is Hit.Grip -> {
-										val target = reorder(start, { current }) {
-											dragging = hit.index
-											slot = it
+									when (hit) {
+										Hit.Ruler -> {
+											if (start.y >= current.cameraTop) {
+												Editor.selected = null
+												Editor.selectedTitle = null
+												Editor.selectedKey = null
+											}
+											scrub(start.x) { current }
 										}
-										dragging = null
-										if (target != null) {
-											Editor.moveClip(hit.index, target)
-										} else {
+										is Hit.Edge -> trim(hit, start.x) { current }
+										is Hit.Body -> {
 											Editor.selected = hit.index
-											Editor.seek(current.timeAt(start.x))
+											scrub(start.x) { current }
 										}
+										is Hit.Grip -> {
+											val target = reorder(start, { current }) {
+												dragging = hit.index
+												slot = it
+											}
+											dragging = null
+											if (target != null) {
+												Editor.moveClip(hit.index, target)
+											} else {
+												Editor.selected = hit.index
+												Editor.seek(current.timeAt(start.x))
+											}
+										}
+										is Hit.Title -> dragTitle(hit.index, null, start) { current }
+										is Hit.TitleEdge -> dragTitle(hit.index, hit.atEnd, start) { current }
+										is Hit.Blur -> dragBlur(hit.index, null, start) { current }
+										is Hit.BlurEdge -> dragBlur(hit.index, hit.atEnd, start) { current }
+										is Hit.CameraKey -> dragKey(hit.ref, start) { current }
+										is Hit.Audio -> Editor.toggleGameAudio()
 									}
-									is Hit.Title -> dragTitle(hit.index, null, start) { current }
-									is Hit.TitleEdge -> dragTitle(hit.index, hit.atEnd, start) { current }
-									is Hit.Blur -> dragBlur(hit.index, null, start) { current }
-									is Hit.BlurEdge -> dragBlur(hit.index, hit.atEnd, start) { current }
-									is Hit.CameraKey -> dragKey(hit.ref, start) { current }
-									is Hit.Audio -> Editor.toggleGameAudio()
 								}
+							}
+							.pointerInput(Unit) {
+								awaitPointerEventScope {
+									while (true) {
+										val event = awaitPointerEvent()
+										val change = event.changes.firstOrNull() ?: continue
+										if (change.type != PointerType.Mouse) continue
+										hover = current.hit(change.position)
+										pointer = change.position.takeIf { event.type != PointerEventType.Exit }
+									}
+								}
+							},
+					) {
+						val visible = Editor.scroll.value.toFloat()..Editor.scroll.value + viewportPx
+						drawRuler(layout, secondary, density.density, visible)
+						layout.titles.forEachIndexed { index, title ->
+							val highlight = if (Editor.selectedTitle == index) selection.value else 0f
+							drawTitle(layout, title, clipShape, highlight, accent)
+						}
+						layout.blurs.forEachIndexed { index, blur ->
+							val highlight = if (Editor.selectedBlur == index) selection.value else 0f
+							drawBlur(layout, blur, highlight)
+						}
+						layout.clips.forEachIndexed { index, clip ->
+							val highlight = if (index in Editor.clipSelection) selection.value else 0f
+							drawClip(layout, index, clip, clipShape, lerp(clipColor, accent.copy(alpha = 0.45f), highlight), highlight, accent, secondary, dragging == index, visible)
+						}
+						for (index in 0 until layout.clips.lastIndex) {
+							val first = layout.clips[index]
+							val second = layout.clips[index + 1]
+							if (first.file == second.file && first.end == second.start) {
+								val seam = layout.left(index + 1)
+								val top = layout.clipTop
+								val height = minOf(18.dp.toPx(), size.height - top)
+								val edge = accent.copy(alpha = 0.95f)
+								val halfGap = CLIP_GAP.toPx() / 2f + 1.dp.toPx()
+								drawLine(edge, Offset(seam - halfGap, top + 2.dp.toPx()), Offset(seam - halfGap, top + height), 2.dp.toPx())
+								drawLine(edge, Offset(seam + halfGap, top + 2.dp.toPx()), Offset(seam + halfGap, top + height), 2.dp.toPx())
+								drawLine(edge, Offset(seam - halfGap, top + height), Offset(seam - halfGap + 4.dp.toPx(), top + height), 2.dp.toPx())
+								drawLine(edge, Offset(seam + halfGap, top + height), Offset(seam + halfGap - 4.dp.toPx(), top + height), 2.dp.toPx())
 							}
 						}
-						.pointerInput(Unit) {
-							awaitPointerEventScope {
-								while (true) {
-									val event = awaitPointerEvent()
-									val change = event.changes.firstOrNull() ?: continue
-									if (change.type != PointerType.Mouse) continue
-									hover = current.hit(change.position)
-									pointer = change.position.takeIf { event.type != PointerEventType.Exit }
-								}
-							}
-						},
-				) {
-					val visible = Editor.scroll.value.toFloat()..Editor.scroll.value + viewportPx
-					drawRuler(layout, secondary, density.density, visible)
+						drawCrossfades(layout, accent)
+						drawCameraLane(layout, Editor.selectedKey, selection.value, accent, secondary)
+						drawAudioLane(layout, accent, secondary, KeyframeConfig.audio)
+						if (project.range != null) drawExportRange(layout, exportRange(project), accent)
+						band?.let {
+							drawRect(accent.copy(alpha = 0.2f), Offset(it.start, layout.clipTop), Size(it.endInclusive - it.start, layout.videoBottom - layout.clipTop))
+						}
+						dragging?.let {
+							val x = if (slot < layout.clips.size) layout.left(slot) else layout.right(layout.clips.lastIndex)
+							drawRect(accent, Offset(x - 1.dp.toPx(), layout.clipTop), Size(2.dp.toPx(), layout.videoBottom - layout.clipTop))
+						}
+						if (Editor.blade) pointer?.let(layout::cutX)?.let {
+							drawRect(theme.textColor, Offset(it - 1.dp.toPx(), layout.clipTop), Size(2.dp.toPx(), layout.videoBottom - layout.clipTop))
+						}
+					}
+					RulerLabels(layout, viewportPx)
 					layout.titles.forEachIndexed { index, title ->
-						val highlight = if (Editor.selectedTitle == index) selection.value else 0f
-						drawTitle(layout, title, clipShape, highlight, accent)
+						val left = title.start * pixelsPerTick
+						val width = with(density) { ((title.end - title.start) * pixelsPerTick).toDp() }
+						if (width >= 24.dp) {
+							Label(
+								title.text.ifBlank { "Title" },
+								Modifier.offset { IntOffset(left.toInt(), layout.rulerHeight.toInt()) }
+									.padding(start = 6.dp, top = 3.dp)
+									.width(width - 10.dp),
+								Color.White,
+								10.sp,
+								FontWeight.Medium,
+							)
+						}
 					}
 					layout.blurs.forEachIndexed { index, blur ->
-						val highlight = if (Editor.selectedBlur == index) selection.value else 0f
-						drawBlur(layout, blur, highlight)
+						val width = with(density) { ((blur.end - blur.start) * pixelsPerTick).toDp() }
+						if (width >= 32.dp) Label(
+							"Blur",
+							Modifier.offset { IntOffset((blur.start * pixelsPerTick).toInt(), layout.blurTop.toInt()) }
+								.padding(start = 7.dp, top = 3.dp).width(width - 12.dp),
+							Color.White, 10.sp, FontWeight.Medium,
+						)
 					}
+					Label(if (KeyframeConfig.audio) "Game Audio · live capture" else "Game Audio · muted", Modifier.offset { IntOffset(6, layout.audioTop.toInt()) }.padding(top = 4.dp), secondary, 9.sp, FontWeight.Medium)
 					layout.clips.forEachIndexed { index, clip ->
-						val highlight = if (index in Editor.clipSelection) selection.value else 0f
-						drawClip(layout, index, clip, clipShape, lerp(clipColor, accent.copy(alpha = 0.45f), highlight), highlight, accent, secondary, dragging == index, visible)
-					}
-					for (index in 0 until layout.clips.lastIndex) {
-						val first = layout.clips[index]
-						val second = layout.clips[index + 1]
-						if (first.file == second.file && first.end == second.start) {
-							val seam = layout.left(index + 1)
-							val top = layout.clipTop
-							val height = minOf(18.dp.toPx(), size.height - top)
-							val edge = accent.copy(alpha = 0.95f)
-							val halfGap = CLIP_GAP.toPx() / 2f + 1.dp.toPx()
-							drawLine(edge, Offset(seam - halfGap, top + 2.dp.toPx()), Offset(seam - halfGap, top + height), 2.dp.toPx())
-							drawLine(edge, Offset(seam + halfGap, top + 2.dp.toPx()), Offset(seam + halfGap, top + height), 2.dp.toPx())
-							drawLine(edge, Offset(seam - halfGap, top + height), Offset(seam - halfGap + 4.dp.toPx(), top + height), 2.dp.toPx())
-							drawLine(edge, Offset(seam + halfGap, top + height), Offset(seam + halfGap - 4.dp.toPx(), top + height), 2.dp.toPx())
+						val width = with(density) { (clip.duration * pixelsPerTick).toDp() }
+						if (width >= LABEL_MIN_WIDTH) {
+							val speed = if (clip.speed != 1f) "  ${formatSpeed(clip.speed)}" else ""
+							Label(
+								"${Editor.label(clip, index)}  ${formatTime(clip.duration)}$speed",
+								Modifier.offset { IntOffset(layout.left(index).toInt(), layout.clipTop.toInt()) }
+									.padding(start = 8.dp, top = 5.dp)
+									.width(width - 12.dp),
+								theme.textColor,
+								11.sp,
+								FontWeight.Medium,
+							)
 						}
 					}
-					drawCrossfades(layout, accent)
-					drawCameraLane(layout, Editor.selectedKey, selection.value, accent, secondary)
-					drawAudioLane(layout, accent, secondary, KeyframeConfig.audio)
-					if (project.range != null) drawExportRange(layout, exportRange(project), accent)
-					band?.let {
-						drawRect(accent.copy(alpha = 0.2f), Offset(it.start, layout.clipTop), Size(it.endInclusive - it.start, layout.videoBottom - layout.clipTop))
+					Canvas(
+						Modifier.offset {
+							val half = with(density) { 5.dp.roundToPx() }
+							IntOffset((Editor.playhead * pixelsPerTick).toInt() - half, 0)
+						}.width(10.dp).fillMaxHeight(),
+					) {
+						val centerX = size.width / 2f
+						val stroke = 3.dp.toPx()
+						drawLine(accent, Offset(centerX, 0f), Offset(centerX, size.height), stroke)
+						val topMarker = Path().apply {
+							moveTo(0f, 0f)
+							lineTo(size.width, 0f)
+							lineTo(centerX, 7.dp.toPx())
+							close()
+						}
+						val bottomMarker = Path().apply {
+							moveTo(0f, size.height)
+							lineTo(size.width, size.height)
+							lineTo(centerX, size.height - 7.dp.toPx())
+							close()
+						}
+						drawPath(topMarker, accent)
+						drawPath(bottomMarker, accent)
 					}
-					dragging?.let {
-						val x = if (slot < layout.clips.size) layout.left(slot) else layout.right(layout.clips.lastIndex)
-						drawRect(accent, Offset(x - 1.dp.toPx(), layout.clipTop), Size(2.dp.toPx(), layout.videoBottom - layout.clipTop))
-					}
-					if (Editor.blade) pointer?.let(layout::cutX)?.let {
-						drawRect(theme.textColor, Offset(it - 1.dp.toPx(), layout.clipTop), Size(2.dp.toPx(), layout.videoBottom - layout.clipTop))
-					}
-				}
-				RulerLabels(layout, viewportPx)
-				layout.titles.forEachIndexed { index, title ->
-					val left = title.start * pixelsPerTick
-					val width = with(density) { ((title.end - title.start) * pixelsPerTick).toDp() }
-					if (width >= 24.dp) {
-						Label(
-							title.text.ifBlank { "Title" },
-							Modifier.offset { IntOffset(left.toInt(), layout.rulerHeight.toInt()) }
-								.padding(start = 6.dp, top = 3.dp)
-								.width(width - 10.dp),
-							Color.White,
-							10.sp,
-							FontWeight.Medium,
-						)
-					}
-				}
-				layout.blurs.forEachIndexed { index, blur ->
-					val width = with(density) { ((blur.end - blur.start) * pixelsPerTick).toDp() }
-					if (width >= 32.dp) Label(
-						"Blur",
-						Modifier.offset { IntOffset((blur.start * pixelsPerTick).toInt(), layout.blurTop.toInt()) }
-							.padding(start = 7.dp, top = 3.dp).width(width - 12.dp),
-						Color.White, 10.sp, FontWeight.Medium,
-					)
-				}
-				Label(if (KeyframeConfig.audio) "Game Audio · live capture" else "Game Audio · muted", Modifier.offset { IntOffset(6, layout.audioTop.toInt()) }.padding(top = 4.dp), secondary, 9.sp, FontWeight.Medium)
-				layout.clips.forEachIndexed { index, clip ->
-					val width = with(density) { (clip.duration * pixelsPerTick).toDp() }
-					if (width >= LABEL_MIN_WIDTH) {
-						val speed = if (clip.speed != 1f) "  ${formatSpeed(clip.speed)}" else ""
-						Label(
-							"${Editor.label(clip, index)}  ${formatTime(clip.duration)}$speed",
-							Modifier.offset { IntOffset(layout.left(index).toInt(), layout.clipTop.toInt()) }
-								.padding(start = 8.dp, top = 5.dp)
-								.width(width - 12.dp),
-							theme.textColor,
-							11.sp,
-							FontWeight.Medium,
-						)
-					}
-				}
-				Canvas(
-					Modifier.offset {
-						val half = with(density) { 5.dp.roundToPx() }
-						IntOffset((Editor.playhead * pixelsPerTick).toInt() - half, 0)
-					}.width(10.dp).fillMaxHeight(),
-				) {
-					val centerX = size.width / 2f
-					val stroke = 3.dp.toPx()
-					drawLine(accent, Offset(centerX, 0f), Offset(centerX, size.height), stroke)
-					val topMarker = Path().apply {
-						moveTo(0f, 0f)
-						lineTo(size.width, 0f)
-						lineTo(centerX, 7.dp.toPx())
-						close()
-					}
-					val bottomMarker = Path().apply {
-						moveTo(0f, size.height)
-						lineTo(size.width, size.height)
-						lineTo(centerX, size.height - 7.dp.toPx())
-						close()
-					}
-					drawPath(topMarker, accent)
-					drawPath(bottomMarker, accent)
 				}
 			}
 			HorizontalScrollbar(
 				adapter = rememberScrollbarAdapter(Editor.scroll),
-				modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().height(8.dp),
+				modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).width(viewportWidth).height(8.dp),
 			)
 		}
 	}

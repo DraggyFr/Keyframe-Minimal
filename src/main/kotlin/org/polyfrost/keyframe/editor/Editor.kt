@@ -283,8 +283,11 @@ object Editor {
 
 	fun open() {
 		closing = false
-		if (!opened && !away) {
-			if (preloading || preloadFinishPending || preloadBakingFile != null) cancelImport() else resetImportLifecycle()
+		val fromMainMenu = Minecraft.getInstance().gui.screen() is TitleScreen
+		if (fromMainMenu || !away) {
+			opened = false
+			away = false
+			cancelImport()
 			if (Keyframe.active) Keyframe.stop(TitleScreen())
 		}
 		Recorder.finish(wait = false)
