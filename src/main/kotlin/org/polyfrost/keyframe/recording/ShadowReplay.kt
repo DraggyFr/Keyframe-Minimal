@@ -186,7 +186,7 @@ object ShadowReplay {
 
 	val keepsClips: Boolean get() = KeyframeConfig.shadowReplay && !paused
 
-	fun saveLast() = save(KeyframeConfig.clipLength)
+	fun saveLast() = saveExact(KeyframeConfig.clipLength)
 
 	fun save(seconds: Int) = saveDuration(seconds, allowDoubleTap = true)
 

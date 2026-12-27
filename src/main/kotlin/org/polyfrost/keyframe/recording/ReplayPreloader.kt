@@ -25,9 +25,14 @@ internal object ReplayPreloader {
 	private val cacheLock = Any()
 	private val usedBytes = AtomicLong()
 	private val generation = AtomicLong()
-	// Leave room for the 768 MiB checkpoint cache and the active import session.
+	// Keep decoded packet caching below 75% of the configured heap, and only
+	// use the portion that is still free when an import begins.
 	private val budgetBytes: Long
-		get() = minOf(256L shl 20, Runtime.getRuntime().maxMemory() / 8).coerceAtLeast(64L shl 20)
+		get() {
+			val runtime = Runtime.getRuntime()
+			val used = runtime.totalMemory() - runtime.freeMemory()
+			return (runtime.maxMemory() * 3L / 4L - used).coerceAtLeast(0L)
+		}
 	private val executor = Executors.newSingleThreadExecutor { task ->
 		Thread(task, "Keyframe Replay Preloader").apply { isDaemon = true }
 	}
@@ -91,7 +96,7 @@ internal object ReplayPreloader {
 								if (entries.remove(path, it)) usedBytes.addAndGet(-it.cost)
 							}
 						}
-						val available = (budgetBytes - usedBytes.get()).coerceAtLeast(0L)
+						val available = budgetBytes
 						val decoded = try {
 							predecodeReplay(
 								path,
@@ -109,20 +114,21 @@ internal object ReplayPreloader {
 							return@execute
 						}
 						if (generation.get() != token) return@execute
-						if (decoded == null) {
-							if (generation.get() == token) onFailure(path, "The decoded replay exceeds the available in-memory preload budget")
-							return@execute
-						}
-						val modified = Files.getLastModifiedTime(path).toMillis()
-						val entry = Entry(null, decoded, modified, size, decoded.memoryBytes)
-						val inserted = synchronized(cacheLock) {
-							if (generation.get() != token) false
-							else {
-								if (entries.putIfAbsent(path, entry) == null) usedBytes.addAndGet(entry.cost)
-								true
+						// A replay larger than the remaining heap budget is still importable:
+						// ReplayReader streams it from the original file and checkpoint baking
+						// writes reusable state to the disk .kfcache.
+						if (decoded != null) {
+							val modified = Files.getLastModifiedTime(path).toMillis()
+							val entry = Entry(null, decoded, modified, size, decoded.memoryBytes)
+							val inserted = synchronized(cacheLock) {
+								if (generation.get() != token) false
+								else {
+									if (entries.putIfAbsent(path, entry) == null) usedBytes.addAndGet(entry.cost)
+									true
+								}
 							}
+							if (!inserted) return@execute
 						}
-						if (!inserted) return@execute
 					}
 					if (generation.get() != token) return@execute
 					completed = (completed + size).coerceAtMost(total)

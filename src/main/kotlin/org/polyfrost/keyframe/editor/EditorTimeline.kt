@@ -103,7 +103,7 @@ private val BLUR_LANE = 22.dp
 private val CAMERA_LANE = 16.dp
 private val KEY_SIZE = 9.dp
 private val KEY_GRAB = 6.dp
-private val CLIP_GAP = 2.dp
+private val CLIP_GAP = 5.dp
 private val GRIP_HEIGHT = 22.dp
 private val MENU_FLOOR = 2.dp
 private val HIGHLIGHT_WIDTH = 2.dp
@@ -309,7 +309,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 		val zoom by animateFloatAsState(Editor.zoom, panelMotion())
 		val pixelsPerTick = viewportPx / total * zoom
 		val layout = with(density) {
-			Layout(project.clips, project.titles, project.blurs, pixelsPerTick, RULER_HEIGHT.toPx(), TITLE_LANE.toPx(), BLUR_LANE.toPx(), CAMERA_LANE.toPx(), EDGE_GRAB.toPx(), GRIP_HEIGHT.toPx(), KEY_GRAB.toPx(), maxHeight.toPx(), 32.dp.toPx())
+			Layout(project.clips, project.titles, project.blurs, pixelsPerTick, RULER_HEIGHT.toPx(), TITLE_LANE.toPx(), BLUR_LANE.toPx(), CAMERA_LANE.toPx(), EDGE_GRAB.toPx(), GRIP_HEIGHT.toPx(), KEY_GRAB.toPx(), maxHeight.toPx(), 40.dp.toPx())
 		}
 		val current by rememberUpdatedState(layout)
 		var dragging by remember { mutableStateOf<Int?>(null) }
