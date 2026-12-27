@@ -77,6 +77,7 @@ private const val NANOS_PER_SECOND = 1_000_000_000L
 private const val MIN_NANOS_PER_TICK = 50_000_000L
 private const val READBACK_SLOTS = 6
 private const val WRITE_CHUNK = 1 shl 20
+private const val CHUNK_WAIT_TIMEOUT = 250_000_000L
 internal const val MAX_PRE_ROLL_TICKS = 40
 private const val HEAP_HEADROOM = 128L shl 20
 
@@ -222,8 +223,8 @@ object Export {
 		val rendered = (active.captured / samples).coerceIn(0, active.totalFrames)
 		val now = System.nanoTime()
 		val elapsed = (now - active.firstCapture).coerceAtLeast(1L)
-		val fps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed / samples else 0.0
-		val eta = if (fps > 0.0) ceil((active.totalFrames - rendered).coerceAtLeast(0) / fps).toInt() else null
+		val fps = if (active.finishingReadbacks) active.frozenFps else if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed / samples else 0.0
+		val eta = if (active.finishingReadbacks) 0 else if (fps > 0.0) ceil((active.totalFrames - rendered).coerceAtLeast(0) / fps).toInt() else null
 		val message = when {
 			active.frame < 0 -> "Preparing..."
 			active.waiting -> "Waiting for chunks at frame $frame/${active.totalFrames}"
@@ -322,12 +323,14 @@ object Export {
 					return
 				}
 				session.backpressured = false
+				if (!ready) session.frameWaitStarted = 0L
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
 				return
 			}
 
 			if (ready) {
+				session.frameWaitStarted = 0L
 				session.lastReady = System.nanoTime()
 				session.warned = false
 			}
@@ -345,8 +348,9 @@ object Export {
 		}
 
 		session.frame++
-		if (session.frame == session.renderFrames) {
+		if (session.frame >= session.renderFrames) {
 			try {
+				session.frozenFps = if (session.firstCapture > 0L) session.captured * NANOS_PER_SECOND.toDouble() / (System.nanoTime() - session.firstCapture).coerceAtLeast(1L) / session.settings.blurSamples.coerceAtLeast(1) else 0.0
 				GlDevice.createCommandEncoder().submit()
 				session.finishingReadbacks = true
 				session.ticking = true
@@ -564,9 +568,11 @@ object Export {
 	}
 
 	private fun waitedOut(session: Session): Boolean {
-		if (System.nanoTime() - session.lastReady < READINESS_TIMEOUT) return false
+		val now = System.nanoTime()
+		if (session.frameWaitStarted == 0L) session.frameWaitStarted = now
+		if (now - session.frameWaitStarted < CHUNK_WAIT_TIMEOUT) return false
 		if (!session.warned) {
-			LOGGER.warn("World still not ready after 30 s at frame {}, capturing anyway", session.frame)
+			LOGGER.warn("World chunks were not ready after {} ms at frame {}, capturing anyway", CHUNK_WAIT_TIMEOUT / 1_000_000, session.frame)
 			session.warned = true
 		}
 		return true
@@ -897,6 +903,8 @@ object Export {
 		var ticking = false
 		var readyBefore = false
 		var lastReady = 0L
+		var frameWaitStarted = 0L
+		var frozenFps = 0.0
 		var warned = false
 		var fadeIn = 0.0
 
