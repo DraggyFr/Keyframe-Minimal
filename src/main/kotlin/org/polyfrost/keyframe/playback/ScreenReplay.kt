@@ -494,7 +494,7 @@ abstract class ScreenReplayCore {
 		if (screen == null) PolyPlusCompat.skip(screenAge)
 	}
 
-	private fun applyState() {
+	protected fun applyState() {
 		val state = state ?: return
 		if (Keyframe.rolling) return
 		tabList = state.tabList
