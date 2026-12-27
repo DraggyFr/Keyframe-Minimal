@@ -75,7 +75,7 @@ internal val ffmpegInstallRoot: Path get() = Minecraft.getInstance().gameDirecto
 
 private const val NANOS_PER_SECOND = 1_000_000_000L
 private const val MIN_NANOS_PER_TICK = 50_000_000L
-private const val READBACK_SLOTS = 8
+private const val READBACK_SLOTS = 6
 private const val WRITE_CHUNK = 1 shl 20
 private const val CHUNK_WAIT_TIMEOUT = 250_000_000L
 internal const val MAX_PRE_ROLL_TICKS = 40

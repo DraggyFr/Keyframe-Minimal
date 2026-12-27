@@ -561,12 +561,6 @@ abstract class ScreenReplayCore {
 		return try {
 			val type = Class.forName(name, false, javaClass.classLoader)
 			if (!Screen::class.java.isAssignableFrom(type)) return null
-			// Replay only vanilla container, pause, and chat screens. This keeps
-			// client-mod overlays and hack-client GUIs out of playback and export.
-			val vanillaPackage = type.name.startsWith("net.minecraft.client.gui.screens.")
-			val supported = AbstractContainerScreen::class.java.isAssignableFrom(type) ||
-				PauseScreen::class.java.isAssignableFrom(type) || ChatScreen::class.java.isAssignableFrom(type)
-			if (!vanillaPackage || !supported) return null
 			construct(type, listOfNotNull(current, pauseScreen(), mc.options, player, player?.stats, mc.level, mc, false, PolyPlusCompat.style(name, recordedStyle)), ::placeholder) as Screen?
 		} catch (e: ReflectiveOperationException) {
 			logger.warn("Could not rebuild screen {}", name, e)

@@ -231,7 +231,6 @@ internal object ReplayCheckpointCache {
 	private val entries = LinkedHashMap<Path, Entry>(8, 0.75f, true)
 	private var cachedBytes = 0L
 	private val diskLock = Any()
-	private val pendingWrites = ArrayList<Thread>()
 
 	private fun cachePath(file: Path, modified: Long, size: Long): Path {
 		val normalized = file.toAbsolutePath().normalize().toString()
@@ -293,7 +292,7 @@ internal object ReplayCheckpointCache {
 
 	private fun persist(file: Path, entry: Entry) {
 		val diskFile = runCatching { cachePath(file, entry.modified, entry.size) }.getOrNull() ?: return
-		val worker = thread(start = false, name = "Keyframe Checkpoint Cache", isDaemon = true) {
+		thread(name = "Keyframe Checkpoint Cache", isDaemon = true) {
 			synchronized(diskLock) {
 				val temporary = diskFile.resolveSibling(diskFile.fileName.toString() + ".tmp")
 				try {
@@ -339,29 +338,6 @@ internal object ReplayCheckpointCache {
 					LoggerFactory.getLogger(KeyframeMod.MOD_ID).warn("Could not persist checkpoint cache for {}", file.fileName, e)
 				}
 			}
-		}
-		synchronized(diskLock) {
-			pendingWrites.removeAll { !it.isAlive }
-			pendingWrites += worker
-		}
-		worker.start()
-	}
-
-	@Synchronized
-	fun flush() {
-		while (true) {
-			val writes = synchronized(diskLock) { pendingWrites.toList() }
-			if (writes.isEmpty()) return
-			writes.forEach { worker ->
-				try {
-					worker.join()
-				} catch (interrupted: InterruptedException) {
-					Thread.currentThread().interrupt()
-					LoggerFactory.getLogger(KeyframeMod.MOD_ID).warn("Interrupted while flushing checkpoint cache", interrupted)
-					return
-				}
-			}
-			synchronized(diskLock) { pendingWrites.removeAll { !it.isAlive } }
 		}
 	}
 
@@ -617,13 +593,6 @@ abstract class KeyframeCore {
 	fun time(partialTick: Float): Double {
 		val session = session ?: return 0.0
 		if (session.fastSeeking || (session.preview && !session.playing)) return session.tick.toDouble()
-		if (session.preview) {
-			val rate = (session.clipSpeed * session.speed * session.playbackRate).coerceIn(0f, 16f)
-			// At sub-1x rates a replay tick is held for multiple client ticks.
-			// Interpolate inside that held tick instead of restarting the camera
-			// at each integer tick boundary.
-			return session.tick + session.playbackAccumulator.coerceIn(0.0, 1.0) + partialTick.coerceIn(0f, 1f) * rate
-		}
 		return session.tick + partialTick.toDouble()
 	}
 
@@ -740,7 +709,7 @@ abstract class KeyframeCore {
 
 	fun moveTo(tick: Int): Boolean {
 		val session = session ?: return false
-		session.fastSeeking = true
+		session.fastSeeking = tick < session.tick
 		val entry = entryBefore(session.entries, tick)
 		val checkpoint = session.checkpoints.lastOrNull { it.tick <= tick }
 		if (tick >= session.tick) {

@@ -103,7 +103,7 @@ private val BLUR_LANE = 22.dp
 private val CAMERA_LANE = 16.dp
 private val KEY_SIZE = 9.dp
 private val KEY_GRAB = 6.dp
-private val CLIP_GAP = 5.dp
+private val CLIP_GAP = 2.dp
 private val GRIP_HEIGHT = 22.dp
 private val MENU_FLOOR = 2.dp
 private val HIGHLIGHT_WIDTH = 2.dp
@@ -135,8 +135,6 @@ internal sealed interface Hit {
 	data class BlurEdge(val index: Int, val atEnd: Boolean) : Hit
 	data class CameraKey(val ref: KeyRef) : Hit
 	data class Audio(val index: Int) : Hit
-	data class AudioEdge(val index: Int, val atEnd: Boolean) : Hit
-	data object AudioLane : Hit
 }
 
 private val Hit.clip: Int?
@@ -145,6 +143,7 @@ private val Hit.clip: Int?
 		is Hit.Grip -> index
 		is Hit.Edge -> index
 		is Hit.CameraKey -> ref.clip
+		is Hit.Audio -> index
 		else -> null
 	}
 
@@ -164,8 +163,8 @@ private val Hit.blur: Int?
 
 private fun cursor(hit: Hit): PointerIcon = when {
 	Editor.blade && hit is Hit.Body -> PointerIcon.Crosshair
-	hit is Hit.Edge || hit is Hit.TitleEdge || hit is Hit.BlurEdge || hit is Hit.AudioEdge -> PointerIcon.Crosshair
-	hit is Hit.Grip || hit is Hit.Title || hit is Hit.Blur || hit is Hit.CameraKey || hit is Hit.Audio -> PointerIcon.Hand
+	hit is Hit.Edge || hit is Hit.TitleEdge || hit is Hit.BlurEdge -> PointerIcon.Crosshair
+	hit is Hit.Grip || hit is Hit.Title || hit is Hit.Blur || hit is Hit.CameraKey -> PointerIcon.Hand
 	else -> PointerIcon.Default
 }
 
@@ -173,7 +172,6 @@ internal class Layout(
 	val clips: List<TimelineClip>,
 	val titles: List<TimelineTitle>,
 	val blurs: List<TimelineBlur>,
-	val audio: List<TimelineAudioClip>,
 	val pixelsPerTick: Float,
 	val rulerHeight: Float,
 	val titleHeight: Float,
@@ -198,13 +196,9 @@ internal class Layout(
 
 	fun right(index: Int): Float = (starts[index] + clips[index].duration) * pixelsPerTick
 
-	fun audioLeft(index: Int): Float = audio[index].start * pixelsPerTick
-
-	fun audioRight(index: Int): Float = audio[index].end * pixelsPerTick
-
 	fun timeAt(x: Float): Int = (x / pixelsPerTick).toInt()
 
-	fun snapTime(tick: Int, excludedClip: Int? = null, excludedAudio: Int? = null): Int {
+	fun snapTime(tick: Int, excludedClip: Int? = null): Int {
 		if (!Editor.magnet) return tick
 		val targets = ArrayList<Int>(clips.size * 2 + titles.size * 2 + blurs.size * 2 + 1)
 		targets += Editor.playhead
@@ -216,7 +210,6 @@ internal class Layout(
 		}
 		titles.forEach { targets += it.start; targets += it.end }
 		blurs.forEach { targets += it.start; targets += it.end }
-		audio.forEachIndexed { index, clip -> if (index != excludedAudio) { targets += clip.start; targets += clip.end } }
 		val nearest = targets.minByOrNull { abs(it - tick) } ?: return tick
 		return nearest.takeIf { abs(it - tick) <= 2 } ?: tick
 	}
@@ -231,13 +224,8 @@ internal class Layout(
 	fun hit(position: Offset): Hit {
 		if (position.y < rulerHeight) return Hit.Ruler
 		if (position.y >= audioTop) {
-			for (index in audio.indices.reversed()) {
-				val left = audioLeft(index)
-				val right = audioRight(index)
-				if (position.x !in left..right) continue
-				return edgeHit(left, right, position.x)?.let { Hit.AudioEdge(index, it) } ?: Hit.Audio(index)
-			}
-			return Hit.AudioLane
+			for (index in clips.indices.reversed()) if (position.x in left(index)..right(index)) return Hit.Audio(index)
+			return Hit.Ruler
 		}
 		if (position.y >= cameraTop && position.y < clipTop) {
 			var best: Hit.CameraKey? = null
@@ -316,12 +304,12 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 				Editor.project.let { it.copy(titles = it.titles.map { title -> TimelineTitle(title.text, title.start, title.end) }) }
 			}
 		}
-		val total = maxOf(totalTicks(project), 1)
+		val total = maxOf(totalTicks(project.clips), 1)
 		val viewportPx = with(density) { viewportWidth.toPx() }
 		val zoom by animateFloatAsState(Editor.zoom, panelMotion())
 		val pixelsPerTick = viewportPx / total * zoom
 		val layout = with(density) {
-			Layout(project.clips, project.titles, project.blurs, project.audio, pixelsPerTick, RULER_HEIGHT.toPx(), TITLE_LANE.toPx(), BLUR_LANE.toPx(), CAMERA_LANE.toPx(), EDGE_GRAB.toPx(), GRIP_HEIGHT.toPx(), KEY_GRAB.toPx(), maxHeight.toPx(), 40.dp.toPx())
+			Layout(project.clips, project.titles, project.blurs, pixelsPerTick, RULER_HEIGHT.toPx(), TITLE_LANE.toPx(), BLUR_LANE.toPx(), CAMERA_LANE.toPx(), EDGE_GRAB.toPx(), GRIP_HEIGHT.toPx(), KEY_GRAB.toPx(), maxHeight.toPx(), 32.dp.toPx())
 		}
 		val current by rememberUpdatedState(layout)
 		var dragging by remember { mutableStateOf<Int?>(null) }
@@ -337,7 +325,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 		val contentWidth = with(density) { (viewportPx * zoom).toDp() }
 		val selection = remember { Animatable(1f) }
 
-		LaunchedEffect(Editor.selected, Editor.marked, Editor.selectedTitle, Editor.selectedKey, Editor.selectedBlur, Editor.selectedAudio) {
+		LaunchedEffect(Editor.selected, Editor.marked, Editor.selectedTitle, Editor.selectedKey, Editor.selectedBlur) {
 			selection.snapTo(0f)
 			selection.animateTo(1f, tween(SELECT_MILLIS))
 		}
@@ -450,9 +438,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 										is Hit.Blur -> dragBlur(hit.index, null, start) { current }
 										is Hit.BlurEdge -> dragBlur(hit.index, hit.atEnd, start) { current }
 										is Hit.CameraKey -> dragKey(hit.ref, start) { current }
-										is Hit.AudioEdge -> trimAudio(hit, start) { current }
-										is Hit.Audio -> dragAudio(hit.index, start) { current }
-										Hit.AudioLane -> Editor.toggleGameAudio()
+										is Hit.Audio -> Editor.toggleGameAudio()
 									}
 								}
 							}
@@ -537,16 +523,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 							Color.White, 10.sp, FontWeight.Medium,
 						)
 					}
-					Label(if (KeyframeConfig.audio) "Game Audio" else "Game Audio · muted", Modifier.offset { IntOffset(6, layout.audioTop.toInt()) }.padding(top = 4.dp), secondary, 9.sp, FontWeight.Medium)
-					layout.audio.forEachIndexed { index, clip ->
-						val width = with(density) { (clip.duration * pixelsPerTick).toDp() }
-						if (width >= 36.dp) Label(
-							"Audio",
-							Modifier.offset { IntOffset(layout.audioLeft(index).toInt(), layout.audioTop.toInt()) }
-								.padding(start = 8.dp, top = 16.dp).width(width - 12.dp),
-							theme.textColor, 10.sp, FontWeight.Medium,
-						)
-					}
+					Label(if (KeyframeConfig.audio) "Game Audio · live capture" else "Game Audio · muted", Modifier.offset { IntOffset(6, layout.audioTop.toInt()) }.padding(top = 4.dp), secondary, 9.sp, FontWeight.Medium)
 					layout.clips.forEachIndexed { index, clip ->
 						val width = with(density) { (clip.duration * pixelsPerTick).toDp() }
 						if (width >= LABEL_MIN_WIDTH) {
@@ -664,8 +641,6 @@ private suspend fun AwaitPointerEventScope.scrub(x: Float, layout: () -> Layout)
 		val change = awaitPointerEvent().changes.first()
 		last = change.position.x
 		if (change.changedToUp()) break
-		// Editor.scrub overwrites the current target. Keyframe seeks happen
-		// once per client tick using only this most recent position.
 		Editor.scrub(layout().snapTime(layout().timeAt(last)))
 	}
 	Editor.seek(layout().snapTime(layout().timeAt(last)))
@@ -691,57 +666,6 @@ private suspend fun AwaitPointerEventScope.trim(hit: Hit.Edge, x: Float, layout:
 		)
 	}
 	Editor.finishTrim(before, hit.index, hit.atEnd)
-}
-
-private suspend fun AwaitPointerEventScope.dragAudio(index: Int, start: Offset, layout: () -> Layout) {
-	Editor.selectAudio(index)
-	val before = Editor.audioClips
-	val clip = before.getOrNull(index) ?: return
-	val pixelsPerTick = layout().pixelsPerTick
-	var moved = false
-	while (true) {
-		val change = awaitPointerEvent().changes.first()
-		if (change.changedToUp()) break
-		if (!moved && (change.position - start).getDistance() < DRAG_SLOP) continue
-		moved = true
-		val delta = ((change.position.x - start.x) / pixelsPerTick).toInt()
-		val maxStart = (totalTicks(Editor.clips) - clip.duration).coerceAtLeast(0)
-		val desired = layout().snapTime((clip.start + delta).coerceIn(0, maxStart), excludedAudio = index)
-		Editor.previewAudio(before.toMutableList().apply { set(index, clip.copy(start = desired.coerceIn(0, maxStart))) })
-		change.consume()
-	}
-	if (moved) Editor.finishAudioEdit(before) else Editor.selectAudio(index)
-}
-
-private suspend fun AwaitPointerEventScope.trimAudio(hit: Hit.AudioEdge, start: Offset, layout: () -> Layout) {
-	Editor.selectAudio(hit.index)
-	val before = Editor.audioClips
-	val clip = before.getOrNull(hit.index) ?: return
-	val info = Editor.audioInfo(clip)
-	val pixelsPerTick = layout().pixelsPerTick
-	var moved = false
-	while (true) {
-		val change = awaitPointerEvent().changes.first()
-		if (change.changedToUp()) break
-		if (!moved && (change.position - start).getDistance() < DRAG_SLOP) continue
-		moved = true
-		val at = layout().snapTime(layout().timeAt(change.position.x), excludedAudio = hit.index)
-		val next = if (hit.atEnd) {
-			val offset = (at - clip.start).coerceAtLeast(1)
-			val maximumSource = maxOf(clip.sourceStart + 1, info?.lastTick ?: clip.sourceEnd)
-			val sourceEnd = (clip.sourceStart + (offset * clip.speed).toInt())
-				.coerceIn(clip.sourceStart + 1, maximumSource)
-			clip.copy(sourceEnd = sourceEnd)
-		} else {
-			val sourceStart = (clip.sourceStart + ((at - clip.start) * clip.speed).toInt())
-				.coerceIn(info?.firstTick ?: 0, clip.sourceEnd - 1)
-			val delta = ((sourceStart - clip.sourceStart) / clip.speed).toInt()
-			clip.copy(start = (clip.start + delta).coerceAtLeast(0), sourceStart = sourceStart)
-		}
-		Editor.previewAudio(before.toMutableList().apply { set(hit.index, next) })
-		change.consume()
-	}
-	if (moved) Editor.finishAudioEdit(before)
 }
 
 private suspend fun AwaitPointerEventScope.dragBlur(index: Int, atEnd: Boolean?, start: Offset, layout: () -> Layout) {
@@ -964,20 +888,11 @@ private fun DrawScope.drawAudioLane(layout: Layout, accent: Color, muted: Color,
 	if (height <= 0f) return
 	drawRect(muted.copy(alpha = 0.08f), Offset(0f, top), Size(size.width, height))
 	drawLine(muted.copy(alpha = 0.24f), Offset(0f, top), Offset(size.width, top), 1.dp.toPx())
-	for (index in layout.audio.indices) {
-		val left = layout.audioLeft(index)
-		val width = (layout.audioRight(index) - left - CLIP_GAP.toPx()).coerceAtLeast(1f)
-		val selected = Editor.selectedAudio == index
-		val fill = if (enabled) accent.copy(alpha = if (selected) 0.5f else 0.30f) else muted.copy(alpha = 0.14f)
-		val blockHeight = (height - 6.dp.toPx()).coerceAtLeast(1f)
-		drawRoundRect(fill, Offset(left, top + 3.dp.toPx()), Size(width, blockHeight), CornerRadius(4.dp.toPx()))
-		if (selected) drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(left, top + 3.dp.toPx()), Size(width, blockHeight), CornerRadius(4.dp.toPx()), style = Stroke(1.dp.toPx()))
-		val gripWidth = 4.dp.toPx()
-		val gripHeight = minOf(18.dp.toPx(), blockHeight - 4.dp.toPx()).coerceAtLeast(4.dp.toPx())
-		val gripTop = top + (height - gripHeight) / 2f
-		val gripColor = Color.White.copy(alpha = if (selected) 0.95f else 0.5f)
-		drawRoundRect(gripColor, Offset(left + 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
-		drawRoundRect(gripColor, Offset(left + width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
+	for (index in layout.clips.indices) {
+		val left = layout.left(index)
+		val width = (layout.right(index) - left - CLIP_GAP.toPx()).coerceAtLeast(1f)
+		val fill = if (enabled) accent.copy(alpha = 0.30f) else muted.copy(alpha = 0.14f)
+		drawRoundRect(fill, Offset(left, top + 3.dp.toPx()), Size(width, (height - 6.dp.toPx()).coerceAtLeast(1f)), CornerRadius(4.dp.toPx()))
 	}
 }
 

@@ -68,9 +68,10 @@ public abstract class Mixin_Gui_Export {
 	/*private boolean keyframe$hideScreenInFreeCamera(Screen screen, GuiGraphics graphics) {
 	*///?} else
 	private boolean keyframe$hideScreenInFreeCamera(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-		// Export frames contain only the replayed game scene. The editor,
-		// timeline, preview chrome and export status panel are never captured.
-		return !Export.getActive() && ScreenReplay.INSTANCE.showsReplayedScreen();
+		// The editor is the export control surface while a replay is rendered
+		// with the free camera. Keep that one screen visible, but capture the
+		// clean frame immediately before it is drawn (see below).
+		return ScreenReplay.INSTANCE.showsReplayedScreen() || (Export.getActive() && screen instanceof EditorScreen);
 	}
 
 	//? if >=1.21.1 <1.21.11 {

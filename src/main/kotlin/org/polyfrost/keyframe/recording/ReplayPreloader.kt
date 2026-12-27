@@ -25,13 +25,12 @@ internal object ReplayPreloader {
 	private val cacheLock = Any()
 	private val usedBytes = AtomicLong()
 	private val generation = AtomicLong()
-	// Keep decoded packet caching below 75% of the configured heap, and only
-	// use the portion that is still free when an import begins.
+	// Leave room for the 768 MiB checkpoint cache and the active import session.
 	private val budgetBytes: Long
 		get() {
 			val runtime = Runtime.getRuntime()
-			val used = runtime.totalMemory() - runtime.freeMemory()
-			return (runtime.maxMemory() * 3L / 4L - used).coerceAtLeast(0L)
+			val usedHeap = runtime.totalMemory() - runtime.freeMemory()
+			return (runtime.maxMemory() * 3L / 4L - usedHeap).coerceAtLeast(0L)
 		}
 	private val executor = Executors.newSingleThreadExecutor { task ->
 		Thread(task, "Keyframe Replay Preloader").apply { isDaemon = true }
@@ -114,21 +113,20 @@ internal object ReplayPreloader {
 							return@execute
 						}
 						if (generation.get() != token) return@execute
-						// A replay larger than the remaining heap budget is still importable:
-						// ReplayReader streams it from the original file and checkpoint baking
-						// writes reusable state to the disk .kfcache.
-						if (decoded != null) {
-							val modified = Files.getLastModifiedTime(path).toMillis()
-							val entry = Entry(null, decoded, modified, size, decoded.memoryBytes)
-							val inserted = synchronized(cacheLock) {
-								if (generation.get() != token) false
-								else {
-									if (entries.putIfAbsent(path, entry) == null) usedBytes.addAndGet(entry.cost)
-									true
-								}
-							}
-							if (!inserted) return@execute
+						if (decoded == null) {
+							if (generation.get() == token) onFailure(path, "The decoded replay exceeds the available in-memory preload budget")
+							return@execute
 						}
+						val modified = Files.getLastModifiedTime(path).toMillis()
+						val entry = Entry(null, decoded, modified, size, decoded.memoryBytes)
+						val inserted = synchronized(cacheLock) {
+							if (generation.get() != token) false
+							else {
+								if (entries.putIfAbsent(path, entry) == null) usedBytes.addAndGet(entry.cost)
+								true
+							}
+						}
+						if (!inserted) return@execute
 					}
 					if (generation.get() != token) return@execute
 					completed = (completed + size).coerceAtMost(total)

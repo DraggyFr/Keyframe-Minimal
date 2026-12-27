@@ -252,11 +252,8 @@ object Ffmpeg {
 			val budgetVideoBps = ((targetBits / durationSeconds).toLong() - audioBps).coerceAtLeast(250_000L)
 			val naturalCapBps = (settings.width.toDouble() * settings.height * settings.fps * 0.12)
 				.toLong().coerceAtLeast(8_000_000L)
-			// Quality remains meaningful with a hard file-size ceiling: lower
-			// quality numbers target a higher bitrate, bounded by the size budget.
-			val qualityScale = (1.15 - settings.quality.coerceIn(0, 63) * 0.012).coerceIn(0.394, 1.15)
-			minOf((budgetVideoBps * qualityScale).toLong().coerceAtLeast(250_000L), budgetVideoBps, naturalCapBps)
-	} else null
+			minOf(budgetVideoBps, naturalCapBps)
+		} else null
 		val rate = if (videoRateCap != null) {
 			splitArgs(settings.encoder.bitrateArgs
 				.replace("{b2}", "${videoRateCap * 2}")
@@ -336,101 +333,6 @@ object Ffmpeg {
 	fun concatCommand(ffmpeg: Path, list: Path, settings: ExportSettings, output: Path): List<String> = buildList {
 		addAll(listOf(ffmpeg.toString(), "-hide_banner", "-loglevel", "warning", "-y", "-f", "concat", "-safe", "0", "-i", list.toString(), "-map", "0", "-c", "copy"))
 		addAll(audioTitleArgs(settings))
-		addAll(containerArgs(settings, output))
-	}
-
-	fun videoOnlyCopyCommand(ffmpeg: Path, part: Path, output: Path): List<String> = buildList {
-		addAll(listOf(ffmpeg.toString(), "-hide_banner", "-loglevel", "warning", "-y", "-i", part.toString()))
-		addAll(listOf("-map", "0:v:0", "-c:v", "copy", "-an", "-f", "matroska", output.toString()))
-	}
-
-	fun videoOnlyConcatCommand(ffmpeg: Path, list: Path, output: Path): List<String> = buildList {
-		addAll(listOf(ffmpeg.toString(), "-hide_banner", "-loglevel", "warning", "-y", "-f", "concat", "-safe", "0", "-i", list.toString()))
-		addAll(listOf("-map", "0:v:0", "-c:v", "copy", "-an", "-f", "matroska", output.toString()))
-	}
-
-	internal fun videoTransitionGraph(durations: List<Double>, crossfades: List<Double>, settings: ExportSettings): String {
-		val chains = mutableListOf<String>()
-		durations.indices.forEach { i ->
-			chains += "[$i:v]settb=AVTB,setpts=PTS-STARTPTS,fps=${settings.fps},settb=AVTB[v$i]"
-		}
-		var video = "v0"
-		var length = durations[0]
-		for (i in 1 until durations.size) {
-			val fade = crossfades.getOrElse(i - 1) { 0.0 }
-			if (fade > 0.0) {
-				chains += "[$video][v$i]xfade=transition=fade:duration=$fade:offset=${length - fade}[x$i]"
-				length += durations[i] - fade
-			} else {
-				chains += "[$video][v$i]concat=n=2:v=1:a=0[x$i]"
-				length += durations[i]
-			}
-			video = "x$i"
-		}
-		chains += "[$video]${outputFormat(settings).joinToString(",")}[video]"
-		return chains.joinToString(";")
-	}
-
-	internal data class AudioTimelineSegment(
-		val inputIndex: Int,
-		val sourceOffsetSeconds: Double,
-		val durationSeconds: Double,
-		val timelineStartSeconds: Double,
-		// Stream indices are [mixed, game, ...recorded tracks]. -1 inserts silence
-		// when a source recording does not contain a project-level track.
-		val sourceStreams: List<Int> = emptyList(),
-	)
-
-	internal fun audioTimelineGraph(segments: List<AudioTimelineSegment>, streams: Int, totalSeconds: Double): String {
-		val chains = mutableListOf<String>()
-		segments.forEachIndexed { index, segment ->
-			val start = segment.sourceOffsetSeconds.coerceAtLeast(0.0)
-			val duration = segment.durationSeconds.coerceAtLeast(0.001)
-			val delay = (segment.timelineStartSeconds.coerceAtLeast(0.0) * 1000.0).toLong()
-			for (stream in 0 until streams) {
-				val sourceStream = segment.sourceStreams.getOrNull(stream) ?: stream
-				if (sourceStream >= 0) {
-					val source = "[${segment.inputIndex}:a:$sourceStream]"
-					chains += "${source}aresample=$AUDIO_SAMPLE_RATE,atrim=start=$start:duration=$duration,asetpts=PTS-STARTPTS,adelay=$delay|$delay[a${index}_$stream]"
-				} else {
-					chains += "anullsrc=r=$AUDIO_SAMPLE_RATE:cl=stereo,atrim=duration=$duration,asetpts=PTS-STARTPTS,adelay=$delay|$delay[a${index}_$stream]"
-				}
-			}
-		}
-		for (stream in 0 until streams) {
-			val output = if (stream == 0) "audio" else "audio_$stream"
-			if (segments.isEmpty()) {
-				chains += "anullsrc=r=$AUDIO_SAMPLE_RATE:cl=stereo,atrim=duration=$totalSeconds[$output]"
-			} else {
-				val sources = segments.indices.joinToString("") { "[a${it}_$stream]" }
-				chains += "${sources}amix=inputs=${segments.size}:duration=longest:normalize=0,apad=whole_dur=$totalSeconds,atrim=duration=$totalSeconds[$output]"
-			}
-		}
-		return chains.joinToString(";")
-	}
-
-	internal fun audioTimelineMuxCommand(
-		ffmpeg: Path,
-		video: Path,
-		audioInputs: List<Path>,
-		segments: List<AudioTimelineSegment>,
-		settings: ExportSettings,
-		output: Path,
-		totalSeconds: Double,
-	): List<String> = buildList {
-		addAll(listOf(ffmpeg.toString(), "-hide_banner", "-loglevel", "warning", "-y", "-i", video.toString()))
-		for (input in audioInputs) addAll(listOf("-i", input.toString()))
-		addAll(listOf("-map", "0:v:0"))
-		val streams = settings.audioStreams
-		if (settings.audio && streams > 0) {
-			addAll(listOf("-filter_complex", audioTimelineGraph(segments, streams, totalSeconds)))
-			repeat(streams) { addAll(listOf("-map", if (it == 0) "[audio]" else "[audio_$it]")) }
-			addAll(listOf("-c:a", settings.container.audioCodec, "-b:a", "${settings.audioKbps}k"))
-			addAll(audioTitleArgs(settings))
-		} else {
-			add("-an")
-		}
-		addAll(listOf("-c:v", "copy", "-t", totalSeconds.toString()))
 		addAll(containerArgs(settings, output))
 	}
 
