@@ -200,7 +200,9 @@ internal class Nv12Converter private constructor(
 	private val width: Int,
 	private val height: Int,
 ) : AutoCloseable {
-	fun convert(texture: GpuTexture, buffer: GpuBuffer) {
+	fun convert(texture: GpuTexture, buffer: GpuBuffer) = convertTextureId(glTextureId(texture)!!, buffer)
+
+	fun convertTextureId(textureId: Int, buffer: GpuBuffer) {
 		val program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
 		val vertexArray = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING)
 		val drawFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
@@ -216,7 +218,7 @@ internal class Nv12Converter private constructor(
 
 		GL13.glActiveTexture(GL13.GL_TEXTURE0)
 		val boundTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
-		GL11.glBindTexture(GL11.GL_TEXTURE_2D, glTextureId(texture)!!)
+		GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId)
 		TOGGLES.forEach(GL11::glDisable)
 		GL11.glColorMask(true, true, true, true)
 		GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer)

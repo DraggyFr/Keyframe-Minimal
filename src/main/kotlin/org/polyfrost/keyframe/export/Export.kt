@@ -250,7 +250,13 @@ object Export {
 			try {
 				val ffmpeg = Ffmpeg.resolve(settings.ffmpegPath, ffmpegInstallRoot)
 				Files.createDirectories(settings.outputDir)
-				val session = Session(settings.withBestEncoder(ffmpeg), totalFrames, startTick, ffmpeg, nv12)
+				val gpuMotionBlur =
+					//? if <1.21.11 {
+					true
+					//?} else {
+					false
+					//?}
+				val session = Session(settings.withBestEncoder(ffmpeg), totalFrames, startTick, ffmpeg, nv12, gpuMotionBlur)
 				mc.execute {
 					if (generationId == startGeneration && busy) begin(session)
 					else discard(session)
@@ -296,11 +302,11 @@ object Export {
 		if (active == null) return lastProgress?.takeIf { busy || it.complete }
 		val samples = active.settings.blurSamples.coerceAtLeast(1)
 		val frame = (active.frame / samples).coerceIn(0, active.totalFrames)
-		val rendered = (active.captured / samples).coerceIn(0, active.totalFrames)
+		val rendered = active.captured.coerceIn(0, active.totalFrames)
 		val displayFrames = minOf(frame, rendered)
 		val now = System.nanoTime()
 		val elapsed = (now - active.firstCapture).coerceAtLeast(1L)
-		val averageFps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed / samples else 0.0
+		val averageFps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed else 0.0
 		val fps = if (active.finishingReadbacks) active.frozenFps else active.recentFps.takeIf { it > 0.0 } ?: averageFps
 		val eta = if (active.finishingReadbacks) 0 else if (fps > 0.0) ceil((active.totalFrames - displayFrames).coerceAtLeast(0) / fps).toInt() else null
 		val message = when {
@@ -531,7 +537,7 @@ object Export {
 		session.frame++
 		if (session.frame >= session.renderFrames) {
 			try {
-				session.frozenFps = if (session.firstCapture > 0L) session.captured * NANOS_PER_SECOND.toDouble() / (System.nanoTime() - session.firstCapture).coerceAtLeast(1L) / session.settings.blurSamples.coerceAtLeast(1) else 0.0
+				session.frozenFps = if (session.firstCapture > 0L) session.captured * NANOS_PER_SECOND.toDouble() / (System.nanoTime() - session.firstCapture).coerceAtLeast(1L) else 0.0
 				GlDevice.createCommandEncoder().submit()
 				session.finishingReadbacks = true
 				session.ticking = true
@@ -704,7 +710,7 @@ object Export {
 		val elapsed = now - session.statusTime
 		if (elapsed < STATUS_INTERVAL) return
 		val frames = session.captured - session.statusFrames
-		session.recentFps = frames.coerceAtLeast(0) * NANOS_PER_SECOND.toDouble() / elapsed.coerceAtLeast(1L) / session.settings.blurSamples.coerceAtLeast(1)
+		session.recentFps = frames.coerceAtLeast(0) * NANOS_PER_SECOND.toDouble() / elapsed.coerceAtLeast(1L)
 
 		val lines = listOfNotNull(session.settings.part) + when {
 			session.frame < 0 -> listOf("Preparing: ${-session.frame} pre-roll frames left")
@@ -735,7 +741,7 @@ object Export {
 		val ffmpeg = session.ffmpegNanos / perFrame
 		val render = maxOf((now - session.statusTime) / perFrame - readback - ffmpeg, 0.0)
 		val samples = session.settings.blurSamples
-		return statusLines(session.frame / samples, session.totalFrames, fps / samples, average / samples, render, readback, ffmpeg)
+		return statusLines(session.frame / samples, session.totalFrames, fps, average, render, readback, ffmpeg)
 	}
 
 	private fun nanosPerTick(): Long {
@@ -781,18 +787,55 @@ object Export {
 			if (session.captured == 0) session.firstCapture = start
 			reclaim(session)
 			collect(session, 0)
-			// Never wait for the encoder or a GPU fence on the render thread. Keep
-			// this exact export timestamp armed and retry on the next client frame.
-			if (session.idle.isEmpty()) {
+			val texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture!!
+			val samples = session.settings.blurSamples.coerceAtLeast(1)
+			val sampleIndex = session.frame % samples
+			val needsReadback =
+				//? if <1.21.11 {
+				samples == 1 || sampleIndex == samples - 1
+				//?} else {
+				true
+				//?}
+			if (needsReadback && session.idle.isEmpty()) {
 				session.readbackNanos += System.nanoTime() - start
 				return false
 			}
-
+			val blurredTexture: Int? =
+				//? if <1.21.11 {
+				if (samples > 1) PreviewBlurRenderer.accumulateMotionBlur(
+					texture,
+					session.settings.width,
+					session.settings.height,
+					sampleIndex,
+					samples,
+					session.settings.shutter,
+				) else null
+				//?} else {
+				null
+				//?}
+			if (samples > 1 && blurredTexture == null) {
+				//? if <1.21.11 {
+				session.readbackNanos += System.nanoTime() - start
+				return true
+				//?}
+			}
 			val slot = session.idle.removeFirst()
 			val encoder = GlDevice.createCommandEncoder()
-			val texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture!!
 			if (session.nv12 != null) {
-				session.nv12.convert(texture, slot.buffer)
+				if (blurredTexture == null) session.nv12.convert(texture, slot.buffer)
+				else {
+					//? if <1.21.11 {
+					session.nv12.convertTextureId(blurredTexture, slot.buffer)
+					//?} else {
+					session.nv12.convert(texture, slot.buffer)
+					//?}
+				}
+			} else if (blurredTexture != null) {
+				//? if <1.21.11 {
+				PreviewBlurRenderer.readAccumulation(slot.buffer, session.settings.width, session.settings.height)
+				//?} else {
+				encoder.copyTextureToBuffer(texture, slot.buffer, 0, Runnable {}, 0)
+				//?}
 			} else {
 				//? if >=26.4 {
 				/*encoder.copyTextureToBuffer(texture, slot.buffer, 0L, 0)
@@ -843,7 +886,7 @@ object Export {
 			collect(session, 0)
 			// Do not block Minecraft's render thread waiting for GPU fences or
 			// FFmpeg stdin. Poll until every frame has reached the writer thread.
-			if (session.captured < session.renderFrames || session.writer.isAlive) return
+			if (session.captured < session.outputFrames || session.writer.isAlive) return
 			session.waiting = false
 			session.backpressured = false
 			finalizingSession = session
@@ -869,7 +912,7 @@ object Export {
 		try {
 			val stdin = session.process.outputStream
 			val chunk = ByteArray(WRITE_CHUNK)
-			repeat(session.renderFrames) {
+			repeat(session.outputFrames) {
 				val slot = session.queue.take()
 				val data = slot.data!!.duplicate().clear()
 				while (data.hasRemaining()) {
@@ -1002,7 +1045,7 @@ object Export {
 	private fun restore(session: Session) {
 		capturingFrame = false
 		closeControls()
-		lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, (session.captured / session.settings.blurSamples.coerceAtLeast(1)).coerceAtMost(session.totalFrames), 0.0, null, "Finalizing MP4...", false, false)
+		lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.captured.coerceAtMost(session.totalFrames), 0.0, null, "Finalizing MP4...", false, false)
 		session.armed = false
 		session.ticking = false
 		session.pendingTicks = 0
@@ -1096,7 +1139,14 @@ object Export {
 		var data: ByteBuffer? = null
 	}
 
-	private class Session(val settings: ExportSettings, val totalFrames: Int, startTick: Int, val ffmpeg: Path, val nv12: Nv12Converter?) {
+	private class Session(
+		val settings: ExportSettings,
+		val totalFrames: Int,
+		startTick: Int,
+		val ffmpeg: Path,
+		val nv12: Nv12Converter?,
+		gpuMotionBlur: Boolean,
+	) {
 		private val stem = run {
 			val base = "keyframe-${Util.getFilenameFormattedDateTime()}"
 			generateSequence(1) { it + 1 }
@@ -1117,7 +1167,8 @@ object Export {
 		val trackOut: Map<String, FileChannel> = trackPcm.mapValues { FileChannel.open(it.value, StandardOpenOption.CREATE, StandardOpenOption.WRITE) }
 		val pixels = ByteArray(settings.width * settings.height * 4)
 		val frameBytes = if (nv12 != null) settings.width * settings.height * 3 / 2 else pixels.size
-		val process = launch(Ffmpeg.videoCommand(ffmpeg, settings, video, nv12 != null, totalFrames), log)
+		private val videoSettings = settings.copy(blurSamples = if (gpuMotionBlur) 1 else settings.blurSamples)
+		val process = launch(Ffmpeg.videoCommand(ffmpeg, videoSettings, video, nv12 != null, totalFrames), log)
 		val idle = ArrayDeque<Readback>()
 		val inFlight = ArrayDeque<Readback>()
 		val slots = mutableListOf<Readback>()
@@ -1138,6 +1189,7 @@ object Export {
 
 		val schedule = TickSchedule(settings.renderFps)
 		val renderFrames = totalFrames * settings.blurSamples
+		val outputFrames = totalFrames
 		val firstFrame = -preRollFrames(startTick, settings.renderFps)
 		var frame = firstFrame
 		var pendingTicks = 0

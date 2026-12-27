@@ -105,6 +105,13 @@ class TimelineTest {
 	}
 
 	@Test
+	fun playbackSpeedAnchorPreservesTimelinePosition() {
+		assertEquals(120, anchoredTimelineTime(120, 180, 180, 0.25f))
+		assertEquals(124, anchoredTimelineTime(120, 180, 181, 0.25f))
+		assertEquals(120, anchoredTimelineTime(120, 180, 181, 4f))
+	}
+
+	@Test
 	fun splitOnAFastClipCutsAtTheSourceTick() {
 		val fast = a.copy(speed = 2f, fadeIn = 10, fadeOut = 10, crossfade = 20)
 		val (left, right) = split(listOf(fast), 10)

@@ -429,6 +429,8 @@ class FfmpegTest {
 	fun `motion blur renders faster and keeps one blended frame per sample group`() {
 		val blurred = settings().copy(blurSamples = 8, shutter = 0.5f)
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), blurred, Path.of("out.mkv"), nv12 = true).joinToString(" ")
+		assertEquals(6, motionBlurSampleCount(12, 0.5f))
+		assertEquals(3, motionBlurSampleCount(12, 0.25f))
 		assertContains(command, "-f rawvideo -s 1920x1080 -r 480 ")
 		assertContains(command, "-vf tmix=frames=4,select=not(mod(n+1\\,8)),setpts=N/60/TB,format=yuv420p -r 60 -c:v libx264 ")
 		assertContains(command, "-fps_mode cfr")

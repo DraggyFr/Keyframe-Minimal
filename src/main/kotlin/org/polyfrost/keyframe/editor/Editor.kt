@@ -90,9 +90,11 @@ data class ContextMenu(val x: Float, val y: Float, val clip: Int?, val title: In
 data class KeyRef(val clip: Int, val key: Int)
 
 private data class EditorPrefs(val names: Map<String, String> = emptyMap(), val starred: List<String>? = null, val project: String? = null, val timelineHeightDp: Float = 220f)
+private data class PlaybackSpeedAnchor(val clipIndex: Int, val timelineTime: Int, val sourceTime: Int)
 
 private const val DEFAULT_PROJECT = "Untitled"
 private const val IMPORT_DECODE_WEIGHT = 0.5f
+private const val IMPORT_COMPLETE_HOLD_NANOS = 300_000_000L
 internal const val NAME_UNSAFE = "<>:\"/\\|?*"
 
 enum class LibraryTab(val title: String) {
@@ -172,6 +174,7 @@ object Editor {
 	private var preloadBakeLastProgress = 0f
 	private var preloadBakeLastProgressAt = 0L
 	private var preloadFinishPending = false
+	private var preloadFinishAtNanos = 0L
 	internal val bakingCheckpoints: Boolean get() = preloading && preloadDecodeComplete
 	private var selectedClip by mutableStateOf<Int?>(null)
 	private var selectedTitleIndex by mutableStateOf<Int?>(null)
@@ -260,6 +263,7 @@ object Editor {
 		private set
 	var playbackRate by mutableFloatStateOf(1f)
 		private set
+	private var playbackSpeedAnchor: PlaybackSpeedAnchor? = null
 	var magnet by mutableStateOf(true)
 	var zoomCenterRequested by mutableStateOf(false)
 		private set
@@ -470,7 +474,13 @@ object Editor {
 		if (away) return comeBack()
 		if (preloading) {
 			if (preloadFinishPending) {
+				if (System.nanoTime() - preloadFinishAtNanos < IMPORT_COMPLETE_HOLD_NANOS) {
+					waiting = false
+					live = Keyframe.previewing
+					return
+				}
 				preloadFinishPending = false
+				preloadFinishAtNanos = 0L
 				preloading = false
 				preloadProgress = null
 				preloadStatus = "Decoding replay data"
@@ -591,7 +601,12 @@ object Editor {
 		val clip = clips.getOrNull(playingIndex) ?: return play(false)
 		val start = startTime(clips, playingIndex)
 		val next = if (playingIndex < clips.lastIndex) startTime(clips, playingIndex + 1) else Int.MAX_VALUE
-		val time = start + clip.timelineOffset(Keyframe.tick)
+		val anchor = playbackSpeedAnchor?.takeIf { it.clipIndex == playingIndex }
+		val time = if (anchor != null) {
+			anchoredTimelineTime(anchor.timelineTime, anchor.sourceTime, Keyframe.tick, clip.speed)
+		} else {
+			start + clip.timelineOffset(Keyframe.tick)
+		}
 		when {
 			Keyframe.tick < clip.end && time < next -> playhead = time
 			playingIndex < clips.lastIndex -> {
@@ -629,6 +644,7 @@ object Editor {
 	fun stop() {
 		reversing = false
 		speed = 1
+		playbackSpeedAnchor = null
 		play(false)
 	}
 
@@ -637,8 +653,18 @@ object Editor {
 		val current = clips.getOrNull(activeIndex)?.speed ?: playbackRate
 		val index = SPEEDS.indexOf(current).takeIf { it >= 0 } ?: SPEEDS.indexOf(1f)
 		val next = SPEEDS[if (reverse) Math.floorMod(index - 1, SPEEDS.size) else (index + 1) % SPEEDS.size]
+		val timelineTime = playhead
+		val keepPreview = activeIndex in clips.indices &&
+			Keyframe.previewing &&
+			activeIndex == playingIndex &&
+			previewFile == Recorder.replayFile(clips[activeIndex].file)
+		playbackSpeedAnchor = if (keepPreview) PlaybackSpeedAnchor(activeIndex, timelineTime, Keyframe.tick) else null
 		playbackRate = next
-		if (activeIndex in clips.indices) changeClip(activeIndex) { it.copy(speed = next) }
+		if (activeIndex in clips.indices) {
+			val updated = clips.toMutableList().apply { this[activeIndex] = this[activeIndex].copy(speed = next) }
+			commit(project.copy(clips = updated), seekAfter = !keepPreview)
+		}
+		movePlayhead(timelineTime)
 		Keyframe.clipSpeed = next
 		Keyframe.playbackRate = 1f
 	}
@@ -714,6 +740,7 @@ object Editor {
 	}
 
 	fun seek(time: Int) {
+		playbackSpeedAnchor = null
 		if (preloading) {
 			scrubbing = false
 			movePlayhead(time)
@@ -1025,6 +1052,7 @@ object Editor {
 		preloadProgress = 1f
 		preloadStatus = "Checkpoint cache ready"
 		preloadFinishPending = true
+		preloadFinishAtNanos = System.nanoTime()
 		preloadingClips = null
 		preloadInfos = emptyList()
 		preloadDecodeComplete = false
@@ -1362,7 +1390,7 @@ object Editor {
 
 	private fun commitClips(next: List<TimelineClip>) = commit(project.copy(clips = next))
 
-	private fun commit(next: Project) {
+	private fun commit(next: Project, seekAfter: Boolean = true) {
 		if (next == project) return
 		if (next.clips.isEmpty() && clips.isNotEmpty() && Keyframe.active) {
 			Keyframe.stop(EditorScreen())
@@ -1374,7 +1402,7 @@ object Editor {
 		project = next
 		marked = emptySet()
 		afterEdit()
-		seek(playhead)
+		if (seekAfter) seek(playhead)
 	}
 
 	private fun afterEdit() {
@@ -1554,9 +1582,11 @@ object Editor {
 	}
 
 	fun updateTimelineHeightDp(value: Float) {
-		timelineHeightDp = value.coerceAtLeast(112f)
+		timelineHeightDp = value.takeIf { it.isFinite() }?.coerceAtLeast(112f) ?: 220f
 		savePrefs()
 	}
+
+	fun persistTimelineHeightDp() = savePrefs()
 
 	private fun savePrefs() = save(prefsFile, EditorPrefs(names.toMap(), starred.toList(), projectName, timelineHeightDp))
 

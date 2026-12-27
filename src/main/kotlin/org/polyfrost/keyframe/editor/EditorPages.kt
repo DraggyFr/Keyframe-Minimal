@@ -114,9 +114,14 @@ internal fun EditorPages() {
 					Label("Library", Modifier.padding(bottom = PANEL_GAP), size = 15.sp, weight = FontWeight.SemiBold)
 					RecordingList()
 				}
-				if (!exporting) ResizeDivider(vertical = true) { delta ->
-					val change = with(density) { delta.toDp() }
-					libraryWidthOverride = (recordingsWidth + change).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
+				if (!exporting) {
+					ResizeDivider(
+						vertical = true,
+						onDelta = { delta ->
+							val change = with(density) { delta.toDp() }
+							libraryWidthOverride = (recordingsWidth + change).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
+						},
+					)
 				}
 				PreviewArea(Modifier.weight(1f).fillMaxHeight())
 				SlidePane(exporting, videoWidth, Alignment.Start) {
@@ -124,10 +129,14 @@ internal fun EditorPages() {
 					ExportFooter()
 				}
 			}
-			ResizeDivider(vertical = false) { delta ->
-				val change = with(density) { delta.toDp() }
-				Editor.updateTimelineHeightDp((boundedTimelineHeight - change).coerceIn(112.dp, maxTimelineHeight).value)
-			}
+			ResizeDivider(
+				vertical = false,
+				onDelta = { delta ->
+					val change = with(density) { delta.toDp() }
+					Editor.updateTimelineHeightDp((boundedTimelineHeight - change).coerceIn(112.dp, maxTimelineHeight).value)
+				},
+				onDragStopped = Editor::persistTimelineHeightDp,
+			)
 			TimelinePane(exporting, boundedTimelineHeight)
 		}
 	}
@@ -341,7 +350,7 @@ private fun TimelinePane(exporting: Boolean, normalHeight: Dp) {
 }
 
 @Composable
-private fun ResizeDivider(vertical: Boolean, onDelta: (Float) -> Unit) {
+private fun ResizeDivider(vertical: Boolean, onDelta: (Float) -> Unit, onDragStopped: () -> Unit = {}) {
 	val theme = OneConfigTheme.current
 	val modifier = if (vertical) Modifier.width(6.dp).fillMaxHeight() else Modifier.fillMaxWidth().height(6.dp)
 	Box(
@@ -350,6 +359,7 @@ private fun ResizeDivider(vertical: Boolean, onDelta: (Float) -> Unit) {
 			.draggable(
 				orientation = if (vertical) Orientation.Horizontal else Orientation.Vertical,
 				state = rememberDraggableState(onDelta),
+				onDragStopped = { onDragStopped() },
 			),
 		contentAlignment = Alignment.Center,
 	) {

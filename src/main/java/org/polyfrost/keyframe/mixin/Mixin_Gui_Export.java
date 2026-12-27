@@ -71,7 +71,7 @@ public abstract class Mixin_Gui_Export {
 		// The editor is the export control surface while a replay is rendered
 		// with the free camera. Keep that one screen visible, but capture the
 		// clean frame immediately before it is drawn (see below).
-		return ScreenReplay.INSTANCE.showsReplayedScreen() || (Export.getActive() && screen instanceof EditorScreen);
+		return ScreenReplay.INSTANCE.showsReplayedScreen(screen) || (Export.getActive() && screen instanceof EditorScreen);
 	}
 
 }

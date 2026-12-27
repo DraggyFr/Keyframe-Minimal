@@ -952,7 +952,7 @@ abstract class KeyframeCore {
 			return false
 		}
 		if (screen is ComposeScreen && screen !is EditorScreen) Editor.stepAside()
-		if (!previewing || Editor.away || screen is EditorScreen) return true
+		if ((!previewing && !exporting) || Editor.away || screen is EditorScreen) return true
 		if (screen is LevelLoadingScreen) return !hidesLoadingScreen
 		ScreenReplay.adopt(screen)
 		if (Minecraft.getInstance().gui.screen() !is EditorScreen) Minecraft.getInstance().gui.setScreen(EditorScreen())
