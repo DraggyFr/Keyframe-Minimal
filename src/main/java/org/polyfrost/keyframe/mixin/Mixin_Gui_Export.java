@@ -84,7 +84,12 @@ public abstract class Mixin_Gui_Export {
 	)
 	private void keyframe$captureBeforeEditorOverlay(CallbackInfo ci) {
 		if (Export.getActive() && Minecraft.getInstance().screen instanceof EditorScreen) {
-			Export.captureBeforeEditorOverlay();
+			Export.beginCaptureFrame();
+			try {
+				Export.captureBeforeEditorOverlay();
+			} finally {
+				Export.endCaptureFrame();
+			}
 		}
 	}
 	//?}

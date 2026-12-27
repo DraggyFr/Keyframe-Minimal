@@ -43,6 +43,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,8 +68,10 @@ import org.polyfrost.oneconfig.api.ui.v1.components.rememberInteractionSource
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 
 private val BAR_HEIGHT = 48.dp
-private val TIMELINE_HEIGHT = 180.dp
-private val TRACK_HEIGHT = 120.dp
+private val TIMELINE_HEIGHT = 220.dp
+private val TRACK_HEIGHT = 148.dp
+private val TIMELINE_DIVIDER_HEIGHT = 6.dp
+private val MIN_PREVIEW_HEIGHT = 100.dp
 private val INSPECTOR_WIDTH = 248.dp
 private val MIN_RECORDINGS_WIDTH = 264.dp
 private val MIN_VIDEO_WIDTH = 220.dp
@@ -96,7 +100,9 @@ internal fun EditorPages() {
 		val availableHeight = maxHeight
 		var libraryWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		var inspectorWidthOverride by remember { mutableStateOf<Dp?>(null) }
-		var timelineHeight by remember { mutableStateOf(TIMELINE_HEIGHT) }
+		val maxTimelineHeight = (availableHeight - BAR_HEIGHT - 1.dp - TIMELINE_DIVIDER_HEIGHT - MIN_PREVIEW_HEIGHT).coerceAtLeast(112.dp)
+		var timelineHeight by remember { mutableStateOf(TIMELINE_HEIGHT.coerceAtMost(maxTimelineHeight)) }
+		val boundedTimelineHeight = timelineHeight.coerceIn(112.dp, maxTimelineHeight)
 		val paneWidth = { bottom: Dp, min: Dp ->
 			val stageHeight = maxHeight - BAR_HEIGHT - bottom - 2.dp
 			val frameWidth = stageHeight * WIDE_ASPECT
@@ -132,11 +138,11 @@ internal fun EditorPages() {
 			}
 			ResizeDivider(vertical = false) { delta ->
 				val change = with(density) { delta.toDp() }
-				timelineHeight = (timelineHeight - change).coerceIn(112.dp, maxOf(112.dp, availableHeight - BAR_HEIGHT - 100.dp))
+				timelineHeight = (boundedTimelineHeight - change).coerceIn(112.dp, maxTimelineHeight)
 			}
-			TimelinePane(exporting, timelineHeight)
+			TimelinePane(exporting, boundedTimelineHeight)
 		}
-		if (EditorExport.overlayVisible()) exportStatus?.let { ExportStatusPanel(it) }
+		if (EditorExport.overlayVisible() && !Export.isCapturingFrame) exportStatus?.let { ExportStatusPanel(it) }
 	}
 }
 
@@ -150,7 +156,16 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 	val cardWidth = with(density) { (windowSize.width.toDp() - 32.dp).coerceAtMost(420.dp).coerceAtLeast(240.dp) }
 	val progress = status.progress.coerceIn(0f, 1f)
 	Box(
-		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 1f)),
+		Modifier.fillMaxSize()
+			.background(theme.pageBackground.copy(alpha = 1f))
+			.pointerInput(Unit) {
+				awaitPointerEventScope {
+					while (true) {
+						val event = awaitPointerEvent(PointerEventPass.Final)
+						event.changes.forEach { it.consume() }
+					}
+				}
+			},
 		contentAlignment = Alignment.Center,
 	) {
 		Column(

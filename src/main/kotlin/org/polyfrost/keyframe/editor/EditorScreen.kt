@@ -123,6 +123,7 @@ import org.polyfrost.keyframe.compat.scale
 *///?}
 //? if <26.2
 import org.polyfrost.keyframe.compat.setScreen
+import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.export.PreviewFrame
 import org.polyfrost.keyframe.export.PreviewTexture
 import org.polyfrost.keyframe.playback.FlyInput
@@ -236,14 +237,17 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 
 	@Composable
 	override fun compose() {
+		if (Export.isCapturingFrame) return
 		ProvideOneConfigTheme {
 			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible()) 1f else BACKDROP_ALPHA)
 			Box(Modifier.fillMaxSize()) {
 				EditorPages()
-				Editor.menu?.let { ContextMenuLayer(it) }
-				Crossfade(Editor.deleting, animationSpec = tween(FADE_MILLIS)) { if (it != null) DeleteDialog(it) }
-				if (Editor.shortcuts) ShortcutsDialog { Editor.shortcuts = false }
-				if (Editor.preloading) ImportStatusPanel()
+				if (!EditorExport.overlayVisible()) {
+					Editor.menu?.let { ContextMenuLayer(it) }
+					Crossfade(Editor.deleting, animationSpec = tween(FADE_MILLIS)) { if (it != null) DeleteDialog(it) }
+					if (Editor.shortcuts) ShortcutsDialog { Editor.shortcuts = false }
+					if (Editor.preloading) ImportStatusPanel()
+				}
 			}
 		}
 	}
@@ -296,6 +300,7 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 	//?}
 
 	override fun handleKeyPressed(key: Int, modifiers: Int): Boolean {
+		if (EditorExport.overlayVisible()) return true
 		if (key == InputConstants.KEY_ESCAPE && Editor.preloading) {
 			Editor.cancelImport()
 			Editor.close()

@@ -138,6 +138,18 @@ object Export {
 	private var paused = false
 
 	@Volatile
+	private var pausedProgress: ExportProgressSnapshot? = null
+
+	@Volatile
+	private var capturingFrame = false
+
+	@Volatile
+	private var finalizingSession: Session? = null
+
+	@Volatile
+	private var startGeneration = 0L
+
+	@Volatile
 	private var lastProgress: ExportProgressSnapshot? = null
 
 	@Volatile
@@ -152,6 +164,9 @@ object Export {
 
 	@JvmStatic
 	val active: Boolean get() = session != null
+
+	@JvmStatic
+	val isCapturingFrame: Boolean get() = capturingFrame
 
 	val ticking: Boolean get() = session?.ticking == true
 
@@ -172,6 +187,10 @@ object Export {
 		}
 		busy = true
 		paused = false
+		pausedProgress = null
+		capturingFrame = false
+		finalizingSession = null
+		val generationId = ++startGeneration
 		lastOutput = null
 		lastProgress = ExportProgressSnapshot(0, totalFrames, 0, 0.0, null, "Preparing...", false, false)
 
@@ -188,25 +207,34 @@ object Export {
 				val ffmpeg = Ffmpeg.resolve(settings.ffmpegPath, ffmpegInstallRoot)
 				Files.createDirectories(settings.outputDir)
 				val session = Session(settings.withBestEncoder(ffmpeg), totalFrames, startTick, ffmpeg, nv12)
-				mc.execute { begin(session) }
+				mc.execute {
+					if (generationId == startGeneration && busy) begin(session)
+					else discard(session)
+				}
 			} catch (e: Exception) {
-				mc.execute { nv12?.close() }
-				done("Export failed: ${e.message ?: e}")
+				mc.execute {
+					nv12?.close()
+					if (generationId == startGeneration && busy) done("Export failed: ${e.message ?: e}")
+				}
 			} catch (e: OutOfMemoryError) {
-				mc.execute { nv12?.close() }
-				done("Export failed: not enough memory for ${settings.width}x${settings.height}")
+				mc.execute {
+					nv12?.close()
+					if (generationId == startGeneration && busy) done("Export failed: not enough memory for ${settings.width}x${settings.height}")
+				}
 			}
 		}
 	}
 
 	fun pause() {
-		if (!busy || session == null) return
+		if (!busy || session == null || paused) return
+		pausedProgress = progressSnapshot()
 		paused = true
 	}
 
 	fun resume() {
-		if (!busy) return
+		if (!busy || !paused) return
 		paused = false
+		pausedProgress = null
 	}
 
 	fun togglePause() {
@@ -216,6 +244,7 @@ object Export {
 	fun isPaused(): Boolean = paused
 
 	fun progressSnapshot(): ExportProgressSnapshot? {
+		if (paused) return pausedProgress?.copy(message = "Paused", paused = true)
 		val active = session
 		if (active == null) return lastProgress?.takeIf { busy || it.complete }
 		val samples = active.settings.blurSamples.coerceAtLeast(1)
@@ -237,22 +266,81 @@ object Export {
 
 	private fun closeControls() {
 		paused = false
+		pausedProgress = null
+	}
+
+	@JvmStatic
+	fun beginCaptureFrame() {
+		capturingFrame = true
+	}
+
+	@JvmStatic
+	fun endCaptureFrame() {
+		capturingFrame = false
 	}
 
 	fun cancel() {
-		val session = session
-		if (session == null) {
-			child?.destroyForcibly()
+		startGeneration++
+		val activeSession = session
+		if (activeSession == null) {
+			finalizingSession?.let {
+				cancelFinalizing(it)
+				return
+			}
+			child?.let { process -> runCatching { process.destroyForcibly().waitFor() } }
+			child = null
 			busy = false
 			lastProgress = null
 			lastOutput = null
+			capturingFrame = false
 			closeControls()
 			return
 		}
-		stopWriter(session)
-		restore(session)
-		discard(session)
+		activeSession.cancelled = true
+		stopWriter(activeSession)
+		restore(activeSession)
+		discard(activeSession)
+		finalizingSession = null
+		child = null
 		done("Export cancelled", notify = false)
+		lastProgress = null
+		lastOutput = null
+		capturingFrame = false
+	}
+
+	private fun cancelFinalizing(active: Session) {
+		val alreadyPublished = synchronized(active) {
+			if (active.completed) true else {
+				active.cancelled = true
+				false
+			}
+		}
+		if (alreadyPublished) {
+			runCatching { Files.deleteIfExists(active.output) }
+			if (lastOutput == active.output) lastOutput = null
+			if (finalizingSession === active) finalizingSession = null
+			child = null
+			busy = false
+			lastProgress = null
+			closeControls()
+			return
+		}
+		active.muxProcess?.let { process -> runCatching { process.destroyForcibly().waitFor() } }
+		runCatching { active.process.destroyForcibly().waitFor() }
+		active.writer.interrupt()
+		if (active.writer.isAlive) runCatching { active.writer.join() }
+		runCatching {
+			deleteTemps(active)
+			Files.deleteIfExists(active.output)
+			Files.deleteIfExists(active.log)
+		}
+		if (finalizingSession === active) finalizingSession = null
+		child = null
+		busy = false
+		lastProgress = null
+		lastOutput = null
+		capturingFrame = false
+		closeControls()
 	}
 
 	@JvmStatic
@@ -579,36 +667,42 @@ object Export {
 	}
 
 	private fun capture(session: Session): Boolean {
-		session.writeFailure?.let { throw it }
-		val start = System.nanoTime()
-		if (session.captured == 0) session.firstCapture = start
-		reclaim(session)
-		collect(session, 0)
-		// Never wait for the encoder or a GPU fence on the render thread. Keep
-		// this exact export timestamp armed and retry on the next client frame.
-		if (session.idle.isEmpty()) {
-			session.readbackNanos += System.nanoTime() - start
-			return false
-		}
+		val previousCaptureState = capturingFrame
+		capturingFrame = true
+		try {
+			session.writeFailure?.let { throw it }
+			val start = System.nanoTime()
+			if (session.captured == 0) session.firstCapture = start
+			reclaim(session)
+			collect(session, 0)
+			// Never wait for the encoder or a GPU fence on the render thread. Keep
+			// this exact export timestamp armed and retry on the next client frame.
+			if (session.idle.isEmpty()) {
+				session.readbackNanos += System.nanoTime() - start
+				return false
+			}
 
-		val slot = session.idle.removeFirst()
-		val encoder = GlDevice.createCommandEncoder()
-		val texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture!!
-		if (session.nv12 != null) {
-			session.nv12.convert(texture, slot.buffer)
-		} else {
-			//? if >=26.4 {
-			/*encoder.copyTextureToBuffer(texture, slot.buffer, 0L, 0)
-			*///?} elif >=1.21.11 {
-			/*encoder.copyTextureToBuffer(texture, slot.buffer, 0L, Runnable {}, 0)
-			*///?} else
-			encoder.copyTextureToBuffer(texture, slot.buffer, 0, Runnable {}, 0)
+			val slot = session.idle.removeFirst()
+			val encoder = GlDevice.createCommandEncoder()
+			val texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture!!
+			if (session.nv12 != null) {
+				session.nv12.convert(texture, slot.buffer)
+			} else {
+				//? if >=26.4 {
+				/*encoder.copyTextureToBuffer(texture, slot.buffer, 0L, 0)
+				*///?} elif >=1.21.11 {
+				/*encoder.copyTextureToBuffer(texture, slot.buffer, 0L, Runnable {}, 0)
+				*///?} else
+				encoder.copyTextureToBuffer(texture, slot.buffer, 0, Runnable {}, 0)
+			}
+			slot.fence = encoder.createFence()
+			session.inFlight.addLast(slot)
+			session.readbackNanos += System.nanoTime() - start
+			collect(session, 0)
+			return true
+		} finally {
+			capturingFrame = previousCaptureState
 		}
-		slot.fence = encoder.createFence()
-		session.inFlight.addLast(slot)
-		session.readbackNanos += System.nanoTime() - start
-		collect(session, 0)
-		return true
 	}
 
 	private fun collect(session: Session, blockingWaits: Int) {
@@ -644,6 +738,7 @@ object Export {
 			// Do not block Minecraft's render thread waiting for GPU fences or
 			// FFmpeg stdin. Poll until every frame has reached the writer thread.
 			if (session.captured < session.renderFrames || session.writer.isAlive) return
+			finalizingSession = session
 			restore(session)
 			thread(name = "Keyframe Export", isDaemon = true) { encode(session) }
 		} catch (e: Exception) {
@@ -685,9 +780,11 @@ object Export {
 	private fun encode(session: Session) {
 		try {
 			session.writer.join()
+			if (session.cancelled) return cancelFinalizing(session)
 			session.writeFailure?.let { throw it }
 			session.process.outputStream.close()
 			val videoExit = session.process.waitFor()
+			if (session.cancelled) return cancelFinalizing(session)
 			if (videoExit != 0) {
 				failed(session, "ffmpeg exited with code $videoExit")
 				return
@@ -697,15 +794,27 @@ object Export {
 			session.trackOut.values.forEach(FileChannel::close)
 			val pcm = session.pcm.takeIf { session.settings.audio }
 			val tracks = session.settings.tracks.mapNotNull { session.trackPcm[it] }
-			val mux = launch(Ffmpeg.muxCommand(session.ffmpeg, session.video, pcm, session.settings, session.muxed, session.totalFrames, tracks), session.log)
+			val mux = synchronized(session) {
+				if (session.cancelled) null else launch(Ffmpeg.muxCommand(session.ffmpeg, session.video, pcm, session.settings, session.muxed, session.totalFrames, tracks), session.log)
+					.also { session.muxProcess = it }
+			} ?: return cancelFinalizing(session)
 			mux.outputStream.close()
 			val muxExit = mux.waitFor()
+			session.muxProcess = null
+			if (session.cancelled) return cancelFinalizing(session)
 			if (muxExit != 0) {
 				failed(session, "ffmpeg exited with code $muxExit")
 				return
 			}
 
-			Files.move(session.muxed, session.output, StandardCopyOption.ATOMIC_MOVE)
+			val published = synchronized(session) {
+				if (session.cancelled) false else {
+					Files.move(session.muxed, session.output, StandardCopyOption.ATOMIC_MOVE)
+					session.completed = true
+					true
+				}
+			}
+			if (!published) return cancelFinalizing(session)
 			lastOutput = session.output
 			val duration = ((System.nanoTime() - session.firstCapture).coerceAtLeast(1L)).toDouble() / NANOS_PER_SECOND
 			lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.totalFrames, session.totalFrames / duration, 0, "Export Complete", false, true)
@@ -723,6 +832,8 @@ object Export {
 				"%.1f".format(session.totalFfmpegNanos / 1e6 / session.totalFrames),
 			)
 			busy = false
+			finalizingSession = null
+			child = null
 			closeControls()
 			LOGGER.info("Exported {}", session.output.fileName)
 		} catch (e: IOException) {
@@ -740,8 +851,11 @@ object Export {
 	}
 
 	private fun failed(session: Session, reason: String) {
+		if (session.cancelled) return cancelFinalizing(session)
 		val tail = logTail(session.log).takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
 		runCatching { deleteTemps(session) }
+		if (finalizingSession === session) finalizingSession = null
+		child = null
 		done("Export failed at frame ${session.frame}: $reason$tail. Log: ${session.log}")
 	}
 
@@ -884,6 +998,14 @@ object Export {
 
 		@Volatile
 		var writeFailure: IOException? = null
+
+		@Volatile
+		var muxProcess: Process? = null
+
+		@Volatile
+		var cancelled = false
+
+		var completed = false
 
 		val schedule = TickSchedule(settings.renderFps)
 		val renderFrames = totalFrames * settings.blurSamples

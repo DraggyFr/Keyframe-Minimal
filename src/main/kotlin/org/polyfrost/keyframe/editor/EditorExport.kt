@@ -70,6 +70,7 @@ object EditorExport {
 
 	internal fun status(): EditorExportStatus? {
 		if (!panelVisible) return null
+		if (userPaused && Export.active && !Export.isPaused()) Export.pause()
 		val active = job ?: return finalStatus
 		val totalFrames = active.clips.sumOf { exportFrames(it.length, active.settings.fps, it.speed) }.coerceAtLeast(1)
 		if (finishing) return EditorExportStatus(1f, totalFrames, totalFrames, 0.0, null, "Finalizing MP4...", userPaused, false)
@@ -99,6 +100,11 @@ object EditorExport {
 
 	fun cancel() {
 		val active = job ?: return
+		synchronized(active) { active.cancelled = true }
+		val finalOutput = active.finalOutput
+		val untrackedOutput = Export.lastOutput?.takeIf {
+			active.next > 0 && active.partFiles.getOrNull(active.next - 1) == null
+		}
 		job = null
 		finishing = false
 		userPaused = false
@@ -110,6 +116,8 @@ object EditorExport {
 		} catch (_: Exception) {
 		}
 		if (Export.busy) Export.cancel()
+		untrackedOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
+		finalOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
 		if (!failedWithLog(active)) clean(active)
 		finalStatus = null
 		panelVisible = false
@@ -212,6 +220,7 @@ object EditorExport {
 		val mc = Minecraft.getInstance()
 		val parts = job.clips.indices.map { partFile(job, it) ?: return abort(job) }
 		val output = outputFile(settings.outputDir, job.stem, settings.container.extension)
+		job.finalOutput = output
 		if (parts.size == 1) {
 			try {
 				Files.move(parts.single(), output, StandardCopyOption.ATOMIC_MOVE)
@@ -283,8 +292,16 @@ object EditorExport {
 			val exit = process.waitFor()
 			if (exit != 0) Files.readString(log).trim().ifEmpty { "ffmpeg exited with code $exit" }
 			else {
-				Files.move(joined, output, StandardCopyOption.ATOMIC_MOVE)
-				null
+				val published = synchronized(job) {
+					if (job.cancelled) false else {
+						Files.move(joined, output, StandardCopyOption.ATOMIC_MOVE)
+						true
+					}
+				}
+				if (published) null else {
+					Files.deleteIfExists(joined)
+					"cancelled"
+				}
 			}
 		} finally {
 			job.process = null
@@ -322,5 +339,7 @@ object EditorExport {
 		val partFiles: MutableList<Path?> = MutableList(clips.size) { null }
 		@Volatile var process: Process? = null
 		var next = 0
+		@Volatile var cancelled = false
+		@Volatile var finalOutput: Path? = null
 	}
 }
