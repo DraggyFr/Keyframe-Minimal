@@ -127,10 +127,6 @@ private fun ClipInspector(index: Int, clip: TimelineClip) {
 	val info = Editor.info(clip)
 	Label(info?.let(Editor::label) ?: clip.file, color = muted(), size = 12.sp)
 	Label("${formatTimecode(clip.duration)} long", color = muted(), size = 11.sp)
-	SmallHeading("Speed")
-	ChipRow {
-		SPEEDS.forEach { speed -> Chip(formatSpeed(speed), clip.speed == speed, { Editor.changeClip(index) { it.copy(speed = speed) } }) }
-	}
 	SmallHeading("Fade in")
 	FadeChips(clip.fadeIn) { ticks -> Editor.changeClip(index) { it.copy(fadeIn = ticks) } }
 	SmallHeading("Fade out")

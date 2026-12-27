@@ -50,6 +50,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.sp
 import net.minecraft.client.Minecraft
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
+import net.minecraft.sounds.SoundEvents
 import org.polyfrost.keyframe.compat.videoOptionsScreen
 import org.polyfrost.keyframe.export.Export
 import kotlinx.coroutines.delay
@@ -92,8 +94,7 @@ internal fun EditorPages() {
 		var libraryWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		var inspectorWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		val maxTimelineHeight = (availableHeight - BAR_HEIGHT - 1.dp - TIMELINE_DIVIDER_HEIGHT - MIN_PREVIEW_HEIGHT).coerceAtLeast(112.dp)
-		var timelineHeight by remember { mutableStateOf(TIMELINE_HEIGHT.coerceAtMost(maxTimelineHeight)) }
-		val boundedTimelineHeight = timelineHeight.coerceIn(112.dp, maxTimelineHeight)
+		val boundedTimelineHeight = Editor.timelineHeightDp.dp.coerceIn(112.dp, maxTimelineHeight)
 		val paneWidth = { bottom: Dp, min: Dp ->
 			val stageHeight = maxHeight - BAR_HEIGHT - bottom - 2.dp
 			val frameWidth = stageHeight * WIDE_ASPECT
@@ -129,7 +130,7 @@ internal fun EditorPages() {
 			}
 			ResizeDivider(vertical = false) { delta ->
 				val change = with(density) { delta.toDp() }
-				timelineHeight = (boundedTimelineHeight - change).coerceIn(112.dp, maxTimelineHeight)
+				Editor.setTimelineHeightDp((boundedTimelineHeight - change).coerceIn(112.dp, maxTimelineHeight).value)
 			}
 			TimelinePane(exporting, boundedTimelineHeight)
 		}
@@ -193,8 +194,14 @@ private fun ExportStatusPanel() {
 				ActionButton("Open Folder", "folder", Modifier.fillMaxWidth(), primary = true) { Editor.openExportFolder() }
 			} else {
 				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					ActionButton(if (current.paused) "Resume" else "Pause", if (current.paused) "play" else "pause", Modifier.weight(1f)) { EditorExport.togglePause() }
-					ActionButton("Cancel Export", "x", Modifier.weight(1f)) { EditorExport.cancel() }
+					ActionButton(if (current.paused) "Resume" else "Pause", if (current.paused) "play" else "pause", Modifier.weight(1f)) {
+						Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f))
+						EditorExport.togglePause()
+					}
+					ActionButton("Cancel Export", "x", Modifier.weight(1f)) {
+						Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f))
+						EditorExport.cancel()
+					}
 				}
 			}
 		}

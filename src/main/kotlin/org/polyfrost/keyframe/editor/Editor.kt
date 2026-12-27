@@ -36,6 +36,7 @@ import org.polyfrost.keyframe.export.hideHome
 import org.polyfrost.keyframe.playback.FreeCamera
 import org.polyfrost.keyframe.playback.Keyframe
 import org.polyfrost.keyframe.playback.ReplayCheckpointCache
+import org.polyfrost.keyframe.playback.ScreenReplay
 import org.polyfrost.keyframe.playback.LocalEvents
 import org.polyfrost.keyframe.playback.Voice
 import org.polyfrost.keyframe.recording.Clip
@@ -86,7 +87,7 @@ data class ContextMenu(val x: Float, val y: Float, val clip: Int?, val title: In
 
 data class KeyRef(val clip: Int, val key: Int)
 
-private data class EditorPrefs(val names: Map<String, String> = emptyMap(), val starred: List<String>? = null, val project: String? = null)
+private data class EditorPrefs(val names: Map<String, String> = emptyMap(), val starred: List<String>? = null, val project: String? = null, val timelineHeightDp: Float = 220f)
 
 private const val DEFAULT_PROJECT = "Untitled"
 internal const val NAME_UNSAFE = "<>:\"/\\|?*"
@@ -116,6 +117,7 @@ object Editor {
 	private val stamps = HashMap<Path, List<Pair<Long, Long>?>>()
 	private var opened = false
 	private var closing = false
+	private var retainedPreviewOnNextOpen = false
 	var away = false
 		private set
 	private var previewFile: Path? = null
@@ -236,6 +238,8 @@ object Editor {
 	var canRedo by mutableStateOf(false)
 		private set
 	var zoom by mutableFloatStateOf(1f)
+	var timelineHeightDp by mutableFloatStateOf(220f)
+		private set
 	var moreSettings by mutableStateOf(false)
 	var exportPage by mutableStateOf(false)
 	var blade by mutableStateOf(false)
@@ -288,16 +292,24 @@ object Editor {
 
 	fun open() {
 		closing = false
+		val resumePreview = retainedPreviewOnNextOpen && Keyframe.previewing && previewFile != null
 		val fromMainMenu = Minecraft.getInstance().gui.screen() is TitleScreen
-		if (fromMainMenu || !away) {
+		if (!resumePreview && (fromMainMenu || !away)) {
 			opened = false
 			away = false
 			cancelImport()
 			if (Keyframe.active) Keyframe.stop(TitleScreen())
 		}
+		retainedPreviewOnNextOpen = false
+		if (resumePreview) away = false
 		Recorder.finish(wait = false)
 		opened = true
 		load()
+		if (resumePreview) {
+			Keyframe.playing = false
+			ScreenReplay.flush()
+			Keyframe.moveTo(Keyframe.tick)
+		}
 		scanLibrary()
 		probeEncoders()
 		Minecraft.getInstance().gui.setScreen(EditorScreen())
@@ -352,8 +364,25 @@ object Editor {
 	fun close() {
 		if (closing) return
 		closing = true
-		if (preloading || preloadFinishPending || preloadBakingFile != null) cancelImport() else resetImportLifecycle()
 		exportPage = false
+		if (!preloading && Keyframe.previewing && previewFile != null) {
+			// Keep the active world, replay readers and in-memory .kfcache entries
+			// resident while the user visits the title screen.
+			stop()
+			FreeCamera.stopFlying()
+			syncFlying()
+			releaseMouse()
+			opened = false
+			away = true
+			retainedPreviewOnNextOpen = true
+			menu = null
+			selectedKey = null
+			selectedBlur = null
+			KeyframeConfig.save()
+			Minecraft.getInstance().gui.setScreen(TitleScreen())
+			return
+		}
+		if (preloading || preloadFinishPending || preloadBakingFile != null) cancelImport() else resetImportLifecycle()
 		leave()
 		if (Keyframe.active) Keyframe.stop(TitleScreen()) else Minecraft.getInstance().gui.setScreen(TitleScreen())
 	}
@@ -494,8 +523,8 @@ object Editor {
 		}
 		Keyframe.playing = playing && !scrubbing
 		Keyframe.speed = speed
-		Keyframe.playbackRate = playbackRate
-		Keyframe.clipSpeed = clips.getOrNull(playingIndex)?.speed ?: 1f
+		Keyframe.playbackRate = 1f
+		Keyframe.clipSpeed = clips.getOrNull(playingIndex)?.speed ?: playbackRate
 		Voice.volumes = clips.getOrNull(playingIndex)?.volumes.orEmpty()
 		val cameraClip = clips.getOrNull(playingIndex)?.takeIf { detour == null }
 		FreeCamera.load(if (cameraClip == null) emptyList() else linkedCamera(clips, playingIndex), cameraClip?.cameraEase ?: CameraEase.SMOOTH)
@@ -603,11 +632,14 @@ object Editor {
 	}
 
 	fun cyclePlaybackRate(reverse: Boolean = false) {
-		val rates = listOf(0.25f, 0.5f, 1f, 2f, 4f)
-		val index = rates.indexOf(playbackRate).takeIf { it >= 0 } ?: rates.indexOf(1f)
-		val next = if (reverse) Math.floorMod(index - 1, rates.size) else (index + 1) % rates.size
-		playbackRate = rates[next]
-		Keyframe.playbackRate = playbackRate
+		val activeIndex = locate(clips, playhead)?.index?.takeIf { it in clips.indices } ?: playingIndex
+		val current = clips.getOrNull(activeIndex)?.speed ?: playbackRate
+		val index = SPEEDS.indexOf(current).takeIf { it >= 0 } ?: SPEEDS.indexOf(1f)
+		val next = SPEEDS[if (reverse) Math.floorMod(index - 1, SPEEDS.size) else (index + 1) % SPEEDS.size]
+		playbackRate = next
+		if (activeIndex in clips.indices) changeClip(activeIndex) { it.copy(speed = next) }
+		Keyframe.clipSpeed = next
+		Keyframe.playbackRate = 1f
 	}
 
 	fun zoomAroundPlayhead(factor: Float) {
@@ -695,6 +727,7 @@ object Editor {
 		movePlayhead(time)
 		val (index, file, tick) = target() ?: return release()
 		playingIndex = index
+		playbackRate = clips[index].speed
 		show(file, tick)
 	}
 
@@ -1520,7 +1553,12 @@ object Editor {
 		Minecraft.getInstance().execute { scans[path] = file.withClips(file.clips.filter { it.start !in span }) }
 	}
 
-	private fun savePrefs() = save(prefsFile, EditorPrefs(names.toMap(), starred.toList(), projectName))
+	fun setTimelineHeightDp(value: Float) {
+		timelineHeightDp = value.coerceAtLeast(112f)
+		savePrefs()
+	}
+
+	private fun savePrefs() = save(prefsFile, EditorPrefs(names.toMap(), starred.toList(), projectName, timelineHeightDp))
 
 	private fun projectFileOf(name: String): Path = projectsDir.resolve("$name.json")
 
@@ -1669,6 +1707,7 @@ object Editor {
 			val prefs = GSON.fromJson(Files.readString(prefsFile), EditorPrefs::class.java) ?: return null
 			names.clear()
 			names.putAll(prefs.names)
+			timelineHeightDp = prefs.timelineHeightDp.takeIf { it.isFinite() && it >= 112f } ?: 220f
 			starred = prefs.starred.orEmpty().toSet()
 			prefs.project
 		} catch (e: Exception) {

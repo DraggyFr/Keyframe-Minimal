@@ -241,7 +241,7 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 	override fun compose() {
 		if (Export.isCapturingFrame) return
 		ProvideOneConfigTheme {
-			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible()) 1f else BACKDROP_ALPHA)
+			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible() || Editor.preloading) 1f else BACKDROP_ALPHA)
 			Box(Modifier.fillMaxSize()) {
 				if (Editor.preloading && !EditorExport.overlayVisible()) {
 					ImportStatusPanel()
@@ -275,8 +275,8 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 		//?}
 		super.renderBackground(ctx, mouseX, mouseY, tickDelta)
 	//?}
-		ctx.fill(0, 0, width, height, backdrop.toArgb())
-		PreviewFrame.draw(ctx)
+		ctx.fill(0, 0, ctx.guiWidth(), ctx.guiHeight(), backdrop.toArgb())
+		if (!Editor.preloading) PreviewFrame.draw(ctx)
 	}
 
 	override fun onClose() {
