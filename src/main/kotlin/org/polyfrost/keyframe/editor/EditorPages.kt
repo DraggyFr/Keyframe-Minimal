@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.Crossfade
@@ -37,7 +39,9 @@ import androidx.compose.runtime.setValue
 import org.polyfrost.oneconfig.api.ui.v1.components.Select
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
@@ -72,7 +76,6 @@ private val TIMELINE_HEIGHT = 220.dp
 private val TRACK_HEIGHT = 148.dp
 private val TIMELINE_DIVIDER_HEIGHT = 6.dp
 private val MIN_PREVIEW_HEIGHT = 100.dp
-private val INSPECTOR_WIDTH = 248.dp
 private val MIN_RECORDINGS_WIDTH = 264.dp
 private val MIN_VIDEO_WIDTH = 220.dp
 private val TAB_LINE = 2.dp
@@ -92,7 +95,6 @@ internal fun EditorPages() {
 		val availableWidth = maxWidth
 		val availableHeight = maxHeight
 		var libraryWidthOverride by remember { mutableStateOf<Dp?>(null) }
-		var inspectorWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		val maxTimelineHeight = (availableHeight - BAR_HEIGHT - 1.dp - TIMELINE_DIVIDER_HEIGHT - MIN_PREVIEW_HEIGHT).coerceAtLeast(112.dp)
 		val boundedTimelineHeight = Editor.timelineHeightDp.dp.coerceIn(112.dp, maxTimelineHeight)
 		val paneWidth = { bottom: Dp, min: Dp ->
@@ -103,7 +105,6 @@ internal fun EditorPages() {
 		val baseLibraryWidth = paneWidth(TIMELINE_HEIGHT, MIN_RECORDINGS_WIDTH)
 		val maxSideWidth = maxOf(MIN_RECORDINGS_WIDTH, maxWidth * 0.55f)
 		val recordingsWidth = (libraryWidthOverride ?: baseLibraryWidth).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
-		val inspectorWidth = (inspectorWidthOverride ?: INSPECTOR_WIDTH).coerceIn(160.dp, maxOf(160.dp, availableWidth * 0.45f))
 		val videoWidth = paneWidth(BAR_HEIGHT, MIN_VIDEO_WIDTH)
 		Column(Modifier.fillMaxSize().releasesFocus()) {
 			TopBar(exporting)
@@ -118,11 +119,6 @@ internal fun EditorPages() {
 					libraryWidthOverride = (recordingsWidth + change).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
 				}
 				PreviewArea(Modifier.weight(1f).fillMaxHeight())
-				if (!exporting && inspecting) ResizeDivider(vertical = true) { delta ->
-					val change = with(density) { delta.toDp() }
-					inspectorWidthOverride = (inspectorWidth - change).coerceIn(160.dp, maxOf(160.dp, availableWidth * 0.45f))
-				}
-				SlidePane(!exporting && inspecting, inspectorWidth, Alignment.Start) { Inspector() }
 				SlidePane(exporting, videoWidth, Alignment.Start) {
 					VideoSettings(OneConfigTheme.current.sidebarBackground)
 					ExportFooter()
@@ -144,7 +140,7 @@ private fun ExportStatusPanel() {
 	LaunchedEffect(Unit) {
 		while (EditorExport.overlayVisible()) {
 			status = EditorExport.status()
-			delay(250)
+			delay(16)
 		}
 	}
 	val current = status ?: return
@@ -170,7 +166,20 @@ private fun ExportStatusPanel() {
 					weight = FontWeight.SemiBold,
 				)
 				Spacer(Modifier.weight(1f))
-				if (current.complete) ActionButton("X", null) { EditorExport.dismiss() }
+				if (current.complete) {
+					val closeSource = rememberInteractionSource()
+					val hovered by closeSource.collectIsHoveredAsState()
+					val closeBackground by animateColorAsState(if (hovered) Color(0xFFE53935) else Color.Transparent)
+					Box(
+						Modifier.size(22.dp)
+							.clip(RoundedCornerShape(4.dp))
+							.background(closeBackground)
+							.onClick(closeSource, true) { EditorExport.dismiss() },
+						contentAlignment = Alignment.Center,
+					) {
+						Label("X", color = theme.textColor, weight = FontWeight.Medium)
+					}
+				}
 			}
 			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
 				val radius = CornerRadius(size.height / 2f, size.height / 2f)

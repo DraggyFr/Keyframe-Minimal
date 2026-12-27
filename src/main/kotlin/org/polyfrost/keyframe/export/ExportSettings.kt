@@ -45,6 +45,7 @@ data class ExportSettings(
 	val part: String? = null,
 	val quietLeadIn: Boolean = true,
 	val maxFileSizeMb: Int = 0,
+	val muteGameAudio: Boolean = false,
 ) {
 	val renderFps: Int get() = fps * blurSamples
 

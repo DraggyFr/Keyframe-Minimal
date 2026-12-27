@@ -444,7 +444,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 										is Hit.Blur -> dragBlur(hit.index, null, start) { current }
 										is Hit.BlurEdge -> dragBlur(hit.index, hit.atEnd, start) { current }
 										is Hit.CameraKey -> dragKey(hit.ref, start) { current }
-										is Hit.Audio -> Editor.toggleGameAudio()
+										is Hit.Audio -> Editor.toggleGameAudio(hit.index)
 									}
 								}
 							}
@@ -491,7 +491,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 						}
 						drawCrossfades(layout, accent)
 						drawCameraLane(layout, Editor.selectedKey, selection.value, accent, secondary)
-						drawAudioLane(layout, accent, secondary, KeyframeConfig.audio)
+						drawAudioLane(layout, accent, secondary, layout.clips)
 						if (project.range != null) drawExportRange(layout, exportRange(project), accent)
 						band?.let {
 							drawRect(accent.copy(alpha = 0.2f), Offset(it.start, layout.clipTop), Size(it.endInclusive - it.start, layout.videoBottom - layout.clipTop))
@@ -529,7 +529,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 							Color.White, 10.sp, FontWeight.Medium,
 						)
 					}
-					Label(if (KeyframeConfig.audio) "Game Audio · live capture" else "Game Audio · muted", Modifier.offset { IntOffset(6, layout.audioTop.toInt()) }.padding(top = 4.dp), secondary, 9.sp, FontWeight.Medium)
+					Label(if (KeyframeConfig.audio) "Game Audio · click a segment to mute" else "Game Audio · disabled in settings", Modifier.offset { IntOffset(6, layout.audioTop.toInt()) }.padding(top = 4.dp), secondary, 9.sp, FontWeight.Medium)
 					layout.clips.forEachIndexed { index, clip ->
 						val width = with(density) { (clip.duration * pixelsPerTick).toDp() }
 						if (width >= LABEL_MIN_WIDTH) {
@@ -888,7 +888,7 @@ private fun DrawScope.drawCrossfades(layout: Layout, accent: Color) {
 	}
 }
 
-private fun DrawScope.drawAudioLane(layout: Layout, accent: Color, muted: Color, enabled: Boolean) {
+private fun DrawScope.drawAudioLane(layout: Layout, accent: Color, muted: Color, clips: List<TimelineClip>) {
 	val top = layout.audioTop
 	val height = layout.trackHeight - top
 	if (height <= 0f) return
@@ -897,6 +897,7 @@ private fun DrawScope.drawAudioLane(layout: Layout, accent: Color, muted: Color,
 	for (index in layout.clips.indices) {
 		val left = layout.left(index)
 		val width = (layout.right(index) - left - CLIP_GAP.toPx()).coerceAtLeast(1f)
+		val enabled = KeyframeConfig.audio && !clips[index].gameAudioMuted
 		val fill = if (enabled) accent.copy(alpha = 0.30f) else muted.copy(alpha = 0.14f)
 		drawRoundRect(fill, Offset(left, top + 3.dp.toPx()), Size(width, (height - 6.dp.toPx()).coerceAtLeast(1f)), CornerRadius(4.dp.toPx()))
 	}

@@ -45,6 +45,16 @@ class TimelineTest {
 	}
 
 	@Test
+	fun audioMuteBelongsToAnIndividualSplitSegment() {
+		val segments = split(listOf(a), 40)
+		val muted = segments.toMutableList().apply {
+			this[0] = this[0].copy(gameAudioMuted = true)
+		}
+		assertTrue(muted[0].gameAudioMuted)
+		assertFalse(muted[1].gameAudioMuted)
+	}
+
+	@Test
 	fun croppingKeepsOnlyTheExportRange() {
 		val title = TimelineTitle("t", 90, 130)
 		val project = Project(listOf(a.copy(fadeIn = 5, fadeOut = 5), b.copy(fadeOut = 5)), listOf(title), Clip(80, 120))

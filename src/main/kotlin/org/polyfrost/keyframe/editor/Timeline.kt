@@ -19,6 +19,7 @@ data class TimelineClip(
 	val fadeOut: Int = 0,
 	val crossfade: Int = 0,
 	val volumes: Map<String, Float> = emptyMap(),
+	val gameAudioMuted: Boolean = false,
 	val camera: List<CameraKey> = emptyList(),
 	val cameraEase: CameraEase = CameraEase.SMOOTH,
 	val skipBlur: Boolean = false,

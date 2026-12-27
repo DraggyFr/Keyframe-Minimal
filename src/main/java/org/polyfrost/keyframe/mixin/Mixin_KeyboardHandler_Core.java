@@ -8,6 +8,7 @@ import net.minecraft.client.KeyboardHandler;
 //import net.minecraft.client.input.KeyEvent;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.polyfrost.keyframe.export.Export;
+import org.polyfrost.keyframe.editor.EditorExport;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -29,6 +30,7 @@ abstract class Mixin_KeyboardHandler_Core {
 	*///?} else {
 	private void keyframe$gateKey(long handle, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
 		if (!Keyframe.INSTANCE.getBlocksInput()) return;
+		if (Export.getActive() && EditorExport.INSTANCE.overlayVisible() && key == InputConstants.KEY_F11) return;
 		if (action == InputConstants.PRESS && key == InputConstants.KEY_ESCAPE) {
 			if (!Export.getActive()) Keyframe.INSTANCE.stop();
 			ci.cancel();

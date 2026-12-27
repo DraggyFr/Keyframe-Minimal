@@ -59,7 +59,8 @@ object EditorExport {
 	private var finalStatus: EditorExportStatus? = null
 	private var panelVisible by mutableStateOf(false)
 
-	internal fun overlayVisible(): Boolean = panelVisible
+	@JvmStatic
+	fun overlayVisible(): Boolean = panelVisible
 
 	fun dismiss() {
 		// Dismissal is only exposed after the job has completed.
@@ -202,6 +203,7 @@ object EditorExport {
 			titles = titles,
 			blurs = blurs,
 			trackVolumes = clip.volumes,
+			muteGameAudio = clip.gameAudioMuted,
 			camera = linkedCamera(job.clips, index),
 			cameraEase = clip.cameraEase,
 			blurSamples = if (clip.skipBlur) 1 else job.settings.blurSamples,

@@ -125,6 +125,7 @@ object Export {
 	private val READINESS_TIMEOUT = TimeUnit.SECONDS.toNanos(30)
 	private val STATUS_INTERVAL = TimeUnit.MILLISECONDS.toNanos(500)
 	private val sodium = FabricLoader.getInstance().isModLoaded("sodium")
+	private val silenceBuffer = ByteBuffer.allocate(8192)
 
 	private var session: Session? = null
 
@@ -463,6 +464,18 @@ object Export {
 		if (this.session === session) refreshStatus(session)
 	}
 
+	private fun writeSilence(output: FileChannel?, samples: Int) {
+		output ?: return
+		val bytes = silenceBuffer.duplicate()
+		var remaining = samples.toLong() * 2 * Float.SIZE_BYTES
+		while (remaining > 0L) {
+			bytes.clear()
+			bytes.limit(minOf(bytes.capacity().toLong(), remaining).toInt())
+			while (bytes.hasRemaining()) output.write(bytes)
+			remaining -= bytes.limit()
+		}
+	}
+
 	private fun advance(session: Session) {
 		session.waiting = false
 		if (session.frame < 0) {
@@ -505,12 +518,14 @@ object Export {
 		if (session.settings.audio) {
 			try {
 				val samples = audioSamples(session.frame.toLong(), session.settings.renderFps)
-				AudioCapture.render(samples, session.pcmOut.takeIf { session.frame >= 0 })
+				AudioCapture.render(samples, session.pcmOut.takeIf { session.frame >= 0 && !session.settings.muteGameAudio })
+				if (session.frame >= 0 && session.settings.muteGameAudio) writeSilence(session.pcmOut, samples)
 				Voice.render(samples, session.trackOut.takeIf { session.frame >= 0 })
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
 				return
 			}
+
 		}
 
 		session.frame++
