@@ -239,9 +239,8 @@ class EditorScreen : ComposeScreen(RenderMode.CONTINUOUS) {
 
 	@Composable
 	override fun compose() {
-		if (Export.isCapturingFrame) return
 		ProvideOneConfigTheme {
-			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible() || Editor.preloading) 1f else BACKDROP_ALPHA)
+			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible() || Editor.preloading || Export.active) 1f else BACKDROP_ALPHA)
 			Box(Modifier.fillMaxSize()) {
 				if (Editor.preloading && !EditorExport.overlayVisible()) {
 					ImportStatusPanel()
@@ -710,7 +709,11 @@ private fun DeleteDialog(infos: List<RecordingInfo>) {
 private fun ImportStatusPanel() {
 	val accent = OneConfigTheme.accent
 	val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
-	val displayedProgress by animateFloatAsState(progress, animationSpec = tween(350), label = "import-progress")
+	val displayedProgress by animateFloatAsState(
+		progress,
+		animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessHigh),
+		label = "import-progress",
+	)
 	val card = Color(0xFF181A20)
 	Box(
 		Modifier.fillMaxSize(),

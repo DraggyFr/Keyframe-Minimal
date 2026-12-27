@@ -15,6 +15,7 @@ import org.polyfrost.keyframe.playback.CursorSample;
 import org.polyfrost.keyframe.editor.Editor;
 import org.polyfrost.keyframe.editor.EditorScreen;
 import org.polyfrost.keyframe.export.Export;
+import org.polyfrost.keyframe.playback.Keyframe;
 import org.polyfrost.keyframe.recording.Recorder;
 import org.polyfrost.keyframe.playback.ScreenReplay;
 import org.spongepowered.asm.mixin.Mixin;
@@ -47,7 +48,7 @@ abstract class Mixin_Gui_Cursor {
 	private void keyframe$replayCursor(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float delta, Operation<Void> original, @Local(argsOnly = true) DeltaTracker deltaTracker) {
 		Recorder.INSTANCE.writeCursor(deltaTracker);
 		CursorSample cursor = Editor.INSTANCE.getPreloading() || ScreenReplay.INSTANCE.previewsChat() ? null : ScreenReplay.INSTANCE.cursor(deltaTracker, graphics);
-		if (cursor == null && !Editor.INSTANCE.getPreloading()) {
+		if ((cursor == null || Keyframe.INSTANCE.getExporting()) && !Editor.INSTANCE.getPreloading()) {
 			ScreenReplay.INSTANCE.extractPreview(graphics, deltaTracker);
 			ScreenReplay.INSTANCE.extractPreviewDebugOverlay(graphics);
 			ScreenReplay.INSTANCE.extractPreviewToasts(graphics);

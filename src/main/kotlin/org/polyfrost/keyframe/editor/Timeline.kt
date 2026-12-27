@@ -46,6 +46,9 @@ data class TimelineClip(
 
 internal val SPEEDS = listOf(0.25f, 0.5f, 1f, 2f, 4f)
 
+internal fun anchoredTimelineTime(timelineTime: Int, sourceTime: Int, currentSourceTime: Int, speed: Float): Int =
+	timelineTime + ((currentSourceTime - sourceTime) / speed).toInt()
+
 enum class TitlePosition(val y: Float) { TOP(0.1f), MIDDLE(0.5f), BOTTOM(0.9f) }
 
 enum class TitleSize(val label: String, val height: Float) {

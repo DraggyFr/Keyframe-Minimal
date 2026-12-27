@@ -235,7 +235,7 @@ object Ffmpeg {
 	internal fun blurFilters(settings: ExportSettings): List<String> {
 		val samples = settings.blurSamples
 		if (samples <= 1) return emptyList()
-		val blended = Math.clamp(Math.round(samples * settings.shutter).toLong(), 1, samples)
+		val blended = motionBlurSampleCount(samples, settings.shutter)
 		return listOf("tmix=frames=$blended", "select=not(mod(n+1\\,$samples))", "setpts=N/${settings.fps}/TB")
 	}
 

@@ -4,10 +4,14 @@ import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL12
 import org.lwjgl.opengl.GL13
+import org.lwjgl.opengl.GL14
 import org.lwjgl.opengl.GL15
+import org.lwjgl.opengl.GL21
 import org.lwjgl.opengl.GL20
 import org.lwjgl.opengl.GL30
+import org.polyfrost.keyframe.compat.GpuBuffer
 import org.polyfrost.keyframe.compat.glTextureId
+import org.polyfrost.keyframe.compat.glBufferId
 import org.polyfrost.keyframe.compat.GpuTexture
 import org.slf4j.LoggerFactory
 import java.nio.ByteBuffer
@@ -24,6 +28,7 @@ internal object PreviewBlurRenderer {
 	private val logger = LoggerFactory.getLogger("Keyframe")
 	private var gaussianProgram = 0
 	private var compositeProgram = 0
+	private var accumulationProgram = 0
 	private var vertexArray = 0
 	private var vertexBuffer = 0
 
@@ -37,6 +42,11 @@ internal object PreviewBlurRenderer {
 	private var lowHeight = 0
 	private var sourceWidth = 0
 	private var sourceHeight = 0
+	private var accumulationFramebuffer = 0
+	private var accumulationTexture = 0
+	private var accumulationWidth = 0
+	private var accumulationHeight = 0
+	private var accumulatedSamples = 0
 	private var failed = false
 
 	private const val DOWNSCALE = 8
@@ -105,6 +115,140 @@ void main() {
     }
 }
 """
+
+	private const val ACCUMULATION_FRAGMENT_SHADER = """
+#version 150
+uniform sampler2D Sampler0;
+in vec2 texCoord;
+out vec4 fragColor;
+void main() {
+    fragColor = texture(Sampler0, texCoord);
+}
+"""
+
+	fun accumulateMotionBlur(
+		source: GpuTexture,
+		width: Int,
+		height: Int,
+		sampleIndex: Int,
+		samples: Int,
+		shutter: Float,
+	): Int? {
+		val sourceId = glTextureId(source) ?: throw IllegalStateException("Motion blur source texture is unavailable")
+		if (samples <= 1) return sourceId
+		require(width > 0 && height > 0)
+		require(sampleIndex in 0 until samples)
+		if (sampleIndex == 0) accumulatedSamples = 0
+
+		val includedSamples = motionBlurSampleCount(samples, shutter)
+		if (sampleIndex < samples - includedSamples) return null
+
+		val previousVertexArray = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING)
+		val previousArrayBuffer = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING)
+		val previousDrawFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
+		val previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
+		val previousActiveTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
+		val previousBlend = GL11.glIsEnabled(GL11.GL_BLEND)
+		val previousBlendSourceRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB)
+		val previousBlendDestinationRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB)
+		val previousBlendSourceAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA)
+		val previousBlendDestinationAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA)
+		val previousBlendEquationRgb = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_RGB)
+		val previousBlendEquationAlpha = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_ALPHA)
+		val previousBlendColor = BufferUtils.createFloatBuffer(4).also { GL11.glGetFloatv(GL14.GL_BLEND_COLOR, it) }
+		val previousViewport = BufferUtils.createIntBuffer(4).also { GL11.glGetIntegerv(GL11.GL_VIEWPORT, it) }
+		val previousColorMask = BufferUtils.createIntBuffer(4).also { GL11.glGetIntegerv(GL11.GL_COLOR_WRITEMASK, it) }
+		val previousDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST)
+		val previousScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)
+
+		GL13.glActiveTexture(GL13.GL_TEXTURE0)
+		val previousTexture0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
+
+		return try {
+			ensureGeometry()
+			ensureAccumulationProgram()
+			ensureAccumulationTarget(width, height)
+
+			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, accumulationFramebuffer)
+			GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0)
+			if (GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) {
+				throw IllegalStateException("Motion blur accumulation framebuffer is incomplete")
+			}
+			GL11.glViewport(0, 0, width, height)
+			GL11.glDisable(GL11.GL_DEPTH_TEST)
+			GL11.glDisable(GL11.GL_SCISSOR_TEST)
+			GL11.glColorMask(true, true, true, true)
+			GL20.glUseProgram(accumulationProgram)
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, sourceId)
+			GL20.glUniform1i(GL20.glGetUniformLocation(accumulationProgram, "Sampler0"), 0)
+
+			if (accumulatedSamples == 0) {
+				GL11.glDisable(GL11.GL_BLEND)
+			} else {
+				GL11.glEnable(GL11.GL_BLEND)
+				GL14.glBlendEquation(GL14.GL_FUNC_ADD)
+				GL14.glBlendColor(0f, 0f, 0f, 1f / (accumulatedSamples + 1))
+				GL11.glBlendFunc(GL14.GL_CONSTANT_ALPHA, GL14.GL_ONE_MINUS_CONSTANT_ALPHA)
+			}
+			drawQuad()
+			accumulatedSamples++
+			if (sampleIndex == samples - 1) {
+				check(accumulatedSamples == includedSamples) { "Motion blur accumulated $accumulatedSamples of $includedSamples samples" }
+				accumulationTexture
+			} else {
+				null
+			}
+		} finally {
+			GL30.glBindVertexArray(previousVertexArray)
+			GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, previousArrayBuffer)
+			GL20.glUseProgram(previousProgram)
+			GL13.glActiveTexture(GL13.GL_TEXTURE0)
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture0)
+			GL13.glActiveTexture(previousActiveTexture)
+			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousDrawFramebuffer)
+			GL11.glViewport(previousViewport.get(0), previousViewport.get(1), previousViewport.get(2), previousViewport.get(3))
+			GL14.glBlendFuncSeparate(previousBlendSourceRgb, previousBlendDestinationRgb, previousBlendSourceAlpha, previousBlendDestinationAlpha)
+			GL20.glBlendEquationSeparate(previousBlendEquationRgb, previousBlendEquationAlpha)
+			GL14.glBlendColor(previousBlendColor.get(0), previousBlendColor.get(1), previousBlendColor.get(2), previousBlendColor.get(3))
+			if (previousBlend) GL11.glEnable(GL11.GL_BLEND) else GL11.glDisable(GL11.GL_BLEND)
+			if (previousDepth) GL11.glEnable(GL11.GL_DEPTH_TEST) else GL11.glDisable(GL11.GL_DEPTH_TEST)
+			if (previousScissor) GL11.glEnable(GL11.GL_SCISSOR_TEST) else GL11.glDisable(GL11.GL_SCISSOR_TEST)
+			GL11.glColorMask(
+				previousColorMask.get(0) != 0,
+				previousColorMask.get(1) != 0,
+				previousColorMask.get(2) != 0,
+				previousColorMask.get(3) != 0,
+			)
+		}
+	}
+
+	fun readAccumulation(buffer: GpuBuffer, width: Int, height: Int) {
+		check(accumulationTexture != 0 && accumulationWidth == width && accumulationHeight == height)
+		val bufferId = glBufferId(buffer) ?: throw IllegalStateException("Motion blur readback buffer is unavailable")
+		val previousReadFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING)
+		val previousPackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING)
+		val previousPackAlignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT)
+		val previousPackRowLength = GL11.glGetInteger(GL12.GL_PACK_ROW_LENGTH)
+		val previousPackSkipRows = GL11.glGetInteger(GL12.GL_PACK_SKIP_ROWS)
+		val previousPackSkipPixels = GL11.glGetInteger(GL12.GL_PACK_SKIP_PIXELS)
+		try {
+			GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, accumulationFramebuffer)
+			GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0)
+			GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, bufferId)
+			GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1)
+			GL11.glPixelStorei(GL12.GL_PACK_ROW_LENGTH, 0)
+			GL11.glPixelStorei(GL12.GL_PACK_SKIP_ROWS, 0)
+			GL11.glPixelStorei(GL12.GL_PACK_SKIP_PIXELS, 0)
+			GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 0L)
+		} finally {
+			GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, previousPackAlignment)
+			GL11.glPixelStorei(GL12.GL_PACK_ROW_LENGTH, previousPackRowLength)
+			GL11.glPixelStorei(GL12.GL_PACK_SKIP_ROWS, previousPackSkipRows)
+			GL11.glPixelStorei(GL12.GL_PACK_SKIP_PIXELS, previousPackSkipPixels)
+			GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, previousPackBuffer)
+			GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousReadFramebuffer)
+		}
+	}
 
 	fun render(
 		source: GpuTexture,
@@ -254,6 +398,22 @@ void main() {
 		if (compositeProgram == 0) compositeProgram = linkProgram(COMPOSITE_FRAGMENT_SHADER)
 	}
 
+	private fun ensureAccumulationProgram() {
+		if (accumulationProgram == 0) accumulationProgram = linkProgram(ACCUMULATION_FRAGMENT_SHADER)
+	}
+
+	private fun ensureAccumulationTarget(width: Int, height: Int) {
+		if (width == accumulationWidth && height == accumulationHeight && accumulationTexture != 0) return
+		deleteAccumulationTarget()
+		accumulationWidth = width
+		accumulationHeight = height
+		accumulationTexture = createTexture(width, height)
+		accumulationFramebuffer = GL30.glGenFramebuffers()
+		GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, accumulationFramebuffer)
+		GL30.glFramebufferTexture2D(GL30.GL_DRAW_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, accumulationTexture, 0)
+		GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0)
+	}
+
 	private fun linkProgram(fragmentSource: String): Int {
 		val vertex = compile(GL20.GL_VERTEX_SHADER, VERTEX_SHADER)
 		val fragment = compile(GL20.GL_FRAGMENT_SHADER, fragmentSource)
@@ -373,14 +533,27 @@ void main() {
 		sourceHeight = 0
 	}
 
+	private fun deleteAccumulationTarget() {
+		if (accumulationTexture != 0) GL11.glDeleteTextures(accumulationTexture)
+		if (accumulationFramebuffer != 0) GL30.glDeleteFramebuffers(accumulationFramebuffer)
+		accumulationTexture = 0
+		accumulationFramebuffer = 0
+		accumulationWidth = 0
+		accumulationHeight = 0
+		accumulatedSamples = 0
+	}
+
 	fun close() {
 		if (gaussianProgram != 0) GL20.glDeleteProgram(gaussianProgram)
 		if (compositeProgram != 0) GL20.glDeleteProgram(compositeProgram)
+		if (accumulationProgram != 0) GL20.glDeleteProgram(accumulationProgram)
 		if (vertexBuffer != 0) GL15.glDeleteBuffers(vertexBuffer)
 		if (vertexArray != 0) GL30.glDeleteVertexArrays(vertexArray)
 		deleteTargets()
+		deleteAccumulationTarget()
 		gaussianProgram = 0
 		compositeProgram = 0
+		accumulationProgram = 0
 		vertexBuffer = 0
 		vertexArray = 0
 		failed = false

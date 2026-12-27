@@ -124,6 +124,7 @@ import org.polyfrost.keyframe.compat.translate
 /*import org.polyfrost.keyframe.compat.map
 *///?}
 import org.polyfrost.keyframe.editor.Editor
+import org.polyfrost.keyframe.editor.EditorScreen
 import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.export.PreviewFrame
 import org.polyfrost.keyframe.recording.ReplayFile
@@ -487,7 +488,7 @@ abstract class ScreenReplayCore {
 		val current = if (usesDetachedReplayScreen()) previewed else mc.gui.screen()
 		pending = null
 		if (current?.javaClass?.name == name.ifEmpty { null }) return
-		if (current != null) player?.clientSideCloseContainer()
+		if (current != null && !usesDetachedReplayScreen()) player?.clientSideCloseContainer()
 		val screen = create(name, player, current)
 		try {
 			if (usesDetachedReplayScreen()) adopt(screen) else if (screen != null || (player == null && name.isEmpty())) mc.gui.setScreen(screen)
@@ -957,7 +958,10 @@ object ScreenReplay : ScreenReplayCore() {
 		//?}
 	}
 
-	fun showsReplayedScreen(): Boolean = Keyframe.previewing || FreeCamera.current == null
+	fun showsReplayedScreen(): Boolean = usesDetachedReplayScreen() || FreeCamera.current == null
+
+	fun showsReplayedScreen(screen: Screen): Boolean =
+		if (usesDetachedReplayScreen()) screen is EditorScreen else FreeCamera.current == null
 
 	private fun sample(deltaTracker: DeltaTracker, graphics: GuiGraphics): CursorSample? =
 		sample(deltaTracker, graphics.guiWidth(), graphics.guiHeight())

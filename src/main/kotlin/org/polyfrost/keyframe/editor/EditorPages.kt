@@ -124,10 +124,14 @@ internal fun EditorPages() {
 					ExportFooter()
 				}
 			}
-			ResizeDivider(vertical = false) { delta ->
-				val change = with(density) { delta.toDp() }
-				Editor.updateTimelineHeightDp((boundedTimelineHeight - change).coerceIn(112.dp, maxTimelineHeight).value)
-			}
+			ResizeDivider(
+				vertical = false,
+				onDelta = { delta ->
+					val change = with(density) { delta.toDp() }
+					Editor.updateTimelineHeightDp((boundedTimelineHeight - change).coerceIn(112.dp, maxTimelineHeight).value)
+				},
+				onDragStopped = Editor::persistTimelineHeightDp,
+			)
 			TimelinePane(exporting, boundedTimelineHeight)
 		}
 	}
@@ -341,7 +345,7 @@ private fun TimelinePane(exporting: Boolean, normalHeight: Dp) {
 }
 
 @Composable
-private fun ResizeDivider(vertical: Boolean, onDelta: (Float) -> Unit) {
+private fun ResizeDivider(vertical: Boolean, onDelta: (Float) -> Unit, onDragStopped: () -> Unit = {}) {
 	val theme = OneConfigTheme.current
 	val modifier = if (vertical) Modifier.width(6.dp).fillMaxHeight() else Modifier.fillMaxWidth().height(6.dp)
 	Box(
@@ -350,6 +354,7 @@ private fun ResizeDivider(vertical: Boolean, onDelta: (Float) -> Unit) {
 			.draggable(
 				orientation = if (vertical) Orientation.Horizontal else Orientation.Vertical,
 				state = rememberDraggableState(onDelta),
+				onDragStopped = { onDragStopped() },
 			),
 		contentAlignment = Alignment.Center,
 	) {

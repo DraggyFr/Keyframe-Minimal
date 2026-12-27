@@ -24,7 +24,7 @@ abstract class Mixin_OneConfig_ScreenState {
 		require = 0
 	)
 	private static @Nullable Object keyframe$recordedScreen(@Nullable Object screen) {
-		return Keyframe.INSTANCE.getPreviewing() ? ScreenReplay.INSTANCE.getPreviewed() : screen;
+		return (Keyframe.INSTANCE.getPreviewing() || Keyframe.INSTANCE.getExporting()) ? ScreenReplay.INSTANCE.getPreviewed() : screen;
 	}
 
 	//? if >1.8.9 {
