@@ -135,8 +135,9 @@ internal fun EditorPages() {
 			}
 			TimelinePane(exporting, boundedTimelineHeight)
 		}
-		if (EditorExport.overlayVisible()) ExportStatusPanel()
 	}
+	if (EditorExport.overlayVisible()) ExportStatusPanel()
+}
 }
 
 
