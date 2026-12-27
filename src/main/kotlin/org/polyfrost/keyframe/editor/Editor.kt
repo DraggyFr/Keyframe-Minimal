@@ -1553,7 +1553,7 @@ object Editor {
 		Minecraft.getInstance().execute { scans[path] = file.withClips(file.clips.filter { it.start !in span }) }
 	}
 
-	fun setTimelineHeightDp(value: Float) {
+	fun updateTimelineHeightDp(value: Float) {
 		timelineHeightDp = value.coerceAtLeast(112f)
 		savePrefs()
 	}

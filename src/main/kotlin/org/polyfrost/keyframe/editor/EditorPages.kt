@@ -130,7 +130,7 @@ internal fun EditorPages() {
 			}
 			ResizeDivider(vertical = false) { delta ->
 				val change = with(density) { delta.toDp() }
-				Editor.setTimelineHeightDp((boundedTimelineHeight - change).coerceIn(112.dp, maxTimelineHeight).value)
+				Editor.updateTimelineHeightDp((boundedTimelineHeight - change).coerceIn(112.dp, maxTimelineHeight).value)
 			}
 			TimelinePane(exporting, boundedTimelineHeight)
 		}
