@@ -275,7 +275,7 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 		//?}
 		super.renderBackground(ctx, mouseX, mouseY, tickDelta)
 	//?}
-		ctx.fill(0, 0, ctx.guiWidth(), ctx.guiHeight(), backdrop.toArgb())
+		ctx.fill(0, 0, maxOf(ctx.guiWidth(), width), maxOf(ctx.guiHeight(), height), backdrop.toArgb())
 		if (!Editor.preloading) PreviewFrame.draw(ctx)
 	}
 
@@ -710,6 +710,7 @@ private fun DeleteDialog(infos: List<RecordingInfo>) {
 private fun ImportStatusPanel() {
 	val accent = OneConfigTheme.accent
 	val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
+	val displayedProgress by animateFloatAsState(progress, animationSpec = tween(350), label = "import-progress")
 	val card = Color(0xFF181A20)
 	Box(
 		Modifier.fillMaxSize(),
@@ -728,10 +729,10 @@ private fun ImportStatusPanel() {
 			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
 				val radius = CornerRadius(size.height / 2f, size.height / 2f)
 				drawRoundRect(Color(0xFF303541), cornerRadius = radius)
-				if (progress > 0f) drawRoundRect(accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
+				if (displayedProgress > 0f) drawRoundRect(accent, size = Size(size.width * displayedProgress, size.height), cornerRadius = radius)
 			}
 			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-				Label("${(progress * 100).toInt()}%", color = Color(0xFFF1F3F8), weight = FontWeight.Medium)
+				Label("${(displayedProgress * 100).toInt()}%", color = Color(0xFFF1F3F8), weight = FontWeight.Medium)
 				Spacer(Modifier.weight(1f))
 				Label(Editor.preloadStatus, color = Color(0xFFA8AFBD), size = 10.sp)
 			}

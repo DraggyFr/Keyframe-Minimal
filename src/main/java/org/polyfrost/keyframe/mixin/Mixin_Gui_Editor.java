@@ -18,6 +18,7 @@ import net.minecraft.client.gui.GuiGraphics;
 *///?} else
 import net.minecraft.client.gui.components.toasts.ToastComponent;
 import org.polyfrost.keyframe.export.Export;
+import org.polyfrost.keyframe.editor.Editor;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.polyfrost.keyframe.playback.ScreenReplay;
 import org.polyfrost.keyframe.export.PreviewFrame;
@@ -67,14 +68,14 @@ abstract class Mixin_Gui_Editor {
 	)
 	private void keyframe$fitHud(Gui gui, GuiGraphics graphics, DeltaTracker deltaTracker, Operation<Void> original) {
 		PreviewFrame.INSTANCE.fitGui(graphics, () -> {
-			if (Export.renderHud() && !ScreenReplay.INSTANCE.suppressLiveHud()) {
+			if (!Editor.INSTANCE.getPreloading() && Export.renderHud() && !ScreenReplay.INSTANCE.suppressLiveHud()) {
 				if (ScreenReplay.INSTANCE.suppressChatHud()) {
 					ScreenReplay.INSTANCE.withHudChatSuppressed(() -> original.call(gui, graphics, deltaTracker));
 				} else {
 					original.call(gui, graphics, deltaTracker);
 				}
 			}
-			TitleOverlay.extract(graphics);
+			if (!Editor.INSTANCE.getPreloading()) TitleOverlay.extract(graphics);
 		});
 	}
 	//?}
@@ -104,6 +105,7 @@ abstract class Mixin_Gui_Editor {
 	)
 	private void keyframe$fitToasts(ToastComponent toasts, GuiGraphics graphics, Operation<Void> original) {
 	//?}
+		if (Editor.INSTANCE.getPreloading()) return;
 		if (ScreenReplay.INSTANCE.getExtractedPreviewToasts()) {
 			ScreenReplay.INSTANCE.setExtractedPreviewToasts(false);
 			return;

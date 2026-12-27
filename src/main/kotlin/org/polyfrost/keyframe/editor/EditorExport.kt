@@ -103,12 +103,14 @@ object EditorExport {
 
 	fun cancel() {
 		val active = job ?: return
-		synchronized(active) { active.cancelled = true }
-		val finalOutput = active.finalOutput
-		val untrackedOutput = Export.lastOutput?.takeIf {
-			active.next > 0 && active.partFiles.getOrNull(active.next - 1) == null
+		val (finalOutput, untrackedOutput, process) = synchronized(active) {
+			active.cancelled = true
+			Triple(
+				active.finalOutput,
+				Export.lastOutput?.takeIf { active.next > 0 && active.partFiles.getOrNull(active.next - 1) == null },
+				active.process,
+			)
 		}
-		val process = active.process
 		job = null
 		finishing = false
 		userPaused = false
@@ -117,9 +119,9 @@ object EditorExport {
 		Editor.exportPage = false
 		if (Export.busy) Export.cancel()
 		Editor.returnFromExport()
+		process?.destroyForcibly()
 		thread(name = "Keyframe Cancel Export", isDaemon = true) {
 			process?.let { running ->
-				runCatching { running.destroyForcibly() }
 				runCatching { running.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) }
 			}
 			untrackedOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
@@ -134,7 +136,10 @@ object EditorExport {
 		val seconds = totalTicks(project.clips).toDouble() / TICKS_PER_SECOND
 		val tracks = project.clips.flatMap { Editor.info(it)?.tracks.orEmpty() }.distinct()
 		val sizeCeiling = KeyframeConfig.maxFileSizeMb.takeIf { it > 0 } ?: KeyframeConfig.sizeTarget.megabytes
-		val settings = base.copy(tracks = tracks, maxFileSizeMb = sizeCeiling)
+		val sizeSettings = base.copy(tracks = tracks, maxFileSizeMb = sizeCeiling)
+		val canStreamCopy = project.clips.size > 1 && project.clips.indices.none { overlap(project.clips, it) > 0 }
+		val bitrate = if (canStreamCopy) Ffmpeg.sizeLimitedVideoBitrate(sizeSettings, seconds) else null
+		val settings = sizeSettings.copy(videoBitrate = bitrate ?: sizeSettings.videoBitrate)
 		val needed = roughExportBytes(settings, seconds)
 		val free = freeBytes(settings.outputDir)
 		if (free < needed) return "Not enough disk space: this video needs about ${needed shr 20} MB and only ${free shr 20} MB is free. Free some up or pick another output folder"
@@ -224,7 +229,7 @@ object EditorExport {
 		val parts = job.clips.indices.map { partFile(job, it) ?: return abort(job) }
 		val output = outputFile(settings.outputDir, job.stem, settings.container.extension)
 		job.finalOutput = output
-		if (parts.size == 1 && settings.maxFileSizeMb <= 0) {
+		if (parts.size == 1) {
 			try {
 				Files.move(parts.single(), output, StandardCopyOption.ATOMIC_MOVE)
 				this.job = null
@@ -278,18 +283,21 @@ object EditorExport {
 		val joined = job.parts.resolveSibling("${job.parts.fileName}.joined.tmp")
 		Files.writeString(list, Ffmpeg.concatList(parts))
 		val crossfades = job.clips.indices.map { overlap(job.clips, it).toDouble() / TICKS_PER_SECOND }
-		val command = if (crossfades.any { it > 0 } || job.settings.maxFileSizeMb > 0) {
+		val command = if (crossfades.any { it > 0 }) {
 			val settings = job.settings.withBestEncoder(ffmpeg)
 			val durations = job.clips.map { exportFrames(it.length, settings.fps, it.speed).toDouble() / settings.fps }
 			Ffmpeg.transitionCommand(ffmpeg, parts, Ffmpeg.transitionGraph(durations, crossfades, settings), settings, joined, durations.sum())
 		} else {
 			Ffmpeg.concatCommand(ffmpeg, list, job.settings, joined)
 		}
-		val process = ProcessBuilder(command)
-			.redirectErrorStream(true)
-			.redirectOutput(log.toFile())
-			.start()
-		job.process = process
+		val process = synchronized(job) {
+			if (job.cancelled) return "cancelled"
+			ProcessBuilder(command)
+				.redirectErrorStream(true)
+				.redirectOutput(log.toFile())
+				.start()
+				.also { job.process = it }
+		}
 		return try {
 			process.outputStream.close()
 			val exit = process.waitFor()

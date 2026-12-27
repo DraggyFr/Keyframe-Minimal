@@ -90,6 +90,7 @@ data class KeyRef(val clip: Int, val key: Int)
 private data class EditorPrefs(val names: Map<String, String> = emptyMap(), val starred: List<String>? = null, val project: String? = null, val timelineHeightDp: Float = 220f)
 
 private const val DEFAULT_PROJECT = "Untitled"
+private const val IMPORT_DECODE_WEIGHT = 0.5f
 internal const val NAME_UNSAFE = "<>:\"/\\|?*"
 
 enum class LibraryTab(val title: String) {
@@ -800,7 +801,7 @@ object Editor {
 				onProgress = { value ->
 					client.execute {
 						if (generationId != importGenerationId.get() || !preloading || preloadDecodeComplete) return@execute
-						preloadProgress = value.coerceIn(0f, 1f) * 0.9f
+						preloadProgress = value.coerceIn(0f, 1f) * IMPORT_DECODE_WEIGHT
 					}
 				},
 				onFailure = { file, reason ->
@@ -831,7 +832,7 @@ object Editor {
 					client.execute {
 						if (generationId != importGenerationId.get() || !preloading) return@execute
 						preloadDecodeComplete = true
-						preloadProgress = 0.9f
+						preloadProgress = IMPORT_DECODE_WEIGHT
 						preloadStatus = "Preparing checkpoint bake"
 					}
 				},
@@ -930,8 +931,8 @@ object Editor {
 		preloadBakeLastProgress = 0f
 		preloadBakeLastProgressAt = 0L
 		val count = preloadInfos.size.coerceAtLeast(1)
-		val completed = 0.9f + 0.1f * (preloadBakeIndex.toFloat() / count)
-		preloadProgress = maxOf(preloadProgress ?: 0.9f, completed.coerceIn(0.9f, 1f))
+		val completed = IMPORT_DECODE_WEIGHT + (1f - IMPORT_DECODE_WEIGHT) * (preloadBakeIndex.toFloat() / count)
+		preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, completed.coerceIn(IMPORT_DECODE_WEIGHT, 1f))
 	}
 
 	private fun tickCheckpointBake() {
@@ -954,8 +955,8 @@ object Editor {
 					return skipCheckpointBake(activeFile, "No replay ticks advanced for 45 seconds")
 				}
 				val perFile = (preloadBakeIndex + progress).toFloat() / infos.size
-				val nextProgress = (0.9f + 0.1f * perFile).coerceIn(0.9f, 1f)
-				preloadProgress = maxOf(preloadProgress ?: 0.9f, nextProgress)
+				val nextProgress = (IMPORT_DECODE_WEIGHT + (1f - IMPORT_DECODE_WEIGHT) * perFile).coerceIn(IMPORT_DECODE_WEIGHT, 1f)
+				preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, nextProgress)
 				preloadStatus = "Baking checkpoint ${Keyframe.bakeCheckpointIndex} / ${Keyframe.bakeCheckpointTotal}"
 				if (!Keyframe.bakeComplete) return
 				try {
@@ -997,8 +998,8 @@ object Editor {
 		val info = infos[preloadBakeIndex]
 		if (info.lastTick <= info.firstTick) {
 			preloadBakeIndex++
-			val done = 0.9f + 0.1f * (preloadBakeIndex.toFloat() / infos.size.coerceAtLeast(1))
-			preloadProgress = maxOf(preloadProgress ?: 0.9f, done.coerceIn(0.9f, 1f))
+			val done = IMPORT_DECODE_WEIGHT + (1f - IMPORT_DECODE_WEIGHT) * (preloadBakeIndex.toFloat() / infos.size.coerceAtLeast(1))
+			preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, done.coerceIn(IMPORT_DECODE_WEIGHT, 1f))
 			return
 		}
 		try {

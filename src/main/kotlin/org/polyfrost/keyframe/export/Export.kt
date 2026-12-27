@@ -215,6 +215,10 @@ object Export {
 			window.height = height
 		}
 		updateWindowGuiScale(mc)
+		val screen = mc.screen
+		if (screen is EditorScreen && (screen.width != window.guiScaledWidth || screen.height != window.guiScaledHeight)) {
+			screen.resize(mc, window.guiScaledWidth, window.guiScaledHeight)
+		}
 	}
 
 	fun start(settings: ExportSettings, totalFrames: Int, startTick: Int) {

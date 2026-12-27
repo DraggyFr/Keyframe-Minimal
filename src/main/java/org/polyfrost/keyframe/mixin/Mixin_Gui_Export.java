@@ -13,6 +13,7 @@ import net.minecraft.client.renderer.GameRenderer;
 //?}
 import net.minecraft.client.gui.GuiGraphics;
 import org.polyfrost.keyframe.export.Export;
+import org.polyfrost.keyframe.editor.Editor;
 import org.polyfrost.keyframe.editor.EditorScreen;
 import net.minecraft.client.gui.screens.Screen;
 import org.polyfrost.keyframe.playback.Keyframe;
@@ -66,6 +67,7 @@ public abstract class Mixin_Gui_Export {
 	/*private boolean keyframe$hideScreenInFreeCamera(Screen screen, GuiGraphics graphics) {
 	*///?} else
 	private boolean keyframe$hideScreenInFreeCamera(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+		if (Editor.INSTANCE.getPreloading()) return screen instanceof EditorScreen;
 		// The editor is the export control surface while a replay is rendered
 		// with the free camera. Keep that one screen visible, but capture the
 		// clean frame immediately before it is drawn (see below).

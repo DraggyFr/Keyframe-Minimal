@@ -232,15 +232,32 @@ class FfmpegTest {
 	fun `maximum size always forces an average video bitrate even in best quality mode`() {
 		val capped = settings().copy(maxFileSizeMb = 50)
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), capped, Path.of("out.mkv"), totalFrames = 7200).joinToString(" ")
-		assertContains(command, "-b:v 2641666 -maxrate 2641666 -bufsize 2641666")
+		assertContains(command, "-b:v 2226190 -maxrate 2226190 -bufsize 2226190")
 		assertFalse("-crf 18" in command)
 	}
 
 	@Test
 	fun `maximum size uses the requested fixed audio reserve`() {
-		val muted = settings().copy(audio = false, maxFileSizeMb = 50)
+		val muted = settings().copy(audio = false, maxFileSizeMb = 50, quality = 0)
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), muted, Path.of("out.mkv"), totalFrames = 7200).joinToString(" ")
 		assertContains(command, "-b:v 2833333 -maxrate 2833333 -bufsize 2833333")
+		val withAudio = Ffmpeg.videoCommand(Path.of("ffmpeg"), muted.copy(audio = true), Path.of("out.mkv"), totalFrames = 7200).joinToString(" ")
+		assertContains(withAudio, "-b:v 2641333 -maxrate 2641333 -bufsize 2641333")
+	}
+
+	@Test
+	fun `quality presets scale capped bitrate at 720p`() {
+		val capped = settings().copy(width = 1280, height = 720, maxFileSizeMb = 50)
+		val best = Ffmpeg.videoCommand(Path.of("ffmpeg"), capped.copy(quality = 0), Path.of("best.mkv"), totalFrames = 7200).joinToString(" ")
+		val smaller = Ffmpeg.videoCommand(Path.of("ffmpeg"), capped.copy(quality = 63), Path.of("smaller.mkv"), totalFrames = 7200).joinToString(" ")
+		assertContains(best, "-b:v 2833333")
+		assertContains(smaller, "-b:v 708333")
+	}
+
+	@Test
+	fun `size budgeting reserves bitrate for every audio stream`() {
+		val capped = settings().copy(audio = true, tracks = listOf("voice", "music"), maxFileSizeMb = 50)
+		assertEquals(1_622_761L, Ffmpeg.sizeLimitedVideoBitrate(capped, 120.0))
 	}
 
 	@Test
@@ -431,14 +448,13 @@ class FfmpegTest {
 	}
 
 	@Test
-	fun `custom size ceiling keeps quality mode and adds duration-based VBV limits`() {
+	fun `custom size ceiling scales bitrate and enforces an output byte limit`() {
 		val capped = settings().copy(maxFileSizeMb = 10)
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), capped, Path.of("out.mkv"), totalFrames = 1200).joinToString(" ")
-		assertContains(command, "-crf 18")
-		assertContains(command, "-maxrate 3520000 -bufsize 3520000")
-		assertFalse("-fs" in command)
+		assertContains(command, "-b:v 2671428 -maxrate 2671428 -bufsize 2671428")
+		assertContains(command, "-fs 9800000")
 		val mux = Ffmpeg.muxCommand(Path.of("ffmpeg"), Path.of("v.mkv"), null, capped, Path.of("o.mp4")).joinToString(" ")
-		assertFalse("-fs" in mux)
+		assertContains(mux, "-fs 9800000")
 	}
 
 	@Test
