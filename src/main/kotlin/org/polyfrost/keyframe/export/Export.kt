@@ -300,6 +300,7 @@ object Export {
 			return
 		}
 		activeSession.cancelled = true
+		activeSession.writer.interrupt()
 		restore(activeSession)
 		finalizingSession = null
 		child = null

@@ -298,6 +298,13 @@ object Editor {
 		Minecraft.getInstance().gui.setScreen(EditorScreen())
 	}
 
+	fun returnFromExport() {
+		closing = false
+		away = false
+		opened = true
+		Minecraft.getInstance().gui.setScreen(EditorScreen())
+	}
+
 	fun open(recording: Path) {
 		open()
 		val name = recording.fileName.toString()

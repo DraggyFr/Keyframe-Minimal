@@ -1,5 +1,8 @@
 package org.polyfrost.keyframe.editor
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import net.minecraft.client.Minecraft
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.sounds.SoundEvents
@@ -54,7 +57,7 @@ object EditorExport {
 	private var finishing = false
 	private var userPaused = false
 	private var finalStatus: EditorExportStatus? = null
-	@Volatile private var panelVisible = false
+	private var panelVisible by mutableStateOf(false)
 
 	internal fun overlayVisible(): Boolean = panelVisible
 
@@ -113,6 +116,7 @@ object EditorExport {
 		panelVisible = false
 		Editor.exportPage = false
 		if (Export.busy) Export.cancel()
+		Editor.returnFromExport()
 		thread(name = "Keyframe Cancel Export", isDaemon = true) {
 			process?.let { running ->
 				runCatching { running.destroyForcibly() }
@@ -209,7 +213,7 @@ object EditorExport {
 		finalStatus = EditorExportStatus(0f, 0, job.clips.sumOf { exportFrames(it.length, job.settings.fps, it.speed) }.coerceAtLeast(1), 0.0, null, "Export Failed", false, true)
 		panelVisible = true
 		if (!failedWithLog(job)) clean(job)
-		Editor.open()
+		Editor.returnFromExport()
 	}
 
 	private fun finish(job: Job) {
@@ -228,7 +232,7 @@ object EditorExport {
 				finalStatus = EditorExportStatus(1f, exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), 0.0, 0, "Export Complete", false, true)
 				clean(job, preserve = output)
 				mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
-				Editor.open()
+				Editor.returnFromExport()
 			} catch (e: IOException) {
 				this.job = null
 				finishing = false
@@ -237,7 +241,7 @@ object EditorExport {
 				LOGGER.warn("Could not finalize single-clip export", e)
 				Notifications.error("Keyframe", hideHome("Could not finalize export: ${e.message}"))
 				clean(job, preserveLog = true)
-				Editor.open()
+				Editor.returnFromExport()
 			}
 			return
 		}
@@ -263,7 +267,7 @@ object EditorExport {
 					if (!failedWithLog(job)) clean(job, preserveLog = true)
 					Notifications.error("Keyframe", hideHome("Could not join the parts: ${failure.lines().last().take(200)}. They are in ${job.parts}"))
 				}
-				Editor.open()
+				Editor.returnFromExport()
 			}
 		}
 	}

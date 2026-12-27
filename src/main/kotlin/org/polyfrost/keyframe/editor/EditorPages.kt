@@ -43,7 +43,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -82,22 +82,12 @@ private const val MAX_PROJECT_NAME = 64
 @Composable
 internal fun EditorPages() {
 	val exporting = (Editor.exportPage && Editor.clips.isNotEmpty()) || EditorExport.overlayVisible()
-	var exportStatus by remember { mutableStateOf(EditorExport.status()) }
-	LaunchedEffect(exporting) {
-		if (exporting) {
-			while (true) {
-				exportStatus = EditorExport.status()
-				delay(250)
-			}
-		} else {
-			exportStatus = null
-		}
-	}
-	if (EditorExport.overlayVisible()) {
-		if (!Export.isCapturingFrame) exportStatus?.let { ExportStatusPanel(it) }
-		return
-	}
-	BoxWithConstraints(Modifier.fillMaxSize()) {
+	Box(Modifier.fillMaxSize()) {
+		BoxWithConstraints(
+			Modifier.fillMaxSize().drawWithContent {
+				if (!EditorExport.overlayVisible()) drawContent()
+			},
+		) {
 		val density = LocalDensity.current
 		val availableWidth = maxWidth
 		val availableHeight = maxHeight
@@ -145,26 +135,29 @@ internal fun EditorPages() {
 			}
 			TimelinePane(exporting, boundedTimelineHeight)
 		}
+		if (EditorExport.overlayVisible()) ExportStatusPanel()
 	}
 }
 
 
 @Composable
-private fun ExportStatusPanel(status: EditorExportStatus) {
+private fun ExportStatusPanel() {
+	var status by remember { mutableStateOf(EditorExport.status()) }
+	LaunchedEffect(Unit) {
+		while (EditorExport.overlayVisible()) {
+			status = EditorExport.status()
+			delay(250)
+		}
+	}
+	val current = status ?: return
 	val theme = OneConfigTheme.current
 	val accent = OneConfigTheme.accent
 	val windowSize = LocalWindowInfo.current.containerSize
 	val density = LocalDensity.current
 	val cardWidth = with(density) { (windowSize.width.toDp() - 32.dp).coerceAtMost(420.dp).coerceAtLeast(240.dp) }
-	val progress = status.progress.coerceIn(0f, 1f)
+	val progress = current.progress.coerceIn(0f, 1f)
 	Box(
-		Modifier.fillMaxSize()
-			.background(theme.pageBackground.copy(alpha = 1f))
-			.pointerInput(Unit) {
-				awaitPointerEventScope {
-					while (true) awaitPointerEvent()
-				}
-			},
+		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 1f)),
 		contentAlignment = Alignment.Center,
 	) {
 		Column(
@@ -173,13 +166,13 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 		) {
 			Row(verticalAlignment = Alignment.CenterVertically) {
 				Label(
-					if (status.complete) status.message else "Exporting video",
+					if (current.complete) current.message else "Exporting video",
 					color = theme.textColor,
 					size = 16.sp,
 					weight = FontWeight.SemiBold,
 				)
 				Spacer(Modifier.weight(1f))
-				if (status.complete) ActionButton("X", null) { EditorExport.dismiss() }
+				if (current.complete) ActionButton("X", null) { EditorExport.dismiss() }
 			}
 			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
 				val radius = CornerRadius(size.height / 2f, size.height / 2f)
@@ -191,19 +184,19 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 			Row(verticalAlignment = Alignment.CenterVertically) {
 				Label("${(progress * 100f).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
 				Spacer(Modifier.weight(1f))
-				val eta = status.etaSeconds?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—"
+				val eta = current.etaSeconds?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—"
 				Label("ETA $eta", color = theme.textColorSecondary, size = 11.sp)
 			}
 			Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-				Label("FPS ${if (status.fps > 0.0) "%.1f".format(status.fps) else "—"}", color = theme.textColorSecondary, size = 11.sp)
-				Label("Frames ${status.framesRendered} / ${status.totalFrames}", color = theme.textColorSecondary, size = 11.sp)
+				Label("FPS ${if (current.fps > 0.0) "%.1f".format(current.fps) else "—"}", color = theme.textColorSecondary, size = 11.sp)
+				Label("Frames ${current.framesRendered} / ${current.totalFrames}", color = theme.textColorSecondary, size = 11.sp)
 			}
-			Label(status.message, color = theme.textColorSecondary, size = 11.sp)
-			if (status.complete) {
+			Label(current.message, color = theme.textColorSecondary, size = 11.sp)
+			if (current.complete) {
 				ActionButton("Open Folder", "folder", Modifier.fillMaxWidth(), primary = true) { Editor.openExportFolder() }
 			} else {
 				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					ActionButton(if (status.paused) "Resume" else "Pause", if (status.paused) "play" else "pause", Modifier.weight(1f)) { EditorExport.togglePause() }
+					ActionButton(if (current.paused) "Resume" else "Pause", if (current.paused) "play" else "pause", Modifier.weight(1f)) { EditorExport.togglePause() }
 					ActionButton("Cancel Export", "x", Modifier.weight(1f)) { EditorExport.cancel() }
 				}
 			}
