@@ -43,7 +43,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -81,13 +80,12 @@ private const val MAX_PROJECT_NAME = 64
 
 @Composable
 internal fun EditorPages() {
-	val exporting = (Editor.exportPage && Editor.clips.isNotEmpty()) || EditorExport.overlayVisible()
-	Box(Modifier.fillMaxSize()) {
-		BoxWithConstraints(
-			Modifier.fillMaxSize().drawWithContent {
-				if (!EditorExport.overlayVisible()) drawContent()
-			},
-		) {
+	if (EditorExport.overlayVisible()) {
+		ExportStatusPanel()
+		return
+	}
+	val exporting = Editor.exportPage && Editor.clips.isNotEmpty()
+	BoxWithConstraints(Modifier.fillMaxSize()) {
 		val density = LocalDensity.current
 		val availableWidth = maxWidth
 		val availableHeight = maxHeight
@@ -136,8 +134,6 @@ internal fun EditorPages() {
 			TimelinePane(exporting, boundedTimelineHeight)
 		}
 	}
-	if (EditorExport.overlayVisible()) ExportStatusPanel()
-}
 }
 
 

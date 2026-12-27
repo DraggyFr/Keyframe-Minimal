@@ -119,6 +119,10 @@ object Editor {
 		private set
 	private var previewFile: Path? = null
 	private var pendingFile: Path? = null
+	private var exportReturnFile: Path? = null
+	private var exportReturnTick = 0
+	private var exportReturnPlayhead = 0
+	private var exportReturnIndex = -1
 	private var pendingTick = 0
 	private var probedFfmpeg: String? = null
 	private var scrubbing = false
@@ -299,9 +303,21 @@ object Editor {
 	}
 
 	fun returnFromExport() {
+		if (Keyframe.active) Keyframe.stop(EditorScreen())
 		closing = false
 		away = false
 		opened = true
+		playhead = exportReturnPlayhead.coerceIn(0, total)
+		if (exportReturnIndex in clips.indices) playingIndex = exportReturnIndex
+		val file = exportReturnFile?.takeIf { Files.exists(it) }
+		if (file != null) {
+			previewFile = null
+			pendingFile = file
+			pendingTick = exportReturnTick
+		}
+		exportReturnFile = null
+		exportReturnTick = 0
+		exportReturnIndex = -1
 		Minecraft.getInstance().gui.setScreen(EditorScreen())
 	}
 
@@ -352,8 +368,34 @@ object Editor {
 			Notifications.error("Keyframe", hideHome(problem))
 			return
 		}
-		leave()
+		val restoreTarget = target()
+		exportReturnFile = previewFile ?: restoreTarget?.second
+		exportReturnTick = if (previewFile != null && Keyframe.previewing) Keyframe.tick else restoreTarget?.third ?: pendingTick
+		exportReturnPlayhead = playhead
+		exportReturnIndex = restoreTarget?.first ?: playingIndex
+		suspendForExport()
 		if (Keyframe.active) Keyframe.stop(EditorScreen())
+	}
+
+	private fun suspendForExport() {
+		FreeCamera.stopFlying()
+		syncFlying()
+		selectedKey = null
+		selectedBlur = null
+		opened = false
+		away = false
+		playing = false
+		reversing = false
+		scrubbing = false
+		deleting = null
+		menu = null
+		pendingFile = null
+		detour = null
+		frozen = false
+		if (Keyframe.baking || Keyframe.bakeFailed) Keyframe.cancelBaking()
+		PreviewTexture.close()
+		HudManager.viewport = null
+		KeyframeConfig.save()
 	}
 
 	private fun leave() {

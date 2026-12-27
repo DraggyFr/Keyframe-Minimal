@@ -226,9 +226,12 @@ object Export {
 	}
 
 	fun pause() {
-		if (!busy || session == null || paused) return
+		val active = session ?: return
+		if (!busy || paused || active.finishingReadbacks) return
 		pausedProgress = progressSnapshot()
 		paused = true
+		active.armed = false
+		active.pendingTicks = 0
 	}
 
 	fun resume() {
@@ -250,19 +253,21 @@ object Export {
 		val samples = active.settings.blurSamples.coerceAtLeast(1)
 		val frame = (active.frame / samples).coerceIn(0, active.totalFrames)
 		val rendered = (active.captured / samples).coerceIn(0, active.totalFrames)
+		val displayFrames = minOf(frame, rendered)
 		val now = System.nanoTime()
 		val elapsed = (now - active.firstCapture).coerceAtLeast(1L)
 		val averageFps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed / samples else 0.0
 		val fps = if (active.finishingReadbacks) active.frozenFps else active.recentFps.takeIf { it > 0.0 } ?: averageFps
-		val eta = if (active.finishingReadbacks) 0 else if (fps > 0.0) ceil((active.totalFrames - rendered).coerceAtLeast(0) / fps).toInt() else null
+		val eta = if (active.finishingReadbacks) 0 else if (fps > 0.0) ceil((active.totalFrames - displayFrames).coerceAtLeast(0) / fps).toInt() else null
 		val message = when {
 			active.frame < 0 -> "Preparing..."
-			active.waiting -> "Waiting for chunks at frame $frame/${active.totalFrames}"
-			active.finishingReadbacks -> "Flushing captured frames..."
 			paused -> "Paused"
+			active.finishingReadbacks -> "Flushing captured frames..."
+			active.backpressured -> "Waiting for GPU readback..."
+			active.waiting -> "Waiting for chunks at frame $displayFrames/${active.totalFrames}"
 			else -> "Rendering..."
 		}
-		return ExportProgressSnapshot(frame, active.totalFrames, rendered, fps, eta, message, paused, false)
+		return ExportProgressSnapshot(displayFrames, active.totalFrames, displayFrames, fps, eta, message, paused, false)
 	}
 
 	private fun closeControls() {
@@ -359,7 +364,11 @@ object Export {
 			session.ticking = true
 			return 0
 		}
-		if (paused) return 0
+		if (paused) {
+			session.armed = false
+			session.pendingTicks = 0
+			return 0
+		}
 		session.overlayCaptureAttempted = false
 		session.overlayCaptureSucceeded = false
 		val mc = Minecraft.getInstance()
@@ -415,7 +424,7 @@ object Export {
 				if (!captured) {
 					session.backpressured = true
 					session.pendingTicks = 0
-					session.waiting = true
+					session.waiting = false
 					return
 				}
 				session.backpressured = false
@@ -497,7 +506,12 @@ object Export {
 		// Never fall back to a post-screen capture when the editor is visible.
 		// Wait for chunks at this pre-overlay hook so the progress card cannot
 		// be copied into the encoded MP4.
-		if (!active.readyBefore && !waitedOut(active)) return
+		val frameReady = active.readyBefore && ready()
+		if (!frameReady && !waitedOut(active)) {
+			active.waiting = true
+			return
+		}
+		active.waiting = false
 		try {
 			active.overlayCaptureSucceeded = capture(active)
 		} catch (e: Exception) {
@@ -752,6 +766,8 @@ object Export {
 			// Do not block Minecraft's render thread waiting for GPU fences or
 			// FFmpeg stdin. Poll until every frame has reached the writer thread.
 			if (session.captured < session.renderFrames || session.writer.isAlive) return
+			session.waiting = false
+			session.backpressured = false
 			finalizingSession = session
 			restore(session)
 			thread(name = "Keyframe Export", isDaemon = true) { encode(session) }
@@ -935,6 +951,8 @@ object Export {
 	private fun restoreSize() {
 		val mc = Minecraft.getInstance()
 		val window = mc.window
+		val exportWidth = window.width
+		val exportHeight = window.height
 		//? if >=1.21.1 {
 		window.refreshFramebufferSize()
 		//?} else {
@@ -947,7 +965,9 @@ object Export {
 		/*resizeRenderTargets(window.width, window.height)
 		mc.resizeGui()
 		*///?} else
-		mc.resizeDisplay()
+		if (window.width > 0 && window.height > 0 && (window.width != exportWidth || window.height != exportHeight)) {
+			mc.resizeDisplay()
+		}
 		HudManager.viewport = null
 		HudManager.invalidate()
 	}
