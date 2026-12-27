@@ -252,7 +252,8 @@ object Export {
 		val rendered = (active.captured / samples).coerceIn(0, active.totalFrames)
 		val now = System.nanoTime()
 		val elapsed = (now - active.firstCapture).coerceAtLeast(1L)
-		val fps = if (active.finishingReadbacks) active.frozenFps else if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed / samples else 0.0
+		val averageFps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed / samples else 0.0
+		val fps = if (active.finishingReadbacks) active.frozenFps else active.recentFps.takeIf { it > 0.0 } ?: averageFps
 		val eta = if (active.finishingReadbacks) 0 else if (fps > 0.0) ceil((active.totalFrames - rendered).coerceAtLeast(0) / fps).toInt() else null
 		val message = when {
 			active.frame < 0 -> "Preparing..."
@@ -491,8 +492,12 @@ object Export {
 	@JvmStatic
 	fun captureBeforeEditorOverlay() {
 		val active = session ?: return
-		if (!active.armed || active.frame < 0 || !active.readyBefore || active.finishingReadbacks || active.overlayCaptureAttempted) return
+		if (!active.armed || active.frame < 0 || active.finishingReadbacks || active.overlayCaptureAttempted) return
 		active.overlayCaptureAttempted = true
+		// Never fall back to a post-screen capture when the editor is visible.
+		// Wait for chunks at this pre-overlay hook so the progress card cannot
+		// be copied into the encoded MP4.
+		if (!active.readyBefore && !waitedOut(active)) return
 		try {
 			active.overlayCaptureSucceeded = capture(active)
 		} catch (e: Exception) {
@@ -606,6 +611,8 @@ object Export {
 		val now = System.nanoTime()
 		val elapsed = now - session.statusTime
 		if (elapsed < STATUS_INTERVAL) return
+		val frames = session.captured - session.statusFrames
+		session.recentFps = frames.coerceAtLeast(0) * NANOS_PER_SECOND.toDouble() / elapsed.coerceAtLeast(1L) / session.settings.blurSamples.coerceAtLeast(1)
 
 		val lines = listOfNotNull(session.settings.part) + when {
 			session.frame < 0 -> listOf("Preparing: ${-session.frame} pre-roll frames left")
@@ -1053,6 +1060,7 @@ object Export {
 		var waiting = false
 		var captured = 0
 		var firstCapture = 0L
+		var recentFps = 0.0
 		var statusTime = 0L
 		var statusFrames = 0
 		var readbackNanos = 0L
