@@ -3,6 +3,7 @@ package org.polyfrost.keyframe.mixin;
 //? if >1.8.9 {
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 //? if <26.1
+import net.minecraft.client.Minecraft;
 //? if >=26.2 {
 /*import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.Hud;
