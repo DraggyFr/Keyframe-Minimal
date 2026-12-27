@@ -35,7 +35,7 @@ abstract class Mixin_GameRenderer_Puppet {
 
 	@WrapWithCondition(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;bobHurt(Lcom/mojang/blaze3d/vertex/PoseStack;F)V"))
 	private boolean keyframe$steadyHurt(GameRenderer renderer, PoseStack poseStack, float partialTick) {
-		return FreeCamera.INSTANCE.getCurrent() == null && !KeyframeCore.INSTANCE.getFastSeeking();
+		return FreeCamera.INSTANCE.getCurrent() == null && !Keyframe.INSTANCE.getFastSeeking();
 	}
 
 	@WrapWithCondition(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;bobView(Lcom/mojang/blaze3d/vertex/PoseStack;F)V"))
