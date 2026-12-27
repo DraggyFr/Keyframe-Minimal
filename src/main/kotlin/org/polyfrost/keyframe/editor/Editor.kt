@@ -50,6 +50,7 @@ import org.polyfrost.keyframe.recording.decodeClip
 import org.polyfrost.keyframe.recording.THUMBNAIL_TICKS
 import org.polyfrost.keyframe.recording.recordedTime
 import org.polyfrost.keyframe.recording.scanRecording
+import org.polyfrost.keyframe.recording.scanRecordings
 import org.polyfrost.keyframe.recording.thumbnailAt
 import org.polyfrost.keyframe.recording.thumbnailFile
 import org.polyfrost.keyframe.recording.Thumbnails
@@ -827,12 +828,37 @@ object Editor {
 
 	fun cancelImport() {
 		val hadPartialSession = preloading || preloadFinishPending || preloadBakingFile != null || Keyframe.baking || Keyframe.bakeFailed
-		if (preloading) cancelPreload() else resetImportLifecycle()
-		if (hadPartialSession && Keyframe.active) Keyframe.stop(TitleScreen())
+		// Dismiss first so the overlay is gone on the next composition, before session teardown.
+		preloading = false
+		preloadProgress = null
+		preloadFinishPending = false
+		importGenerationId.incrementAndGet()
+		ReplayPreloader.cancel()
 		pendingFile = null
 		previewFile = null
 		detour = null
-		stop()
+		preloadStatus = "Decoding replay data"
+		preloadingClips = null
+		preloadInfos = emptyList()
+		preloadDecodeComplete = false
+		preloadBakeIndex = 0
+		preloadBakingFile = null
+		preloadBakeLastProgress = 0f
+		preloadBakeLastProgressAt = 0L
+		pendingImportSeek = null
+		if (hadPartialSession) {
+			val client = Minecraft.getInstance()
+			client.execute {
+				if (Keyframe.baking || Keyframe.bakeFailed) Keyframe.cancelBaking()
+				if (Keyframe.active) Keyframe.stop(TitleScreen())
+				ReplayCheckpointCache.clear()
+				stop()
+			}
+		} else {
+			ReplayCheckpointCache.clear()
+			stop()
+		}
+		selected = null
 	}
 
 	fun cancelPreload() {
@@ -1450,28 +1476,35 @@ object Editor {
 			if (Keyframe.active) Keyframe.stop(EditorScreen())
 		}
 		val keepFile = keepsFile(info)
-		try {
-			if (keepFile) removeClip(info.path, info.clip!!) else {
-				Files.deleteIfExists(info.path)
-				Files.deleteIfExists(thumbnailFile(info.path))
-			}
-		} catch (e: IOException) {
-			LOGGER.warn("Could not delete {}", info.path, e)
-			Notifications.error("Keyframe", hideHome("Could not delete ${label(info)}: ${e.message}"))
-			return
-		}
+		val client = Minecraft.getInstance()
 		library = library - info
 		names.remove(info.key)
 		names.remove(takeKey(info))
 		starred -= info.key
-		if (keepFile) return
-		scans.remove(info.path)
-		Thumbnails.forget(info.path)
-		history.forget(info.fileName)
-		if (clipboard?.file == info.fileName) clipboard = null
-		selected = null
-		project = project.copy(clips = clips.filter { it.file != info.fileName })
-		afterEdit()
+		if (!keepFile) {
+			scans.remove(info.path)
+			stamps.remove(info.path)
+			Thumbnails.forget(info.path)
+			history.forget(info.fileName)
+			if (clipboard?.file == info.fileName) clipboard = null
+			selected = null
+			project = project.copy(clips = clips.filter { it.file != info.fileName })
+			afterEdit()
+		}
+		thread(name = "Keyframe Clip Delete", isDaemon = true) {
+			val failure = runCatching {
+				if (keepFile) removeClip(info.path, info.clip!!) else {
+					Files.deleteIfExists(info.path)
+					Files.deleteIfExists(thumbnailFile(info.path))
+					ReplayCheckpointCache.invalidate(info.path)
+				}
+			}.exceptionOrNull()
+			if (failure != null) client.execute {
+				LOGGER.warn("Could not delete {}", info.path, failure)
+				Notifications.error("Keyframe", hideHome("Could not delete ${label(info)}: ${failure.message}"))
+				scanLibrary()
+			}
+		}
 	}
 
 	private fun removeClip(path: Path, clip: Clip) {
@@ -1484,7 +1517,7 @@ object Editor {
 				else -> true
 			}
 		}
-		scans[path] = file.withClips(file.clips.filter { it.start !in span })
+		Minecraft.getInstance().execute { scans[path] = file.withClips(file.clips.filter { it.start !in span }) }
 	}
 
 	private fun savePrefs() = save(prefsFile, EditorPrefs(names.toMap(), starred.toList(), projectName))
@@ -1674,16 +1707,19 @@ object Editor {
 				LOGGER.warn("Could not list recordings", e)
 				emptyList()
 			}
-			for (path in found) {
-				if (cachedScan(path) != null) continue
-				val stamp = stamp(path)
-				val info = scanRecording(path, protocol)
-				mc.execute {
+			val uncached = found.filter { cachedScan(it) == null }
+			val scanned = runCatching { scanRecordings(uncached, protocol) }.getOrElse { error ->
+				LOGGER.warn("Could not scan recording batch", error)
+				emptyList()
+			}
+			val metadata = uncached.zip(scanned).map { (path, info) -> Triple(path, stamp(path), info) }
+			mc.execute {
+				metadata.forEach { (path, fileStamp, info) ->
 					scans[path] = info
-					stamps[path] = stamp
+					stamps[path] = fileStamp
 					Thumbnails.forget(path)
-					library = libraryOf(found)
 				}
+				library = libraryOf(found)
 			}
 			mc.execute {
 				library = libraryOf(found)

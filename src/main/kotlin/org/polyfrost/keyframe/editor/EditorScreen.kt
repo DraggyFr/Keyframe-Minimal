@@ -106,6 +106,8 @@ import com.mojang.blaze3d.platform.InputConstants
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import net.minecraft.client.Minecraft
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
+import net.minecraft.sounds.SoundEvents
 import org.polyfrost.keyframe.KeyframeConfig
 //? if <1.21.1 {
 /*import org.polyfrost.keyframe.compat.tick
@@ -241,12 +243,15 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 		ProvideOneConfigTheme {
 			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible()) 1f else BACKDROP_ALPHA)
 			Box(Modifier.fillMaxSize()) {
-				EditorPages()
-				if (!EditorExport.overlayVisible()) {
-					Editor.menu?.let { ContextMenuLayer(it) }
-					Crossfade(Editor.deleting, animationSpec = tween(FADE_MILLIS)) { if (it != null) DeleteDialog(it) }
-					if (Editor.shortcuts) ShortcutsDialog { Editor.shortcuts = false }
-					if (Editor.preloading) ImportStatusPanel()
+				if (Editor.preloading && !EditorExport.overlayVisible()) {
+					ImportStatusPanel()
+				} else {
+					EditorPages()
+					if (!EditorExport.overlayVisible()) {
+						Editor.menu?.let { ContextMenuLayer(it) }
+						Crossfade(Editor.deleting, animationSpec = tween(FADE_MILLIS)) { if (it != null) DeleteDialog(it) }
+						if (Editor.shortcuts) ShortcutsDialog { Editor.shortcuts = false }
+					}
 				}
 			}
 		}
@@ -731,7 +736,10 @@ private fun ImportStatusPanel() {
 				Label(Editor.preloadStatus, color = Color(0xFFA8AFBD), size = 10.sp)
 			}
 			Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-				ActionButton("Cancel", null, Modifier.width(84.dp).height(24.dp)) { Editor.cancelImport() }
+				ActionButton("Cancel", null, Modifier.width(84.dp).height(24.dp)) {
+					Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f))
+					Editor.cancelImport()
+				}
 			}
 		}
 	}

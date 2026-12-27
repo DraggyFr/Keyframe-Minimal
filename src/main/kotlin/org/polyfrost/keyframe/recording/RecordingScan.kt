@@ -9,6 +9,8 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlin.io.path.nameWithoutExtension
 import kotlin.math.sqrt
 
@@ -184,3 +186,17 @@ internal fun normalizeActivity(packets: List<Long>): FloatArray {
 
 internal fun activityPeak(activity: FloatArray, fromTick: Int, toTick: Int): Float =
 	(fromTick / ACTIVITY_TICKS..toTick / ACTIVITY_TICKS).maxOf { activity.getOrElse(it) { 0f } }
+
+
+/** Scan a batch with a small bounded worker pool; callers already run this off the client thread. */
+internal fun scanRecordings(paths: List<Path>, protocol: Int): List<RecordingInfo> {
+	if (paths.isEmpty()) return emptyList()
+	val workers = Executors.newFixedThreadPool(minOf(4, paths.size)) { task ->
+		Thread(task, "Keyframe Recording Scan").apply { isDaemon = true }
+	}
+	return try {
+		workers.invokeAll(paths.map { path -> Callable { scanRecording(path, protocol) } }).map { it.get() }
+	} finally {
+		workers.shutdown()
+	}
+}
