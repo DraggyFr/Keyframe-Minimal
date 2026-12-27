@@ -19,7 +19,6 @@ import net.minecraft.client.gui.components.AbstractStringWidget
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.PauseScreen
-import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.network.chat.Component
 import net.minecraft.ChatFormatting
 //? if <26.2 {
@@ -52,26 +51,6 @@ object KeyframeMod : ClientModInitializer {
 			EditorExport.tick()
 		}
 		ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
-			if (screen is TitleScreen && KeyframeConfig.enabled) {
-				val widgets = Screens.getButtons(screen)
-				val realms = widgets.firstOrNull { it.message.string.contains("Realms", ignoreCase = true) }
-				val realmsNotificationsButton = realms?.let { label ->
-					widgets.asSequence()
-						.filter { it !== label && it.width in 16..24 && it.height in 16..24 && kotlin.math.abs(it.y - label.y) <= 3 && it.x >= label.right }
-						.minByOrNull { it.x }
-				}
-				val modsButton = widgets.firstOrNull { it.message.string.equals("Mods", ignoreCase = true) }
-				val x = realmsNotificationsButton?.x ?: (realms?.right?.plus(4) ?: 4)
-				// Keep the diamond on the Mods row; the old fixed offset placed
-				// it over the Accessibility control on the lower row.
-				val y = modsButton?.y ?: (realmsNotificationsButton?.let { it.y + 24 } ?: (realms?.bottom?.plus(4) ?: 4))
-				widgets.add(
-					Button.builder(Component.literal("◆").withStyle(ChatFormatting.AQUA)) { Editor.open() }
-						.bounds(x, y, 20, 20)
-						.tooltip(Tooltip.create(Component.literal("Open Keyframe")))
-						.build()
-				)
-			}
 			if (screen is PauseScreen && screen.showsPauseMenu() && (Recorder.writing || Keyframe.active)) {
 				val widgets = Screens.getButtons(screen)
 				val menu = widgets.filter { it !is AbstractStringWidget }

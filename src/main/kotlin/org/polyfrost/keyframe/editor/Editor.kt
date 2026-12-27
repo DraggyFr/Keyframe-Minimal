@@ -114,6 +114,7 @@ object Editor {
 	private val scans = HashMap<Path, RecordingInfo>()
 	private val stamps = HashMap<Path, List<Pair<Long, Long>?>>()
 	private var opened = false
+	private var closing = false
 	var away = false
 		private set
 	private var previewFile: Path? = null
@@ -281,6 +282,11 @@ object Editor {
 		get() = Minecraft.getInstance().gameDirectory.toPath().resolve("keyframe/editor.json")
 
 	fun open() {
+		closing = false
+		if (!opened && !away) {
+			if (preloading || preloadFinishPending || preloadBakingFile != null) cancelImport() else resetImportLifecycle()
+			if (Keyframe.active) Keyframe.stop(TitleScreen())
+		}
 		Recorder.finish(wait = false)
 		opened = true
 		load()
@@ -317,9 +323,12 @@ object Editor {
 	}
 
 	fun close() {
+		if (closing) return
+		closing = true
+		if (preloading || preloadFinishPending || preloadBakingFile != null) cancelImport() else resetImportLifecycle()
 		exportPage = false
 		leave()
-		if (Keyframe.active) Keyframe.stop() else Minecraft.getInstance().gui.setScreen(TitleScreen())
+		if (Keyframe.active) Keyframe.stop(TitleScreen()) else Minecraft.getInstance().gui.setScreen(TitleScreen())
 	}
 
 	fun export() {
@@ -742,6 +751,36 @@ object Editor {
 				},
 			)
 		}
+	}
+
+
+	private fun resetImportLifecycle() {
+		val hadPartialImport = preloading || preloadFinishPending || preloadBakingFile != null
+		importGenerationId.incrementAndGet()
+		if (hadPartialImport) ReplayPreloader.clear()
+		if (Keyframe.baking || Keyframe.bakeFailed) Keyframe.cancelBaking()
+		preloading = false
+		preloadProgress = null
+		preloadStatus = "Decoding replay data"
+		preloadFinishPending = false
+		preloadingClips = null
+		preloadInfos = emptyList()
+		preloadDecodeComplete = false
+		preloadBakeIndex = 0
+		preloadBakingFile = null
+		preloadBakeLastProgress = 0f
+		preloadBakeLastProgressAt = 0L
+		pendingImportSeek = null
+	}
+
+	fun cancelImport() {
+		val hadPartialSession = preloading || preloadFinishPending || preloadBakingFile != null || Keyframe.baking || Keyframe.bakeFailed
+		if (preloading) cancelPreload() else resetImportLifecycle()
+		if (hadPartialSession && Keyframe.active) Keyframe.stop(TitleScreen())
+		pendingFile = null
+		previewFile = null
+		detour = null
+		stop()
 	}
 
 	fun cancelPreload() {

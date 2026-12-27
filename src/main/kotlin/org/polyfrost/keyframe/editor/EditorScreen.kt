@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -295,6 +296,11 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 	//?}
 
 	override fun handleKeyPressed(key: Int, modifiers: Int): Boolean {
+		if (key == InputConstants.KEY_ESCAPE && Editor.preloading) {
+			Editor.cancelImport()
+			Editor.close()
+			return true
+		}
 		//? if <1.21.1
 		//if (typed(Keyboard.getEventCharacter().code)) return true
 		//? if >=26.3
@@ -692,30 +698,36 @@ private fun DeleteDialog(infos: List<RecordingInfo>) {
 
 @Composable
 private fun ImportStatusPanel() {
-	val theme = OneConfigTheme.current
 	val accent = OneConfigTheme.accent
 	val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
+	val card = Color(0xFF181A20)
 	Box(
-		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 0.97f)),
+		Modifier.fillMaxSize(),
 		contentAlignment = Alignment.Center,
 	) {
 		Column(
-			Modifier.width(DIALOG_WIDTH).background(theme.componentBackground).padding(22.dp),
-			verticalArrangement = Arrangement.spacedBy(12.dp),
+			Modifier.width(320.dp)
+				.height(112.dp)
+				.clip(RoundedCornerShape(10.dp))
+				.background(card)
+				.padding(horizontal = 16.dp, vertical = 10.dp),
+			verticalArrangement = Arrangement.spacedBy(6.dp),
 			horizontalAlignment = Alignment.CenterHorizontally,
 		) {
-			Label("Importing Replay...", color = theme.textColor, size = 16.sp, weight = FontWeight.SemiBold)
+			Label("Importing Replay...", color = Color(0xFFF1F3F8), size = 15.sp, weight = FontWeight.SemiBold)
 			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
 				val radius = CornerRadius(size.height / 2f, size.height / 2f)
-				drawRoundRect(theme.chipBackground, cornerRadius = radius)
+				drawRoundRect(Color(0xFF303541), cornerRadius = radius)
 				if (progress > 0f) drawRoundRect(accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
 			}
 			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-				Label("${(progress * 100).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
+				Label("${(progress * 100).toInt()}%", color = Color(0xFFF1F3F8), weight = FontWeight.Medium)
 				Spacer(Modifier.weight(1f))
-				Label(Editor.preloadStatus, color = theme.textColorSecondary, size = 10.sp)
+				Label(Editor.preloadStatus, color = Color(0xFFA8AFBD), size = 10.sp)
 			}
-			ActionButton("Cancel", null, Modifier.fillMaxWidth()) { Editor.cancelPreload() }
+			Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+				ActionButton("Cancel", null, Modifier.width(84.dp).height(24.dp)) { Editor.cancelImport() }
+			}
 		}
 	}
 }
