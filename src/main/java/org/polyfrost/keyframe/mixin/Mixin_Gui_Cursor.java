@@ -55,6 +55,8 @@ abstract class Mixin_Gui_Cursor {
 		// This wrapper runs after world/HUD rendering and replay-screen extraction,
 		// but before the live EditorScreen (and ExportStatusPanel) is drawn.
 		if (Export.getActive()) {
+			// Submit replayed screen/HUD draws before reading the clean export frame.
+			graphics.flush();
 			try {
 				Export.beginCaptureFrame();
 				try {
