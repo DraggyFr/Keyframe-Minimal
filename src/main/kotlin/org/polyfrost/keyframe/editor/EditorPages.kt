@@ -114,9 +114,14 @@ internal fun EditorPages() {
 					Label("Library", Modifier.padding(bottom = PANEL_GAP), size = 15.sp, weight = FontWeight.SemiBold)
 					RecordingList()
 				}
-				if (!exporting) ResizeDivider(vertical = true) { delta ->
-					val change = with(density) { delta.toDp() }
-					libraryWidthOverride = (recordingsWidth + change).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
+				if (!exporting) {
+					ResizeDivider(
+						vertical = true,
+						onDelta = { delta ->
+							val change = with(density) { delta.toDp() }
+							libraryWidthOverride = (recordingsWidth + change).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
+						},
+					)
 				}
 				PreviewArea(Modifier.weight(1f).fillMaxHeight())
 				SlidePane(exporting, videoWidth, Alignment.Start) {
