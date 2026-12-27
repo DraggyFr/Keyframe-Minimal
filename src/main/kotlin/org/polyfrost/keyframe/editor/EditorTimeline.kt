@@ -418,7 +418,13 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 										is Hit.Edge -> trim(hit, start.x) { current }
 										is Hit.Body -> {
 											Editor.selected = hit.index
-											scrub(start.x) { current }
+											val target = reorder(start, { current }) {
+												dragging = hit.index
+												slot = it
+											}
+											dragging = null
+											if (target != null) Editor.moveClip(hit.index, target)
+											else Editor.seek(current.timeAt(start.x))
 										}
 										is Hit.Grip -> {
 											val target = reorder(start, { current }) {

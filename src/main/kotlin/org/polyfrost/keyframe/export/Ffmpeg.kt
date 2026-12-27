@@ -242,22 +242,25 @@ object Ffmpeg {
 	private fun outputFormat(settings: ExportSettings): List<String> =
 		listOfNotNull("format=${pixelFormat(settings.encoder, settings.colorFormat)}", "hwupload".takeIf { settings.encoder.vaapi })
 
+	internal fun sizeLimitedVideoBitrate(settings: ExportSettings, durationSeconds: Double): Long? {
+		if (settings.maxFileSizeMb <= 0 || durationSeconds <= 0.0) return null
+		val targetBits = settings.maxFileSizeMb.toLong() * 8_000_000L * 85L / 100L
+		val audioBps = if (settings.audio) settings.audioKbps.toLong() * 1000L * settings.audioStreams else 0L
+		val budgetVideoBps = ((targetBits / durationSeconds).toLong() - audioBps).coerceAtLeast(64_000L)
+		val qualityScale = (1.0 - (settings.quality.coerceIn(0, 63) / 63.0) * 0.75).coerceIn(0.25, 1.0)
+		val qualityRate = (budgetVideoBps * qualityScale).toLong().coerceAtLeast(64_000L)
+		val naturalCapBps = (settings.width.toDouble() * settings.height * settings.fps * 0.12)
+			.toLong().coerceAtLeast(500_000L)
+		return minOf(qualityRate, naturalCapBps)
+	}
+
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
 		// Always switch to bitrate control when a maximum size is specified,
 		// including "Best quality". Reserve 15% for audio/container overhead.
-		val videoRateCap = if (settings.maxFileSizeMb > 0 && durationSeconds > 0.0) {
-			val targetBits = settings.maxFileSizeMb.toLong() * 8_000_000L * 85L / 100L
-			val audioBps = if (settings.audio) settings.audioKbps * 1000L else 0L
-			val budgetVideoBps = ((targetBits / durationSeconds).toLong() - audioBps).coerceAtLeast(64_000L)
-			// Lower quality numbers mean higher quality. Apply the quality preset
-			// consistently at 720p, 1080p, 1440p and 4K.
-			val qualityScale = (1.0 - (settings.quality.coerceIn(0, 63) / 63.0) * 0.75).coerceIn(0.25, 1.0)
-			val qualityRate = (budgetVideoBps * qualityScale).toLong().coerceAtLeast(64_000L)
-			val naturalCapBps = (settings.width.toDouble() * settings.height * settings.fps * 0.12)
-				.toLong().coerceAtLeast(500_000L)
-			minOf(qualityRate, naturalCapBps)
-		} else null
+		// Lower quality numbers mean higher quality; scale the same budget at
+		// every output resolution, including 720p.
+		val videoRateCap = sizeLimitedVideoBitrate(settings, durationSeconds)
 		val rate = if (videoRateCap != null) {
 			splitArgs(settings.encoder.bitrateArgs
 				.replace("{b2}", "${videoRateCap * 2}")

@@ -590,7 +590,7 @@ object ScreenReplay : ScreenReplayCore() {
 	@Volatile
 	private var renderingHudChat = false
 
-	fun suppressLiveHud(): Boolean = false
+	fun suppressLiveHud(): Boolean = usesDetachedReplayScreen() && previewed is AbstractContainerScreen<*>
 
 	fun suppressChatHud(): Boolean = usesDetachedReplayScreen() && previewed is ChatScreen
 
