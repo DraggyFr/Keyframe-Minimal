@@ -575,6 +575,7 @@ abstract class KeyframeCore {
 		val active = session?.takeIf { it.baking && it.tick >= it.bakeEndTick } ?: return 0
 		val stored = ReplayCheckpointCache.store(active.file, active.checkpoints)
 		active.baking = false
+		ScreenReplay.flush()
 		return if (stored) active.checkpoints.size else 0
 	}
 
@@ -593,6 +594,12 @@ abstract class KeyframeCore {
 	fun time(partialTick: Float): Double {
 		val session = session ?: return 0.0
 		if (session.fastSeeking || (session.preview && !session.playing)) return session.tick.toDouble()
+		if (session.preview) {
+			// Partial ticks must follow replay playback speed and include the
+			// fraction accumulated between integer replay-tick advances.
+			val rate = session.clipSpeed * session.speed * session.playbackRate
+			return session.tick + session.playbackAccumulator + partialTick.toDouble() * rate
+		}
 		return session.tick + partialTick.toDouble()
 	}
 

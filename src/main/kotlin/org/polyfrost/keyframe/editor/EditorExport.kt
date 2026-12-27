@@ -224,7 +224,7 @@ object EditorExport {
 		val parts = job.clips.indices.map { partFile(job, it) ?: return abort(job) }
 		val output = outputFile(settings.outputDir, job.stem, settings.container.extension)
 		job.finalOutput = output
-		if (parts.size == 1) {
+		if (parts.size == 1 && settings.maxFileSizeMb <= 0) {
 			try {
 				Files.move(parts.single(), output, StandardCopyOption.ATOMIC_MOVE)
 				this.job = null

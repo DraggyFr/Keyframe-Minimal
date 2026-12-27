@@ -200,8 +200,13 @@ object Export {
 		if (!windowSizeOverridden) return
 		val mc = Minecraft.getInstance()
 		val window = mc.window
-		val width = renderWindowWidth
-		val height = renderWindowHeight
+		// Query the live framebuffer before restoring UI metrics. The cached
+		// pre-export size can be stale after minimize/restore or maximize.
+		window.refreshFramebufferSize()
+		val liveWidth = window.width
+		val liveHeight = window.height
+		val width = liveWidth.takeIf { it > 0 } ?: renderWindowWidth
+		val height = liveHeight.takeIf { it > 0 } ?: renderWindowHeight
 		windowSizeOverridden = false
 		renderWindowWidth = 0
 		renderWindowHeight = 0

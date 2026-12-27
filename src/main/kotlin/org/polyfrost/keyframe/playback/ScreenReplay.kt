@@ -449,10 +449,13 @@ abstract class ScreenReplayCore {
 
 	fun onState(record: ReplayRecord) {
 		state = decodeScreenState(record.payload) ?: return
-		applyState()
+		if (!Keyframe.baking) applyState()
 	}
 
 	fun flush() {
+		// Baking is headless: retain decoded state and transitions without
+		// allocating/resizing/rendering screen widgets for every replay tick.
+		if (Keyframe.baking) return
 		switchScreen()
 		closeUnrecorded()
 		applyState()

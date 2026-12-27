@@ -388,6 +388,7 @@ object WorldCapture {
 	private fun key(chunk: LevelChunk) = chunk.pos.toLong()
 
 	private fun settleLight(level: ClientLevel) {
+		if (level.lightUpdateQueue.isEmpty()) return
 		while (true) (level.lightUpdateQueue.poll() ?: break).run()
 		level.lightEngine.runLightUpdates()
 	}
