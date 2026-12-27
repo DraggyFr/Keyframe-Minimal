@@ -76,7 +76,7 @@ object EditorExport {
 		if (userPaused && Export.active && !Export.isPaused()) Export.pause()
 		val active = job ?: return finalStatus
 		val totalFrames = active.clips.sumOf { exportFrames(it.length, active.settings.fps, it.speed) }.coerceAtLeast(1)
-		if (finishing) return EditorExportStatus(1f, totalFrames, totalFrames, 0.0, null, "Finalizing MP4...", userPaused, false)
+		if (finishing) return EditorExportStatus(0.99f, (totalFrames - 1).coerceAtLeast(0), totalFrames, 0.0, null, "Finalizing MP4...", userPaused, false)
 		var rendered = 0
 		active.clips.forEachIndexed { index, clip ->
 			if (partFile(active, index) != null) rendered += exportFrames(clip.length, active.settings.fps, clip.speed)

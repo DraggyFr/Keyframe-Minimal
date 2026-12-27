@@ -393,6 +393,12 @@ object Export {
 	fun beginFrame(): Int {
 		restoreWindowForUi()
 		val session = session ?: return 0
+		if (!Minecraft.getInstance().isWindowActive && !session.finishingReadbacks) {
+			session.armed = false
+			session.pendingTicks = 0
+			session.ticking = true
+			return 0
+		}
 		if (session.finishingReadbacks) {
 			session.armed = true
 			session.ticking = true

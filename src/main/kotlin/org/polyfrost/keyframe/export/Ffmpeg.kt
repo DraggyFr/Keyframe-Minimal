@@ -249,10 +249,14 @@ object Ffmpeg {
 		val videoRateCap = if (settings.maxFileSizeMb > 0 && durationSeconds > 0.0) {
 			val targetBits = settings.maxFileSizeMb.toLong() * 8_000_000L * 85L / 100L
 			val audioBps = if (settings.audio) settings.audioKbps * 1000L else 0L
-			val budgetVideoBps = ((targetBits / durationSeconds).toLong() - audioBps).coerceAtLeast(250_000L)
+			val budgetVideoBps = ((targetBits / durationSeconds).toLong() - audioBps).coerceAtLeast(64_000L)
+			// Lower quality numbers mean higher quality. Apply the quality preset
+			// consistently at 720p, 1080p, 1440p and 4K.
+			val qualityScale = (1.0 - (settings.quality.coerceIn(0, 63) / 63.0) * 0.75).coerceIn(0.25, 1.0)
+			val qualityRate = (budgetVideoBps * qualityScale).toLong().coerceAtLeast(64_000L)
 			val naturalCapBps = (settings.width.toDouble() * settings.height * settings.fps * 0.12)
-				.toLong().coerceAtLeast(8_000_000L)
-			minOf(budgetVideoBps, naturalCapBps)
+				.toLong().coerceAtLeast(500_000L)
+			minOf(qualityRate, naturalCapBps)
 		} else null
 		val rate = if (videoRateCap != null) {
 			splitArgs(settings.encoder.bitrateArgs
@@ -341,6 +345,11 @@ object Ffmpeg {
 		val isoBased = container == Container.MP4 || container == Container.MOV
 		if (isoBased && settings.encoder.codec == Codec.HEVC) addAll(listOf("-tag:v", "hvc1"))
 		if (isoBased) addAll(listOf("-movflags", "+faststart"))
+		// Enforce the output ceiling in FFmpeg itself, not just as a bitrate estimate.
+		if (settings.maxFileSizeMb > 0) {
+			val hardLimitBytes = settings.maxFileSizeMb.toLong() * 1_000_000L * 98L / 100L
+			addAll(listOf("-fs", hardLimitBytes.toString()))
+		}
 		addAll(listOf("-f", container.muxer, output.toString()))
 	}
 

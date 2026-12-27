@@ -80,7 +80,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	var motionBlur = false
 
 	@NumberOption(title = "Blur samples", description = "Frames rendered for each video frame. More is smoother but slower to export", min = 2f, max = 32f, category = "Export", subcategory = "Motion blur")
-	var blurSamples = 8
+	var blurSamples = 12
 
 	@NumberOption(title = "Shutter angle", description = "How much of each frame's motion is blended. 180° looks like film, 360° blurs the most", unit = "°", min = 15f, max = 360f, category = "Export", subcategory = "Motion blur")
 	var shutterAngle = 180
