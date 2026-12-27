@@ -20,6 +20,7 @@ import net.minecraft.Util
 /*import net.minecraft.client.renderer.chunk.SectionRenderDispatcher
 *///?}
 import org.polyfrost.keyframe.KeyframeConfig
+import org.polyfrost.keyframe.editor.EditorScreen
 import org.polyfrost.keyframe.compat.FENCE_NO_TIMEOUT
 import org.polyfrost.keyframe.compat.backBufferProblem
 import org.polyfrost.keyframe.compat.maxTextureSize
@@ -39,7 +40,6 @@ import org.polyfrost.keyframe.compat.GpuFence
 import org.polyfrost.keyframe.compat.colorTexture
 //?}
 //? if <26.1 {
-import org.polyfrost.keyframe.compat.resizeGui
 //?}
 //? if <26.2 {
 import org.polyfrost.keyframe.compat.hud
@@ -176,8 +176,40 @@ object Export {
 	var screenHeight = 0
 		private set
 
+	private var renderWindowWidth = 0
+	private var renderWindowHeight = 0
+	private var windowSizeOverridden = false
+
 	@JvmStatic
 	fun guiScale(guiScale: Int, height: Int): Int = if (session == null) guiScale else normalizedGuiScale(guiScale, height, screenHeight)
+
+	private fun updateWindowGuiScale(mc: Minecraft) {
+		//? if >=1.21.11 {
+		/*mc.window.guiScale = mc.window.calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode)
+		*///?} else
+		mc.window.guiScale = mc.window.calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode).toDouble()
+	}
+
+	/**
+	 * Restore the live window metrics before rendering or hit-testing the editor UI.
+	 * The main render target deliberately remains at export resolution until readback.
+	 */
+	@JvmStatic
+	fun restoreWindowForUi() {
+		if (!windowSizeOverridden) return
+		val mc = Minecraft.getInstance()
+		val window = mc.window
+		val width = renderWindowWidth
+		val height = renderWindowHeight
+		windowSizeOverridden = false
+		renderWindowWidth = 0
+		renderWindowHeight = 0
+		if (width > 0 && height > 0) {
+			window.width = width
+			window.height = height
+		}
+		updateWindowGuiScale(mc)
+	}
 
 	fun start(settings: ExportSettings, totalFrames: Int, startTick: Int) {
 		val problem = if (busy) "an export is already running" else problem(settings, totalFrames)
@@ -358,6 +390,7 @@ object Export {
 
 	@JvmStatic
 	fun beginFrame(): Int {
+		restoreWindowForUi()
 		val session = session ?: return 0
 		if (session.finishingReadbacks) {
 			session.armed = true
@@ -379,9 +412,12 @@ object Export {
 
 		val window = mc.window
 		if (window.width != session.settings.width || window.height != session.settings.height) {
+			renderWindowWidth = window.width
+			renderWindowHeight = window.height
+			windowSizeOverridden = true
 			window.width = session.settings.width
 			window.height = session.settings.height
-			mc.resizeGui()
+			updateWindowGuiScale(mc)
 		}
 		val target = mc.gameRenderer.mainRenderTarget().colorTexture!!
 		if (target.getWidth(0) != session.settings.width || target.getHeight(0) != session.settings.height) {
@@ -396,6 +432,7 @@ object Export {
 
 	@JvmStatic
 	fun endFrame() {
+		restoreWindowForUi()
 		val session = session ?: return
 		if (!session.armed) return
 		session.armed = false
@@ -420,7 +457,13 @@ object Export {
 			}
 
 			try {
-				val captured = if (session.overlayCaptureAttempted) session.overlayCaptureSucceeded else capture(session)
+				val captured = when {
+					session.overlayCaptureAttempted -> session.overlayCaptureSucceeded
+					// The editor is rendered after this hook. Never fall back to a
+					// post-screen framebuffer that may contain ExportStatusPanel.
+					Minecraft.getInstance().screen is EditorScreen -> false
+					else -> capture(session)
+				}
 				if (!captured) {
 					session.backpressured = true
 					session.pendingTicks = 0
@@ -949,6 +992,7 @@ object Export {
 	}
 
 	private fun restoreSize() {
+		restoreWindowForUi()
 		val mc = Minecraft.getInstance()
 		val window = mc.window
 		val exportWidth = window.width

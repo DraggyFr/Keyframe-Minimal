@@ -813,8 +813,10 @@ object ScreenReplay : ScreenReplayCore() {
 	fun previewsChat(): Boolean = previewed is ChatScreen
 
 	fun extractPreview(graphics: GuiGraphics, deltaTracker: DeltaTracker) {
-		if (FreeCamera.current != null) return
 		val screen = previewed ?: return
+		// Chat input is part of the replayed screen; keep it visible even while
+		// the camera is detached from the player.
+		if (FreeCamera.current != null && screen !is ChatScreen) return
 		val containerScale = if (screen is AbstractContainerScreen<*>) BetterScreensCompat.containerScale() else null
 		PreviewFrame.fitGui(graphics, containerScale) {
 			val cursor = sample(deltaTracker, graphics)
@@ -826,6 +828,9 @@ object ScreenReplay : ScreenReplayCore() {
 					//? if >=26.4 {
 					/*if (screen is MerchantScreen) screen.resize(graphics.guiWidth(), graphics.guiHeight())
 					*///?}
+					// The recorded EditBox text may have arrived before this screen
+					// had a non-zero size. Apply retained state after initialization.
+					applyState()
 				}
 				if (cursor != null) aim(screen, graphics, cursor)
 				//? if >=26.4 {

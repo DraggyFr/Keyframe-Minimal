@@ -12,6 +12,8 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import org.polyfrost.keyframe.playback.CursorSample;
+import org.polyfrost.keyframe.editor.EditorScreen;
+import org.polyfrost.keyframe.export.Export;
 import org.polyfrost.keyframe.recording.Recorder;
 import org.polyfrost.keyframe.playback.ScreenReplay;
 import org.spongepowered.asm.mixin.Mixin;
@@ -43,11 +45,29 @@ abstract class Mixin_Gui_Cursor {
 	*///?} else
 	private void keyframe$replayCursor(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float delta, Operation<Void> original, @Local(argsOnly = true) DeltaTracker deltaTracker) {
 		Recorder.INSTANCE.writeCursor(deltaTracker);
-		CursorSample cursor = ScreenReplay.INSTANCE.cursor(deltaTracker, graphics);
+		CursorSample cursor = ScreenReplay.INSTANCE.previewsChat() ? null : ScreenReplay.INSTANCE.cursor(deltaTracker, graphics);
 		if (cursor == null) {
 			ScreenReplay.INSTANCE.extractPreview(graphics, deltaTracker);
 			ScreenReplay.INSTANCE.extractPreviewDebugOverlay(graphics);
 			ScreenReplay.INSTANCE.extractPreviewToasts(graphics);
+		}
+
+		// This wrapper runs after world/HUD rendering and replay-screen extraction,
+		// but before the live EditorScreen (and ExportStatusPanel) is drawn.
+		if (Export.getActive()) {
+			try {
+				Export.beginCaptureFrame();
+				try {
+					Export.captureBeforeEditorOverlay();
+				} finally {
+					Export.endCaptureFrame();
+				}
+			} finally {
+				Export.restoreWindowForUi();
+			}
+		}
+
+		if (cursor == null) {
 			//? if >=26.4 {
 			/*original.call(screen, graphics);
 			*///?} else

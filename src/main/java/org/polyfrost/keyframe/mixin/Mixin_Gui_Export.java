@@ -3,7 +3,6 @@ package org.polyfrost.keyframe.mixin;
 //? if >1.8.9 {
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 //? if <26.1
-import net.minecraft.client.Minecraft;
 //? if >=26.2 {
 /*import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.Hud;
@@ -19,8 +18,6 @@ import org.polyfrost.keyframe.playback.Keyframe;
 import org.polyfrost.keyframe.playback.ScreenReplay;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 //? if >=26.2 {
 /*@Mixin(Gui.class)
@@ -74,24 +71,5 @@ public abstract class Mixin_Gui_Export {
 		return ScreenReplay.INSTANCE.showsReplayedScreen() || (Export.getActive() && screen instanceof EditorScreen);
 	}
 
-	//? if >=1.21.1 <1.21.11 {
-	@Inject(
-		method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
-		at = @At(
-			value = "INVOKE",
-			target = "Lnet/minecraft/client/gui/screens/Screen;renderWithTooltip(Lnet/minecraft/client/gui/GuiGraphics;IIF)V"
-		)
-	)
-	private void keyframe$captureBeforeEditorOverlay(CallbackInfo ci) {
-		if (Export.getActive() && Minecraft.getInstance().screen instanceof EditorScreen) {
-			Export.beginCaptureFrame();
-			try {
-				Export.captureBeforeEditorOverlay();
-			} finally {
-				Export.endCaptureFrame();
-			}
-		}
-	}
-	//?}
 }
 //?}
