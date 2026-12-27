@@ -200,3 +200,26 @@ internal fun scanRecordings(paths: List<Path>, protocol: Int): List<RecordingInf
 		workers.shutdown()
 	}
 }
+
+internal fun canonicalRecordingPath(path: Path): Path =
+	try {
+		path.toRealPath()
+	} catch (_: IOException) {
+		path.toAbsolutePath().normalize()
+	}
+
+private fun recordingBase(path: Path): String =
+	path.fileName.toString().removeSuffix(".${ReplayFile.EXTENSION}").removeSuffix(".clip")
+
+internal fun deduplicateRecordingEntries(infos: List<RecordingInfo>): List<RecordingInfo> {
+	val byPath = LinkedHashMap<Pair<Path, Clip?>, RecordingInfo>()
+	for (info in infos) byPath.putIfAbsent(canonicalRecordingPath(info.path) to info.clip, info)
+	val entries = byPath.values.toList()
+	val sourceEntries = entries.asSequence()
+		.filterNot(RecordingInfo::isClipFile)
+		.mapNotNull { info -> info.recordedAt?.let { recordingBase(info.path) to it } }
+		.toHashSet()
+	return entries.filterNot { info ->
+		info.isClipFile && info.recordedAt?.let { (recordingBase(info.path) to it) in sourceEntries } == true
+	}
+}

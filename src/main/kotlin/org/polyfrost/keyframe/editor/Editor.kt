@@ -49,6 +49,8 @@ import org.polyfrost.keyframe.recording.ReplayPreloader
 import org.polyfrost.keyframe.recording.copyRecords
 import org.polyfrost.keyframe.recording.decodeClip
 import org.polyfrost.keyframe.recording.THUMBNAIL_TICKS
+import org.polyfrost.keyframe.recording.canonicalRecordingPath
+import org.polyfrost.keyframe.recording.deduplicateRecordingEntries
 import org.polyfrost.keyframe.recording.recordedTime
 import org.polyfrost.keyframe.recording.scanRecording
 import org.polyfrost.keyframe.recording.scanRecordings
@@ -367,20 +369,18 @@ object Editor {
 		closing = true
 		exportPage = false
 		if (!preloading && Keyframe.previewing && previewFile != null) {
-			// Keep the active world, replay readers and in-memory .kfcache entries
-			// resident while the user visits the title screen.
 			stop()
 			FreeCamera.stopFlying()
 			syncFlying()
 			releaseMouse()
 			opened = false
-			away = true
-			retainedPreviewOnNextOpen = true
+			away = false
+			retainedPreviewOnNextOpen = false
 			menu = null
 			selectedKey = null
 			selectedBlur = null
 			KeyframeConfig.save()
-			Minecraft.getInstance().gui.setScreen(TitleScreen())
+			Keyframe.stop(TitleScreen())
 			return
 		}
 		if (preloading || preloadFinishPending || preloadBakingFile != null) cancelImport() else resetImportLifecycle()
@@ -1741,8 +1741,9 @@ object Editor {
 			val found = try {
 				listOf(recordings, Recorder.clipsDirectory).flatMap { dir ->
 					Files.createDirectories(dir)
-					dir.listDirectoryEntries().filter { it.extension == ReplayFile.EXTENSION }
-				}.sortedWith(compareBy(nullsLast(reverseOrder())) { recordedTime(it) })
+					dir.listDirectoryEntries().filter { it.extension == ReplayFile.EXTENSION && Files.isRegularFile(it) }
+				}.distinctBy(::canonicalRecordingPath)
+					.sortedWith(compareBy(nullsLast(reverseOrder())) { recordedTime(it) })
 			} catch (e: IOException) {
 				LOGGER.warn("Could not list recordings", e)
 				emptyList()
@@ -1778,7 +1779,9 @@ object Editor {
 
 	private fun cachedScan(path: Path) = scans[path]?.takeIf { stamps[path] == stamp(path) }
 
-	private fun libraryOf(found: List<Path>) = found.mapNotNull(scans::get).filter { it.playable }.flatMap { it.splitClips() }
+	private fun libraryOf(found: List<Path>) = deduplicateRecordingEntries(
+		found.mapNotNull(scans::get).filter { it.playable }.flatMap { it.splitClips() },
+	)
 		.sortedWith(compareBy(nullsLast(reverseOrder())) { it.recordedAt })
 
 	private fun readable(path: Path) = try {

@@ -42,4 +42,12 @@ class CheckpointTest {
 		assertSame(first.chunks.getValue(1L), second.getValue(1L))
 		assertContentEquals("new".toByteArray(), second.getValue(2L).inflate())
 	}
+
+	@Test
+	fun checkpointBakeProgressTracksCheckpointUnits() {
+		assertEquals(0.8f, checkpointBakeProgress(450, 0, 750), 0.0001f)
+		assertEquals(0.9f, checkpointBakeProgress(525, 0, 750), 0.0001f)
+		assertEquals(0.999f, checkpointBakeProgress(600, 0, 750), 0.0001f)
+		assertEquals(1f, checkpointBakeProgress(750, 0, 750))
+	}
 }
