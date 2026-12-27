@@ -654,9 +654,8 @@ object Editor {
 		zoomCenterRequested = false
 	}
 
-	fun toggleGameAudio() {
-		KeyframeConfig.audio = !KeyframeConfig.audio
-		KeyframeConfig.save()
+	fun toggleGameAudio(index: Int) {
+		changeClip(index) { it.copy(gameAudioMuted = !it.gameAudioMuted) }
 	}
 
 	fun shuttleForward() {

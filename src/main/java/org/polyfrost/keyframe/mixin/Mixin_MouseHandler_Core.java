@@ -2,6 +2,7 @@ package org.polyfrost.keyframe.mixin;
 
 //? if >1.8.9 {
 import net.minecraft.client.MouseHandler;
+import org.polyfrost.keyframe.editor.EditorExport;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -24,7 +25,7 @@ abstract class Mixin_MouseHandler_Core {
 	//? if <26.3 {
 	@Inject(method = {"onMove", "onPress", "onScroll", "onDrop"}, at = @At("HEAD"), cancellable = true)
 	private void keyframe$gateInput(CallbackInfo ci) {
-		if (Keyframe.INSTANCE.getBlocksInput()) ci.cancel();
+		if (Keyframe.INSTANCE.getBlocksInput() && !EditorExport.INSTANCE.overlayVisible()) ci.cancel();
 	}
 
 	@WrapMethod(method = "onMove")

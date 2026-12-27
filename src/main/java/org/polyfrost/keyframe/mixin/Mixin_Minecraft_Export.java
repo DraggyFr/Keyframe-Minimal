@@ -37,7 +37,7 @@ public abstract class Mixin_Minecraft_Export {
 		at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;limitDisplayFPS(I)V")
 	)
 	private boolean keyframe$limitDisplayFps(int framerateLimit) {
-		return !Export.getActive();
+		return !Export.getActive() && !(Minecraft.getInstance().screen instanceof EditorScreen);
 	}
 
 	//? if >=26.2 {

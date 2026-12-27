@@ -234,7 +234,7 @@ private var focusedInput: () -> Rect = { Rect.Zero }
 internal fun <T> panelMotion(threshold: T? = null): FiniteAnimationSpec<T> =
 	if (!Motion.reduced) spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, threshold) else snap()
 
-class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
+class EditorScreen : ComposeScreen(RenderMode.CONTINUOUS) {
 	private var backdrop = Color.Transparent
 
 	@Composable
@@ -305,7 +305,7 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 	//?}
 
 	override fun handleKeyPressed(key: Int, modifiers: Int): Boolean {
-		if (EditorExport.overlayVisible()) return true
+		if (EditorExport.overlayVisible()) return key != InputConstants.KEY_F11
 		if (key == InputConstants.KEY_ESCAPE && Editor.preloading) {
 			Editor.cancelImport()
 			Editor.close()
