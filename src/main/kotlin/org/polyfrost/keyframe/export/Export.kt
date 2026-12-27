@@ -250,7 +250,13 @@ object Export {
 			try {
 				val ffmpeg = Ffmpeg.resolve(settings.ffmpegPath, ffmpegInstallRoot)
 				Files.createDirectories(settings.outputDir)
-				val session = Session(settings.withBestEncoder(ffmpeg), totalFrames, startTick, ffmpeg, nv12)
+				val gpuMotionBlur =
+					//? if <1.21.11 {
+					true
+					//?} else {
+					false
+					//?}
+				val session = Session(settings.withBestEncoder(ffmpeg), totalFrames, startTick, ffmpeg, nv12, gpuMotionBlur)
 				mc.execute {
 					if (generationId == startGeneration && busy) begin(session)
 					else discard(session)
@@ -1133,7 +1139,14 @@ object Export {
 		var data: ByteBuffer? = null
 	}
 
-	private class Session(val settings: ExportSettings, val totalFrames: Int, startTick: Int, val ffmpeg: Path, val nv12: Nv12Converter?) {
+	private class Session(
+		val settings: ExportSettings,
+		val totalFrames: Int,
+		startTick: Int,
+		val ffmpeg: Path,
+		val nv12: Nv12Converter?,
+		gpuMotionBlur: Boolean,
+	) {
 		private val stem = run {
 			val base = "keyframe-${Util.getFilenameFormattedDateTime()}"
 			generateSequence(1) { it + 1 }
@@ -1154,12 +1167,7 @@ object Export {
 		val trackOut: Map<String, FileChannel> = trackPcm.mapValues { FileChannel.open(it.value, StandardOpenOption.CREATE, StandardOpenOption.WRITE) }
 		val pixels = ByteArray(settings.width * settings.height * 4)
 		val frameBytes = if (nv12 != null) settings.width * settings.height * 3 / 2 else pixels.size
-		private val videoSettings =
-			//? if <1.21.11 {
-			settings.copy(blurSamples = 1)
-			//?} else {
-			settings
-			//?}
+		private val videoSettings = settings.copy(blurSamples = if (gpuMotionBlur) 1 else settings.blurSamples)
 		val process = launch(Ffmpeg.videoCommand(ffmpeg, videoSettings, video, nv12 != null, totalFrames), log)
 		val idle = ArrayDeque<Readback>()
 		val inFlight = ArrayDeque<Readback>()

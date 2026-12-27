@@ -92,7 +92,7 @@ internal fun exportFrames(ticks: Int, fps: Int, speed: Float): Int = (ticks.toLo
 
 internal fun motionBlurSampleCount(samples: Int, shutter: Float): Int {
 	val count = samples.coerceAtLeast(1)
-	return Math.clamp(Math.round(count * shutter.coerceIn(0f, 1f)).toInt(), 1, count)
+	return Math.clamp(Math.round(count * shutter.coerceIn(0f, 1f)).toLong(), 1, count)
 }
 
 internal fun fadeFrames(seconds: Float, fps: Int, totalFrames: Int): Int = Math.clamp(Math.round(seconds * fps).toLong(), 0, totalFrames)

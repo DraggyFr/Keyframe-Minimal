@@ -51,6 +51,7 @@ internal object PreviewBlurRenderer {
 
 	private const val DOWNSCALE = 8
 	private const val KERNEL_RADIUS = 20
+	private const val GL_BLEND_COLOR_STATE = 0x8005
 
 	private const val VERTEX_SHADER = """
 #version 150
@@ -155,7 +156,7 @@ void main() {
 		val previousBlendDestinationAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA)
 		val previousBlendEquationRgb = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_RGB)
 		val previousBlendEquationAlpha = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_ALPHA)
-		val previousBlendColor = BufferUtils.createFloatBuffer(4).also { GL11.glGetFloatv(GL14.GL_BLEND_COLOR, it) }
+		val previousBlendColor = BufferUtils.createFloatBuffer(4).also { GL11.glGetFloatv(GL_BLEND_COLOR_STATE, it) }
 		val previousViewport = BufferUtils.createIntBuffer(4).also { GL11.glGetIntegerv(GL11.GL_VIEWPORT, it) }
 		val previousColorMask = BufferUtils.createIntBuffer(4).also { GL11.glGetIntegerv(GL11.GL_COLOR_WRITEMASK, it) }
 		val previousDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST)
