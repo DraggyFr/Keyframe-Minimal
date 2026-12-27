@@ -147,6 +147,7 @@ object Editor {
 	val clips: List<TimelineClip> get() = project.clips
 	val titles: List<TimelineTitle> get() = project.titles
 	val blurs: List<TimelineBlur> get() = project.blurs
+	val audioClips: List<TimelineAudioClip> get() = project.audio
 	var library by mutableStateOf(emptyList<RecordingInfo>())
 		private set
 	var scanning by mutableStateOf(true)
@@ -174,6 +175,20 @@ object Editor {
 	private var selectedTitleIndex by mutableStateOf<Int?>(null)
 	private var selectedKeyRef by mutableStateOf<KeyRef?>(null)
 	private var selectedBlurIndex by mutableStateOf<Int?>(null)
+	private var selectedAudioIndex by mutableStateOf<Int?>(null)
+	var selectedAudio: Int?
+		get() = selectedAudioIndex
+		set(value) {
+			selectedAudioIndex = value
+			if (value != null) {
+				selectedClip = null
+				selectedTitleIndex = null
+				selectedKeyRef = null
+				selectedBlurIndex = null
+				marked = emptySet()
+			}
+		}
+
 	var focusNewTitle = false
 	var marked by mutableStateOf(emptySet<Int>())
 		private set
@@ -187,6 +202,7 @@ object Editor {
 				selectedTitleIndex = null
 				selectedKeyRef = null
 				selectedBlurIndex = null
+				selectedAudioIndex = null
 			}
 		}
 	var selectedTitle: Int?
@@ -194,6 +210,7 @@ object Editor {
 		set(value) {
 			selectedTitleIndex = value
 			if (value != null) {
+				selectedAudioIndex = null
 				selectedClip = null
 				marked = emptySet()
 				selectedKeyRef = null
@@ -205,6 +222,7 @@ object Editor {
 		set(value) {
 			selectedKeyRef = value
 			if (value != null) {
+				selectedAudioIndex = null
 				selectedClip = null
 				marked = emptySet()
 				selectedTitleIndex = null
@@ -216,6 +234,7 @@ object Editor {
 		set(value) {
 			selectedBlurIndex = value
 			if (value != null) {
+				selectedAudioIndex = null
 				selectedClip = null
 				selectedTitleIndex = null
 				selectedKeyRef = null
@@ -277,7 +296,7 @@ object Editor {
 
 	val scroll = ScrollState(0)
 
-	val total: Int get() = totalTicks(clips)
+	val total: Int get() = totalTicks(project)
 	val exportRange: Clip get() = exportRange(project)
 	val canExport: Boolean get() = clips.isNotEmpty() && exportProblem == null
 
@@ -779,7 +798,13 @@ object Editor {
 			val added = infos.flatMap { info ->
 				info.clips.ifEmpty { listOf(Clip(info.firstTick, info.lastTick)) }.map { TimelineClip(info.fileName, it.start, it.end) }
 			}
-			commitClips(clips + added)
+			val nextClips = clips + added
+			val nextStarts = starts(nextClips)
+			val addedAudio = added.mapIndexed { index, clip ->
+				val position = nextStarts[clips.size + index]
+				TimelineAudioClip(clip.file, position, clip.start, clip.end, clip.speed)
+			}
+			commit(project.copy(clips = nextClips, audioClips = audioClips + addedAudio))
 			selected = clips.lastIndex
 		}
 		if (files.isNotEmpty()) {
@@ -1077,7 +1102,7 @@ object Editor {
 		afterEdit()
 	}
 	fun clearTimeline() {
-		if (clips.isEmpty() && titles.isEmpty() && blurs.isEmpty()) return
+		if (clips.isEmpty() && titles.isEmpty() && blurs.isEmpty() && audioClips.isEmpty()) return
 		if (Keyframe.active) Keyframe.stop(EditorScreen())
 		pendingFile = null
 		previewFile = null
@@ -1085,11 +1110,12 @@ object Editor {
 		selected = null
 		selectedTitle = null
 		selectedKey = null
+		selectedAudio = null
 		playhead = 0
-		commit(project.copy(clips = emptyList(), titles = emptyList(), blurs = emptyList()))
+		commit(project.copy(clips = emptyList(), titles = emptyList(), blurs = emptyList(), audioClips = emptyList()))
 	}
 
-	fun cutAt(time: Int) = commitClips(split(clips, time))
+	fun cutAt(time: Int) = commit(project.copy(clips = split(clips, time), audioClips = splitAudio(audioClips, time)))
 
 	val hasMenuTime: Boolean
 		get() = clips.any { clip -> info(clip)?.screens.orEmpty().any { it.start < clip.end && it.end > clip.start } }
@@ -1102,6 +1128,33 @@ object Editor {
 		val removed = before - total
 		if (removed > 0) Notifications.info("Keyframe", "Removed ${formatTimecode(removed)} where a menu was open")
 	}
+
+	fun selectAudio(index: Int) {
+		if (index !in audioClips.indices) return
+		selectedAudio = index
+	}
+
+	fun previewAudio(next: List<TimelineAudioClip>) {
+		project = project.copy(audioClips = next)
+	}
+
+	fun finishAudioEdit(before: List<TimelineAudioClip>) {
+		if (audioClips == before) return
+		history.push(project.copy(audioClips = before))
+		afterEdit()
+	}
+
+	fun changeAudio(index: Int, change: (TimelineAudioClip) -> TimelineAudioClip) {
+		val before = audioClips
+		val clip = before.getOrNull(index) ?: return
+		val next = before.toMutableList().apply { set(index, change(clip).normalized() ?: clip) }
+		if (next == before) return
+		history.push(project.copy(audioClips = before))
+		project = project.copy(audioClips = next)
+		afterEdit()
+	}
+
+	fun audioInfo(clip: TimelineAudioClip): RecordingInfo? = scans[Recorder.replayFile(clip.file)]
 
 	fun changeClip(index: Int, change: (TimelineClip) -> TimelineClip) {
 		val clip = clips.getOrNull(index) ?: return
@@ -1192,6 +1245,14 @@ object Editor {
 	}
 
 	fun deleteSelected() {
+		selectedAudio?.let { index ->
+			selectedAudio = null
+			val before = audioClips
+			history.push(project.copy(audioClips = before))
+			project = project.copy(audioClips = before.filterIndexed { i, _ -> i != index })
+			afterEdit()
+			return
+		}
 		selectedKey?.let { ref ->
 			selectedKey = null
 			changeClip(ref.clip) { it.copy(camera = it.camera.filterIndexed { i, _ -> i != ref.key }) }
@@ -1221,7 +1282,8 @@ object Editor {
 		selectedTitle = null
 		selectedKey = null
 		selectedBlur = null
-		commit(Project())
+		selectedAudio = null
+		commit(Project(audioClips = emptyList()))
 	}
 
 	val canFly: Boolean get() = Keyframe.previewing && Keyframe.settled && !waiting
@@ -1603,6 +1665,7 @@ object Editor {
 		ReplayCheckpointCache.flush()
 		ReplayCheckpointCache.clear()
 		preloadFinishPending = false
+		preloadWarming = false
 		preloadProgress = null
 		preloading = false
 		menu = null
@@ -1610,6 +1673,7 @@ object Editor {
 		selectedTitle = null
 		selectedKey = null
 		selectedBlur = null
+		selectedAudio = null
 		history.clear()
 		projectName = name
 		project = next
@@ -1631,8 +1695,11 @@ object Editor {
 		return try {
 			val saved = (GSON.fromJson(Files.readString(file), Project::class.java) ?: return Project()).normalized()
 			val present = saved.clips.filter { readable(Recorder.replayFile(it.file)) }
-			if (present.size < saved.clips.size) Notifications.info("Keyframe", "Some clips were removed because their recordings are gone or from another version")
-			saved.copy(clips = present)
+			val presentAudio = saved.audio.filter { readable(Recorder.replayFile(it.file)) }
+			if (present.size < saved.clips.size || presentAudio.size < saved.audio.size) {
+				Notifications.info("Keyframe", "Some clips were removed because their recordings are gone or from another version")
+			}
+			saved.copy(clips = present, audioClips = presentAudio)
 		} catch (e: Exception) {
 			LOGGER.warn("Could not read {}", file, e)
 			Project()

@@ -105,22 +105,79 @@ data class TimelineBlur(
 	)
 }
 
+/**
+ * An editable audio-only timeline item. Source ticks belong to the recording;
+ * start belongs to the project timeline. Changing start never changes source
+ * timing, and trimming updates only the selected audio item's source bounds.
+ */
+data class TimelineAudioClip(
+	val file: String,
+	val start: Int,
+	val sourceStart: Int,
+	val sourceEnd: Int,
+	val speed: Float = 1f,
+) {
+	val duration: Int get() = ceil((sourceEnd - sourceStart).coerceAtLeast(1) / speed.coerceAtLeast(0.01f).toDouble()).toInt()
+	val end: Int get() = start + duration
+
+	internal fun normalized(): TimelineAudioClip? {
+		if (sourceEnd <= sourceStart) return null
+		return copy(start = start.coerceAtLeast(0), speed = if (speed in SPEEDS) speed else 1f)
+	}
+}
+
+internal fun defaultAudioClips(clips: List<TimelineClip>): List<TimelineAudioClip> {
+	val positions = starts(clips)
+	return clips.mapIndexed { index, clip ->
+		TimelineAudioClip(clip.file, positions[index], clip.start, clip.end, clip.speed)
+	}
+}
+
+internal fun splitAudio(clips: List<TimelineAudioClip>, time: Int): List<TimelineAudioClip> =
+	clips.flatMap { clip ->
+		if (time <= clip.start || time >= clip.end || clip.sourceEnd - clip.sourceStart < 2) {
+			listOf(clip)
+		} else {
+			val offset = time - clip.start
+			val sourceCut = (clip.sourceStart + (offset * clip.speed).toInt())
+				.coerceIn(clip.sourceStart + 1, clip.sourceEnd - 1)
+			if (sourceCut <= clip.sourceStart || sourceCut >= clip.sourceEnd) {
+				listOf(clip)
+			} else {
+				listOf(
+					clip.copy(sourceEnd = sourceCut),
+					clip.copy(start = time, sourceStart = sourceCut),
+				)
+			}
+		}
+	}
+
 data class Project(
 	val clips: List<TimelineClip> = emptyList(),
 	val titles: List<TimelineTitle> = emptyList(),
 	val range: Clip? = null,
 	val blurs: List<TimelineBlur> = emptyList(),
+	// Nullable solely for backwards-compatible loading: older project files
+	// did not store audio lanes, so their audio is derived once from Video.
+	val audioClips: List<TimelineAudioClip>? = null,
 ) {
-	internal fun normalized(): Project = Project(
-		clips.orEmpty().map { it.normalized() },
-		titles.orEmpty().map { it.normalized() },
-		range,
-		blurs.orEmpty().map { it.normalized() },
-	)
+	val audio: List<TimelineAudioClip> get() = audioClips ?: defaultAudioClips(clips)
+
+	internal fun normalized(): Project {
+		val normalizedClips = clips.orEmpty().map { it.normalized() }
+		val normalizedAudio = (audioClips ?: defaultAudioClips(normalizedClips)).mapNotNull { it.normalized() }
+		return Project(
+			normalizedClips,
+			titles.orEmpty().map { it.normalized() },
+			range,
+			blurs.orEmpty().map { it.normalized() },
+			normalizedAudio,
+		)
+	}
 }
 
 internal fun exportRange(project: Project): Clip {
-	val total = totalTicks(project.clips)
+	val total = totalTicks(project)
 	val range = project.range ?: return Clip(0, total)
 	val start = Math.clamp(range.start.toLong(), 0, total)
 	val end = Math.clamp(range.end.toLong(), 0, total)
@@ -130,10 +187,11 @@ internal fun exportRange(project: Project): Clip {
 internal fun cropped(project: Project): Project {
 	val clips = project.clips
 	val range = exportRange(project)
-	if (clips.isEmpty() || range == Clip(0, totalTicks(clips))) return project
+	if (clips.isEmpty() || range == Clip(0, totalTicks(project))) return project
 	val starts = starts(clips)
-	val first = locate(clips, range.start)!!.index
-	val last = locate(clips, range.end - 1)!!.index
+	val videoTotal = totalTicks(clips).coerceAtLeast(1)
+	val first = locate(clips, range.start.coerceIn(0, videoTotal - 1))!!.index
+	val last = locate(clips, (range.end - 1).coerceIn(0, videoTotal - 1))!!.index
 	val kept = (first..last).map { i ->
 		val clip = clips[i]
 		val from = if (i == first) range.start - starts[i] else 0
@@ -153,7 +211,15 @@ internal fun cropped(project: Project): Project {
 	val blurs = project.blurs.filter { it.end > range.start && it.start < range.end }.map {
 		it.copy(start = maxOf(it.start, range.start) - range.start, end = minOf(it.end, range.end) - range.start)
 	}
-	return Project(kept, titles, blurs = blurs)
+	val audio = project.audio.mapNotNull { clip ->
+		val from = maxOf(clip.start, range.start)
+		val to = minOf(clip.end, range.end)
+		if (to <= from) return@mapNotNull null
+		val sourceFrom = (clip.sourceStart + ((from - clip.start) * clip.speed).toInt()).coerceAtLeast(clip.sourceStart)
+		val sourceTo = (clip.sourceStart + ((to - clip.start) * clip.speed).toInt()).coerceAtMost(clip.sourceEnd)
+		if (sourceTo <= sourceFrom) null else clip.copy(start = from - range.start, sourceStart = sourceFrom, sourceEnd = sourceTo)
+	}
+	return Project(kept, titles, blurs = blurs, audioClips = audio)
 }
 
 internal data class Located(val index: Int, val offset: Int)
@@ -170,6 +236,9 @@ internal fun starts(clips: List<TimelineClip>): IntArray {
 }
 
 internal fun totalTicks(clips: List<TimelineClip>): Int = if (clips.isEmpty()) 0 else starts(clips).last() + clips.last().duration
+
+internal fun totalTicks(project: Project): Int =
+	maxOf(totalTicks(project.clips), project.audio.maxOfOrNull { it.end } ?: 0)
 
 internal fun startTime(clips: List<TimelineClip>, index: Int): Int = if (index >= clips.size) totalTicks(clips) else starts(clips)[index]
 
@@ -275,7 +344,13 @@ internal class History {
 
 	fun forget(file: String) {
 		for (stack in listOf(undo, redo)) {
-			stack.indices.forEach { stack[it] = stack[it].copy(clips = stack[it].clips.filter { clip -> clip.file != file }) }
+			stack.indices.forEach { index ->
+				val project = stack[index]
+				stack[index] = project.copy(
+					clips = project.clips.filter { it.file != file },
+					audioClips = project.audio.filter { it.file != file },
+				)
+			}
 		}
 	}
 

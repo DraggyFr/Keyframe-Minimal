@@ -75,22 +75,31 @@ object EditorExport {
 		if (!panelVisible) return null
 		if (userPaused && Export.active && !Export.isPaused()) Export.pause()
 		val active = job ?: return finalStatus
-		val totalFrames = active.clips.sumOf { exportFrames(it.length, active.settings.fps, it.speed) }.coerceAtLeast(1)
+		val totalFrames = active.totalFrames.coerceAtLeast(1)
 		if (finishing) return EditorExportStatus(1f, totalFrames, totalFrames, 0.0, null, "Finalizing MP4...", userPaused, false)
 		var rendered = 0
 		active.clips.forEachIndexed { index, clip ->
 			if (partFile(active, index) != null) rendered += exportFrames(clip.length, active.settings.fps, clip.speed)
 		}
-		val currentIndex = (active.next - 1).takeIf { it in active.clips.indices && partFile(active, it) == null }
-		val current = if (currentIndex != null && Export.busy) Export.progressSnapshot() else null
-		if (currentIndex != null) rendered += current?.framesRendered ?: 0
+		active.audioTasks.forEachIndexed { taskIndex, clipIndex ->
+			val clip = active.audioClips[clipIndex]
+			if (audioPartFile(active, taskIndex) != null) rendered += exportFrames(clip.sourceEnd - clip.sourceStart, active.settings.fps, clip.speed)
+		}
+		val currentTask = (active.next - 1).takeIf { it in 0 until active.totalTasks }
+		val currentComplete = currentTask?.let { task ->
+			if (task < active.clips.size) partFile(active, task) != null
+			else audioPartFile(active, task - active.clips.size) != null
+		} ?: true
+		val current = if (currentTask != null && !currentComplete && Export.busy) Export.progressSnapshot() else null
+		if (current != null) rendered += current.framesRendered
 		rendered = rendered.coerceIn(0, totalFrames)
 		val fps = current?.fps ?: 0.0
 		val eta = if (fps > 0.0) ceil((totalFrames - rendered).coerceAtLeast(0) / fps).toInt() else null
 		val message = when {
-			currentIndex != null && current != null -> current.message
+			current != null -> current.message
 			active.next == 0 -> "Preparing..."
 			active.next < active.clips.size -> "Preparing clip ${active.next + 1} of ${active.clips.size}..."
+			active.next < active.totalTasks -> "Preparing audio clip ${active.next - active.clips.size + 1} of ${active.audioClips.size}..."
 			else -> "Finalizing MP4..."
 		}
 		return EditorExportStatus(rendered.toFloat() / totalFrames, rendered, totalFrames, fps, eta, if (userPaused) "Paused" else message, userPaused || (current?.paused ?: false), false)
@@ -131,10 +140,10 @@ object EditorExport {
 	fun start(full: Project, base: ExportSettings): String? {
 		val project = cropped(full)
 		if (project.clips.isEmpty()) return "The export range is too short to render"
-		val seconds = totalTicks(project.clips).toDouble() / TICKS_PER_SECOND
-		val tracks = project.clips.flatMap { Editor.info(it)?.tracks.orEmpty() }.distinct()
+		val seconds = totalTicks(project).toDouble() / TICKS_PER_SECOND
+		val audioTracks = project.audio.flatMap { Editor.audioInfo(it)?.tracks.orEmpty() }.distinct()
 		val sizeCeiling = KeyframeConfig.maxFileSizeMb.takeIf { it > 0 } ?: KeyframeConfig.sizeTarget.megabytes
-		val settings = base.copy(tracks = tracks, maxFileSizeMb = sizeCeiling)
+		val settings = base.copy(tracks = audioTracks, maxFileSizeMb = sizeCeiling)
 		val needed = roughExportBytes(settings, seconds)
 		val free = freeBytes(settings.outputDir)
 		if (free < needed) return "Not enough disk space: this video needs about ${needed shr 20} MB and only ${free shr 20} MB is free. Free some up or pick another output folder"
@@ -158,20 +167,74 @@ object EditorExport {
 		val mc = Minecraft.getInstance()
 		if (userPaused || finishing || Keyframe.active || Export.busy || mc.level != null) return
 
-		if (job.next > 0 && partFile(job, job.next - 1) == null) return abort(job)
-		if (job.next == job.clips.size) return finish(job)
+		if (job.next > 0) {
+			val previous = job.next - 1
+			val ready = if (previous < job.clips.size) partFile(job, previous) != null
+			else audioPartFile(job, previous - job.clips.size) != null
+			if (!ready) return abort(job)
+		}
+		if (job.next == job.totalTasks) return finish(job)
 		startPart(job)
 	}
 
 	private fun startPart(job: Job) {
 		val index = job.next++
-		val clip = job.clips[index]
-		val file = Recorder.replayFile(clip.file)
+		if (index < job.clips.size) {
+			val clip = job.clips[index]
+			val file = Recorder.replayFile(clip.file)
+			try {
+				Keyframe.start(file, partSettings(job, index), Clip(clip.start, clip.end), entries = Editor.info(clip)?.entries.orEmpty())
+			} catch (e: Exception) {
+				LOGGER.error("Could not render video part {}", clip.file, e)
+				Notifications.error("Keyframe", hideHome("Could not render video part ${index + 1}: ${e.message}"))
+				abort(job)
+			}
+			return
+		}
+
+		val audioTaskIndex = index - job.clips.size
+		val audioIndex = job.audioTasks[audioTaskIndex]
+		val audio = job.audioClips[audioIndex]
+		val info = Editor.audioInfo(audio)
+		if (info == null) {
+			LOGGER.warn("Could not find source metadata for audio clip {}", audio.file)
+			return abort(job)
+		}
+		val directory = job.audioDirectory(audioTaskIndex)
 		try {
-			Keyframe.start(file, partSettings(job, index), Clip(clip.start, clip.end), entries = Editor.info(clip)?.entries.orEmpty())
+			Files.createDirectories(directory)
+			val settings = job.settings.copy(
+				width = 128,
+				height = 72,
+				outputDir = directory,
+				speed = audio.speed,
+				fadeIn = 0f,
+				fadeOut = 0f,
+				titles = emptyList(),
+				blurs = emptyList(),
+				tracks = info.tracks.distinct(),
+				trackVolumes = emptyMap(),
+				blurSamples = 1,
+				shutter = 1f,
+				audio = true,
+				hud = false,
+				hand = false,
+				preview = false,
+				camera = emptyList(),
+				part = "Rendering audio clip ${audioIndex + 1} of ${job.audioClips.size}",
+				quietLeadIn = true,
+				maxFileSizeMb = 0,
+			)
+			Keyframe.start(
+				Recorder.replayFile(audio.file),
+				settings,
+				Clip(audio.sourceStart, audio.sourceEnd),
+				entries = info.entries,
+				worlds = info.worlds,
+			)
 		} catch (e: Exception) {
-			LOGGER.error("Could not render {}", clip.file, e)
-			Notifications.error("Keyframe", hideHome("Could not render part ${index + 1}: ${e.message}"))
+			LOGGER.error("Could not render audio source {}", audio.file, e)
+			Notifications.error("Keyframe", hideHome("Could not render audio clip ${audioIndex + 1}: ${e.message}"))
 			abort(job)
 		}
 	}
@@ -191,6 +254,8 @@ object EditorExport {
 		}
 		return job.settings.copy(
 			outputDir = job.settings.outputDir,
+			audio = job.settings.audio,
+			tracks = Editor.info(clip)?.tracks.orEmpty(),
 			speed = clip.speed,
 			fadeIn = clip.fadeIn.toFloat() / TICKS_PER_SECOND,
 			fadeOut = clip.fadeOut.toFloat() / TICKS_PER_SECOND,
@@ -210,7 +275,7 @@ object EditorExport {
 		this.job = null
 		finishing = false
 		userPaused = false
-		finalStatus = EditorExportStatus(0f, 0, job.clips.sumOf { exportFrames(it.length, job.settings.fps, it.speed) }.coerceAtLeast(1), 0.0, null, "Export Failed", false, true)
+		finalStatus = EditorExportStatus(0f, 0, job.totalFrames.coerceAtLeast(1), 0.0, null, "Export Failed", false, true)
 		panelVisible = true
 		if (!failedWithLog(job)) clean(job)
 		Editor.returnFromExport()
@@ -222,95 +287,151 @@ object EditorExport {
 		val settings = job.settings
 		val mc = Minecraft.getInstance()
 		val parts = job.clips.indices.map { partFile(job, it) ?: return abort(job) }
+		val audioParts = job.audioTasks.indices.map { audioPartFile(job, it) ?: return abort(job) }
 		val output = outputFile(settings.outputDir, job.stem, settings.container.extension)
 		job.finalOutput = output
-		if (parts.size == 1) {
-			try {
-				Files.move(parts.single(), output, StandardCopyOption.ATOMIC_MOVE)
-				this.job = null
-				finishing = false
-				finalStatus = EditorExportStatus(1f, exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), 0.0, 0, "Export Complete", false, true)
-				clean(job, preserve = output)
-				mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
-				Editor.returnFromExport()
-			} catch (e: IOException) {
-				this.job = null
-				finishing = false
-				finalStatus = EditorExportStatus(0f, 0, exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), 0.0, null, "Export Failed", false, true)
-				panelVisible = true
-				LOGGER.warn("Could not finalize single-clip export", e)
-				Notifications.error("Keyframe", hideHome("Could not finalize export: ${e.message}"))
-				clean(job, preserveLog = true)
-				Editor.returnFromExport()
-			}
-			return
-		}
 		thread(name = "Keyframe Export", isDaemon = true) {
 			val failure = try {
-				join(Ffmpeg.resolve(settings.ffmpegPath, ffmpegInstallRoot), job, parts, output)
-			} catch (e: IOException) {
+				join(Ffmpeg.resolve(settings.ffmpegPath, ffmpegInstallRoot), job, parts, audioParts, output)
+			} catch (e: Exception) {
 				e.message ?: e.toString()
 			}
-			if (failure == null) clean(job, preserve = output) else LOGGER.warn(hideHome("Could not join the parts in ${job.parts}: $failure"))
+			if (failure == null) clean(job, preserve = output)
+			else LOGGER.warn(hideHome("Could not finalize the project export in ${job.parts}: $failure"))
 			mc.execute {
 				if (this.job !== job) return@execute
 				this.job = null
 				finishing = false
 				userPaused = false
 				if (failure == null) {
-					val total = job.clips.sumOf { exportFrames(it.length, settings.fps, it.speed) }.coerceAtLeast(1)
+					val total = job.totalFrames.coerceAtLeast(1)
 					finalStatus = EditorExportStatus(1f, total, total, 0.0, 0, "Export Complete", false, true)
 					mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
 				} else {
-					finalStatus = EditorExportStatus(0f, 0, job.clips.sumOf { exportFrames(it.length, settings.fps, it.speed) }.coerceAtLeast(1), 0.0, null, "Export Failed", false, true)
+					finalStatus = EditorExportStatus(0f, 0, job.totalFrames.coerceAtLeast(1), 0.0, null, "Export Failed", false, true)
 					panelVisible = true
 					if (!failedWithLog(job)) clean(job, preserveLog = true)
-					Notifications.error("Keyframe", hideHome("Could not join the parts: ${failure.lines().last().take(200)}. They are in ${job.parts}"))
+					Notifications.error("Keyframe", hideHome("Could not finalize the export: ${failure.lines().last().take(200)}. Temporary files are in ${job.parts}"))
 				}
 				Editor.returnFromExport()
 			}
 		}
 	}
 
-	private fun join(ffmpeg: Path, job: Job, parts: List<Path>, output: Path): String? {
-		val list = job.parts.resolveSibling("${job.parts.fileName}.txt")
+	private fun join(ffmpeg: Path, job: Job, parts: List<Path>, audioParts: List<Path>, output: Path): String? {
 		val log = job.parts.resolveSibling("${job.parts.fileName}.join.log")
-		val joined = job.parts.resolveSibling("${job.parts.fileName}.joined.tmp")
-		Files.writeString(list, Ffmpeg.concatList(parts))
+		val videoList = job.parts.resolveSibling("${job.parts.fileName}.video.txt")
+		val videoIntermediate = job.parts.resolveSibling("${job.parts.fileName}.video.tmp")
 		val crossfades = job.clips.indices.map { overlap(job.clips, it).toDouble() / TICKS_PER_SECOND }
-		val command = if (crossfades.any { it > 0 } || job.settings.maxFileSizeMb > 0) {
-			val settings = job.settings.withBestEncoder(ffmpeg)
-			val durations = job.clips.map { exportFrames(it.length, settings.fps, it.speed).toDouble() / settings.fps }
-			Ffmpeg.transitionCommand(ffmpeg, parts, Ffmpeg.transitionGraph(durations, crossfades, settings), settings, joined, durations.sum())
-		} else {
-			Ffmpeg.concatCommand(ffmpeg, list, job.settings, joined)
+		val needsVideoJoin = parts.size > 1
+		val needsTransition = needsVideoJoin && (crossfades.any { it > 0.0 } || job.settings.maxFileSizeMb > 0)
+		var videoInput = parts.singleOrNull()
+		if (needsVideoJoin) {
+			val videoSettings = job.settings.copy(audio = false, tracks = emptyList())
+			val command = if (needsTransition) {
+				val optimized = videoSettings.withBestEncoder(ffmpeg)
+				val durations = job.clips.map { exportFrames(it.length, optimized.fps, it.speed).toDouble() / optimized.fps }
+				val duration = (durations.sum() - crossfades.sum()).coerceAtLeast(0.001)
+				Ffmpeg.transitionCommand(
+					ffmpeg,
+					parts,
+					Ffmpeg.videoTransitionGraph(durations, crossfades, optimized),
+					optimized,
+					videoIntermediate,
+					duration,
+				)
+			} else {
+				Files.writeString(videoList, Ffmpeg.concatList(parts))
+				Ffmpeg.videoOnlyConcatCommand(ffmpeg, videoList, videoIntermediate)
+			}
+			val videoFailure = runFfmpeg(job, command, log)
+			if (videoFailure != null) {
+				Files.deleteIfExists(videoIntermediate)
+				return videoFailure
+			}
+			videoInput = videoIntermediate
 		}
+		val sourceVideo = videoInput ?: return "No rendered video parts were produced"
+		if (job.audioClips.isEmpty()) {
+			val published = synchronized(job) {
+				if (job.cancelled) false else {
+					Files.move(sourceVideo, output, StandardCopyOption.ATOMIC_MOVE)
+					true
+				}
+			}
+			if (!published) {
+				if (sourceVideo == videoIntermediate) Files.deleteIfExists(videoIntermediate)
+				return "cancelled"
+			}
+			return null
+		}
+
+		val audioSources = job.audioClips.mapIndexed { index, clip ->
+			val videoIndex = job.videoSourceIndex(index)
+			if (videoIndex != null) {
+				val sourceClip = job.clips[videoIndex]
+				val sourceInfo = Editor.info(sourceClip)
+				Triple(parts[videoIndex], ((clip.sourceStart - sourceClip.start) / (TICKS_PER_SECOND * sourceClip.speed)).toDouble(), sourceInfo?.tracks.orEmpty())
+			} else {
+				val taskIndex = job.audioTasks.indexOf(index)
+				val sourceInfo = Editor.audioInfo(clip)
+				Triple(audioPartFile(job, taskIndex) ?: return "Missing rendered audio source for clip ${index + 1}", 0.0, sourceInfo?.tracks.orEmpty())
+			}
+		}
+		val segments = job.audioClips.mapIndexed { index, clip ->
+			val sourceTracks = audioSources[index].third
+			val sourceStreams = listOf(0, 1) + job.settings.tracks.map { track ->
+				sourceTracks.indexOf(track).let { if (it < 0) -1 else it + 2 }
+			}
+			Ffmpeg.AudioTimelineSegment(
+				inputIndex = index + 1,
+				sourceOffsetSeconds = audioSources[index].second,
+				durationSeconds = exportFrames(clip.sourceEnd - clip.sourceStart, job.settings.fps, clip.speed).toDouble() / job.settings.fps,
+				timelineStartSeconds = clip.start.toDouble() / TICKS_PER_SECOND,
+				sourceStreams = sourceStreams,
+			)
+		}
+		val audioSettings = job.settings.copy(audio = true)
+		val durationSeconds = totalTicks(job.project).toDouble() / TICKS_PER_SECOND
+		val muxCommand = Ffmpeg.audioTimelineMuxCommand(
+			ffmpeg,
+			sourceVideo,
+			audioSources.map { it.first },
+			segments,
+			audioSettings,
+			output,
+			durationSeconds,
+		)
+		val muxFailure = runFfmpeg(job, muxCommand, log)
+		if (sourceVideo == videoIntermediate) Files.deleteIfExists(videoIntermediate)
+		if (muxFailure != null) {
+			Files.deleteIfExists(output)
+			return muxFailure
+		}
+		val published = synchronized(job) { !job.cancelled }
+		if (!published) {
+			Files.deleteIfExists(output)
+			return "cancelled"
+		}
+		return null
+	}
+
+	private fun runFfmpeg(job: Job, command: List<String>, log: Path): String? {
 		val process = ProcessBuilder(command)
 			.redirectErrorStream(true)
-			.redirectOutput(log.toFile())
+			.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()))
 			.start()
 		job.process = process
 		return try {
 			process.outputStream.close()
 			val exit = process.waitFor()
-			if (exit != 0) Files.readString(log).trim().ifEmpty { "ffmpeg exited with code $exit" }
-			else {
-				val published = synchronized(job) {
-					if (job.cancelled) false else {
-						Files.move(joined, output, StandardCopyOption.ATOMIC_MOVE)
-						true
-					}
-				}
-				if (published) null else {
-					Files.deleteIfExists(joined)
-					"cancelled"
-				}
-			}
+			if (job.cancelled) "cancelled"
+			else if (exit != 0) Files.readString(log).trim().ifEmpty { "ffmpeg exited with code $exit" }
+			else null
 		} finally {
 			job.process = null
 		}
 	}
-
 	private fun outputFile(dir: Path, stem: String, extension: String): Path =
 		generateSequence(1) { it + 1 }
 			.map { dir.resolve(if (it == 1) "$stem.$extension" else "$stem $it.$extension") }
@@ -323,6 +444,14 @@ object EditorExport {
 		return output
 	}
 
+	private fun audioPartFile(job: Job, index: Int): Path? {
+		job.audioFiles[index]?.takeIf(Files::exists)?.let { return it }
+		val directory = job.audioDirectory(index)
+		val output = Export.lastOutput?.takeIf { it.parent == directory && Files.exists(it) } ?: return null
+		job.audioFiles[index] = output
+		return output
+	}
+
 	private fun failedWithLog(job: Job): Boolean =
 		Files.exists(job.parts.resolveSibling("${job.parts.fileName}.join.log"))
 
@@ -330,16 +459,37 @@ object EditorExport {
 		job.partFiles.filterNotNull().distinct().filter { it != preserve }.forEach { path ->
 			runCatching { Files.deleteIfExists(path) }
 		}
+		job.audioFiles.filterNotNull().distinct().forEach { path -> runCatching { Files.deleteIfExists(path) } }
+		runCatching { job.parts.toFile().deleteRecursively() }
 		listOf(
 			job.parts.resolveSibling("${job.parts.fileName}.txt"),
+			job.parts.resolveSibling("${job.parts.fileName}.video.txt"),
 			job.parts.resolveSibling("${job.parts.fileName}.joined.tmp"),
+			job.parts.resolveSibling("${job.parts.fileName}.video.tmp"),
 		).forEach { runCatching { Files.deleteIfExists(it) } }
 		if (!preserveLog) runCatching { Files.deleteIfExists(job.parts.resolveSibling("${job.parts.fileName}.join.log")) }
 	}
 
 	private class Job(val project: Project, val settings: ExportSettings, val stem: String, val parts: Path) {
 		val clips: List<TimelineClip> get() = project.clips
+		val audioClips: List<TimelineAudioClip> get() = if (settings.audio) project.audio else emptyList()
+		fun videoSourceIndex(audioIndex: Int): Int? {
+			val audio = audioClips.getOrNull(audioIndex) ?: return null
+			return clips.indexOfFirst { video ->
+				video.file == audio.file &&
+					video.start <= audio.sourceStart &&
+					video.end >= audio.sourceEnd &&
+					video.speed == audio.speed
+				}.takeIf { it >= 0 }
+		}
+		val audioTasks: List<Int> get() = audioClips.indices.filter { videoSourceIndex(it) == null }
 		val partFiles: MutableList<Path?> = MutableList(clips.size) { null }
+		val audioFiles: MutableList<Path?> = MutableList(audioTasks.size) { null }
+		val totalTasks: Int get() = clips.size + audioTasks.size
+		val totalFrames: Int get() =
+			clips.sumOf { exportFrames(it.length, settings.fps, it.speed) } +
+				audioTasks.sumOf { index -> audioClips[index].let { exportFrames(it.sourceEnd - it.sourceStart, settings.fps, it.speed) } }
+		fun audioDirectory(index: Int): Path = parts.resolve("audio-$index")
 		@Volatile var process: Process? = null
 		var next = 0
 		@Volatile var cancelled = false
