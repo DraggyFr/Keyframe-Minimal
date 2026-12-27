@@ -62,6 +62,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -901,7 +902,11 @@ object Export {
 
 			val published = synchronized(session) {
 				if (session.cancelled) false else {
-					Files.move(session.muxed, session.output, StandardCopyOption.ATOMIC_MOVE)
+					try {
+						Files.move(session.muxed, session.output, StandardCopyOption.ATOMIC_MOVE)
+					} catch (_: AtomicMoveNotSupportedException) {
+						Files.move(session.muxed, session.output)
+					}
 					session.completed = true
 					true
 				}
@@ -910,10 +915,7 @@ object Export {
 			lastOutput = session.output
 			val duration = ((System.nanoTime() - session.firstCapture).coerceAtLeast(1L)).toDouble() / NANOS_PER_SECOND
 			lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.totalFrames, session.totalFrames / duration, 0, "Export Complete", false, true)
-			Files.deleteIfExists(session.video)
-			Files.deleteIfExists(session.pcm)
-			session.trackPcm.values.forEach(Files::deleteIfExists)
-			Files.deleteIfExists(session.log)
+			deleteTemps(session)
 			val seconds = (session.endTime - session.startTime) / NANOS_PER_SECOND.toDouble()
 			LOGGER.info(
 				"Rendered {} frames in {} s, {} fps: readback {} ms, ffmpeg wait {} ms per frame",
@@ -948,7 +950,7 @@ object Export {
 		runCatching { deleteTemps(session) }
 		if (finalizingSession === session) finalizingSession = null
 		child = null
-		done("Export failed at frame ${session.frame}: $reason$tail. Log: ${session.log}")
+		done("Export failed at frame ${session.frame}: $reason$tail.")
 	}
 
 	private fun terminate(process: Process) {
@@ -967,10 +969,7 @@ object Export {
 		thread(name = "Keyframe Discard Export", isDaemon = true) {
 			terminate(session.process)
 			if (session.writer.isAlive) runCatching { session.writer.join(2_000) }
-			runCatching {
-				deleteTemps(session)
-				Files.deleteIfExists(session.log)
-			}
+			runCatching { deleteTemps(session) }
 		}
 	}
 
@@ -981,10 +980,19 @@ object Export {
 		Files.deleteIfExists(session.video)
 		Files.deleteIfExists(session.pcm)
 		Files.deleteIfExists(session.muxed)
+		Files.deleteIfExists(session.log)
+		Files.deleteIfExists(session.tempDirectory)
 	}
 
 	private fun restore(session: Session) {
-		lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, (session.captured / session.settings.blurSamples.coerceAtLeast(1)).coerceAtMost(session.totalFrames), 0.0, null, "Finalizing MP4...", paused, false)
+		capturingFrame = false
+		closeControls()
+		lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, (session.captured / session.settings.blurSamples.coerceAtLeast(1)).coerceAtMost(session.totalFrames), 0.0, null, "Finalizing MP4...", false, false)
+		session.armed = false
+		session.ticking = false
+		session.pendingTicks = 0
+		session.overlayCaptureAttempted = false
+		session.overlayCaptureSucceeded = false
 		this.session = null
 		val ahead = maxOf(session.now - realNanos(), 0L)
 		setTimeSource(TimeSource.NanoTimeSource { realNanos() + ahead })
@@ -1050,11 +1058,12 @@ object Export {
 
 	private fun done(message: String, notify: Boolean = true) {
 		busy = false
+		capturingFrame = false
+		closeControls()
 		if (notify) {
 			lastOutput = null
 			lastProgress = null
 		}
-		closeControls()
 		if (notify) report(message)
 	}
 
@@ -1074,24 +1083,22 @@ object Export {
 
 	private class Session(val settings: ExportSettings, val totalFrames: Int, startTick: Int, val ffmpeg: Path, val nv12: Nv12Converter?) {
 		private val stem = run {
-			val base = settings.outputDir.resolve("keyframe-${Util.getFilenameFormattedDateTime()}")
+			val base = "keyframe-${Util.getFilenameFormattedDateTime()}"
 			generateSequence(1) { it + 1 }
-				.map { suffix -> if (suffix == 1) base else Path.of("$base-$suffix") }
+				.map { suffix -> if (suffix == 1) base else "$base-$suffix" }
 				.first { candidate ->
-					!Files.exists(Path.of("$candidate.${settings.container.extension}")) &&
-						!Files.exists(Path.of("$candidate.tmp.mkv")) &&
-						!Files.exists(Path.of("$candidate.log"))
+					!Files.exists(settings.outputDir.resolve("$candidate.${settings.container.extension}"))
 				}
-				.toString()
 		}
-		val video: Path = Path.of("$stem.tmp.mkv")
-		val pcm: Path = Path.of("$stem.tmp.pcm")
-		val muxed: Path = Path.of("$stem.muxed.tmp")
-		val log: Path = Path.of("$stem.log")
-		val output: Path = Path.of("$stem.${settings.container.extension}")
+		val tempDirectory: Path = Files.createTempDirectory(Path.of(System.getProperty("java.io.tmpdir")), "keyframe-export-")
+		val video: Path = tempDirectory.resolve("$stem.tmp.mkv")
+		val pcm: Path = tempDirectory.resolve("$stem.tmp.pcm")
+		val muxed: Path = tempDirectory.resolve("$stem.muxed.tmp")
+		val log: Path = tempDirectory.resolve("$stem.log")
+		val output: Path = settings.outputDir.resolve("$stem.${settings.container.extension}")
 
 		val pcmOut: FileChannel? = if (settings.audio) FileChannel.open(pcm, StandardOpenOption.CREATE, StandardOpenOption.WRITE) else null
-		val trackPcm: Map<String, Path> = if (settings.audio) settings.tracks.withIndex().associate { (i, track) -> track to Path.of("$stem.tmp.$i.pcm") } else emptyMap()
+		val trackPcm: Map<String, Path> = if (settings.audio) settings.tracks.withIndex().associate { (i, track) -> track to tempDirectory.resolve("$stem.tmp.$i.pcm") } else emptyMap()
 		val trackOut: Map<String, FileChannel> = trackPcm.mapValues { FileChannel.open(it.value, StandardOpenOption.CREATE, StandardOpenOption.WRITE) }
 		val pixels = ByteArray(settings.width * settings.height * 4)
 		val frameBytes = if (nv12 != null) settings.width * settings.height * 3 / 2 else pixels.size

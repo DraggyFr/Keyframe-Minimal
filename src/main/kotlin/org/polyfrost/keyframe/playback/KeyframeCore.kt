@@ -81,6 +81,19 @@ private val CARRIED_TYPES = setOf(ReplayFile.SNAPSHOT, ReplayFile.SCREEN_TRANSIT
 private const val MAX_CHECKPOINTS = 256
 private const val SKIP_AHEAD_TICKS = 600
 
+internal fun checkpointBakeProgress(tick: Int, start: Int, end: Int): Float {
+	val length = (end - start).coerceAtLeast(1)
+	val elapsed = (tick - start).coerceIn(0, length)
+	if (elapsed == length) return 1f
+	val total = (length + BAKED_CHECKPOINT_TICKS - 1) / BAKED_CHECKPOINT_TICKS
+	if (total == 1) return elapsed.toFloat() / length
+	val checkpoint = (elapsed / BAKED_CHECKPOINT_TICKS + 1).coerceAtMost(total)
+	val checkpointStart = (checkpoint - 1) * BAKED_CHECKPOINT_TICKS
+	val currentLength = minOf(BAKED_CHECKPOINT_TICKS, length - checkpointStart)
+	val currentProgress = (elapsed - checkpointStart).toFloat() / currentLength
+	return ((checkpoint + currentProgress) / total).coerceIn(0f, 0.999f)
+}
+
 internal fun entryBefore(entries: List<Int>, tick: Int): Int = entries.lastOrNull { it <= tick } ?: 0
 
 internal fun packetId(payload: ByteArray): Int {
@@ -567,8 +580,7 @@ abstract class KeyframeCore {
 
 	fun bakeProgress(): Float {
 		val active = session?.takeIf { it.baking } ?: return 0f
-		val length = (active.bakeEndTick - active.bakeStartTick).coerceAtLeast(1)
-		return ((active.tick - active.bakeStartTick).toFloat() / length).coerceIn(0f, 1f)
+		return checkpointBakeProgress(active.tick, active.bakeStartTick, active.bakeEndTick)
 	}
 
 	fun finishBaking(): Int {
@@ -929,6 +941,11 @@ abstract class KeyframeCore {
 
 	fun allowsScreen(screen: Screen?): Boolean {
 		if (ScreenReplay.clicking) return false
+		val leavesReplay = screen?.javaClass?.simpleName.let { it == "MultiplayerScreen" || it == "JoinMultiplayerScreen" }
+		if (previewing && screen != null && (screen is TitleScreen || leavesReplay)) {
+			stop(screen)
+			return false
+		}
 		if (session?.export != null && EditorExport.overlayVisible()) {
 			if (screen is EditorScreen) return true
 			if (Minecraft.getInstance().gui.screen() !is EditorScreen) Minecraft.getInstance().gui.setScreen(EditorScreen())
