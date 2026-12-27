@@ -44,12 +44,17 @@ internal fun BlurHandles(aspect: Float, modifier: Modifier = Modifier) {
 					Editor.playhead >= blur.start && Editor.playhead < blur.end
 				}
 				val grab = 9.dp.toPx()
-				val resizeIndex = Editor.selectedBlur?.takeIf { index ->
-					index in visible && blurPreviewBox(Editor.blurs[index]).corners().any {
+				val cornerIndex = visible.lastOrNull { candidate ->
+					blurPreviewBox(Editor.blurs[candidate]).corners().any {
 						abs(it.x - start.x) * width <= grab && abs(it.y - start.y) * height <= grab
 					}
 				}
-				val index = resizeIndex ?: visible.lastOrNull { candidate ->
+				val resizeIndex = Editor.selectedBlur?.takeIf { selected ->
+					selected in visible && blurPreviewBox(Editor.blurs[selected]).corners().any {
+						abs(it.x - start.x) * width <= grab && abs(it.y - start.y) * height <= grab
+					}
+				}
+				val index = resizeIndex ?: cornerIndex ?: visible.lastOrNull { candidate ->
 					val box = blurPreviewBox(Editor.blurs[candidate])
 					start.x in box.left..box.right && start.y in box.top..box.bottom
 				} ?: return@awaitEachGesture
@@ -58,7 +63,7 @@ internal fun BlurHandles(aspect: Float, modifier: Modifier = Modifier) {
 				val before = Editor.blurs
 				val blur = before.getOrNull(index) ?: return@awaitEachGesture
 				val box = blurPreviewBox(blur)
-				val resizing = resizeIndex != null
+				val resizing = resizeIndex != null || cornerIndex == index
 				var moved = false
 				drag(down.id) { change ->
 					if (!moved && (change.position - down.position).getDistance() < 2.dp.toPx()) return@drag

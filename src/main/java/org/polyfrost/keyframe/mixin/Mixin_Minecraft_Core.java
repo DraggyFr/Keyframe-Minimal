@@ -57,7 +57,8 @@ abstract class Mixin_Minecraft_Core {
 		//? if 1.8.9
 		//InputGate.flush();
 		Recorder.INSTANCE.tick();
-		Keyframe.INSTANCE.pump();
+		Minecraft client = (Minecraft) (Object) this;
+		Keyframe.INSTANCE.pump(client.player != null, client.gameMode != null);
 	}
 
 	@Inject(method = "tick", at = @At("RETURN"))

@@ -112,6 +112,8 @@ object EditorExport {
 		if (Export.busy) Export.cancel()
 		if (!failedWithLog(active)) clean(active)
 		finalStatus = null
+		panelVisible = false
+		Editor.exportPage = false
 		Editor.open()
 	}
 

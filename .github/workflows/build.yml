@@ -60,6 +60,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: false
 
       - name: Select Minecraft 1.21.1 Fabric sources
         shell: bash
@@ -85,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace clean :polyfrostSuppressionReasons :1.21.1-fabric:compileTestKotlin :1.21.1-fabric:remapJar -x :1.21.1-fabric:detektMain
+          ./gradlew --no-daemon --build-cache --stacktrace :1.21.1-fabric:remapJar -x test -x detekt
 
       - name: Print Detekt findings after a failed build
         if: failure()

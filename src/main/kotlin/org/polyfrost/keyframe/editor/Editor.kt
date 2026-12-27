@@ -62,6 +62,9 @@ import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
+import java.awt.GraphicsEnvironment
+import javax.swing.JFileChooser
+import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
 import kotlin.io.path.exists
 import kotlin.io.path.extension
@@ -143,6 +146,8 @@ object Editor {
 	var scanning by mutableStateOf(true)
 		private set
 	var preloadProgress by mutableStateOf<Float?>(null)
+		private set
+	var preloadStatus by mutableStateOf("Decoding replay data")
 		private set
 	var preloading by mutableStateOf(false)
 		private set
@@ -239,6 +244,11 @@ object Editor {
 		private set
 	var picked by mutableStateOf(emptySet<String>())
 	var speed by mutableIntStateOf(1)
+		private set
+	var playbackRate by mutableFloatStateOf(1f)
+		private set
+	var magnet by mutableStateOf(true)
+	var zoomCenterRequested by mutableStateOf(false)
 		private set
 	var reversing by mutableStateOf(false)
 		private set
@@ -371,6 +381,7 @@ object Editor {
 				preloadFinishPending = false
 				preloading = false
 				preloadProgress = null
+				preloadStatus = "Decoding replay data"
 				waiting = false
 				val destination = pendingImportSeek
 				pendingImportSeek = null
@@ -421,6 +432,7 @@ object Editor {
 		}
 		Keyframe.playing = playing && !scrubbing
 		Keyframe.speed = speed
+		Keyframe.playbackRate = playbackRate
 		Keyframe.clipSpeed = clips.getOrNull(playingIndex)?.speed ?: 1f
 		Voice.volumes = clips.getOrNull(playingIndex)?.volumes.orEmpty()
 		val cameraClip = clips.getOrNull(playingIndex)?.takeIf { detour == null }
@@ -528,6 +540,30 @@ object Editor {
 		play(false)
 	}
 
+	fun cyclePlaybackRate(reverse: Boolean = false) {
+		val rates = listOf(0.25f, 0.5f, 1f, 2f, 4f)
+		val index = rates.indexOf(playbackRate).takeIf { it >= 0 } ?: rates.indexOf(1f)
+		val next = if (reverse) Math.floorMod(index - 1, rates.size) else (index + 1) % rates.size
+		playbackRate = rates[next]
+		Keyframe.playbackRate = playbackRate
+	}
+
+	fun zoomAroundPlayhead(factor: Float) {
+		val next = (zoom * factor).coerceIn(1f, MAX_ZOOM)
+		if (next == zoom) return
+		zoom = next
+		zoomCenterRequested = true
+	}
+
+	fun consumeZoomCenterRequest() {
+		zoomCenterRequested = false
+	}
+
+	fun toggleGameAudio() {
+		KeyframeConfig.audio = !KeyframeConfig.audio
+		KeyframeConfig.save()
+	}
+
 	fun shuttleForward() {
 		if (clips.isEmpty()) return
 		if (reversing && speed > 1) return run { speed /= 2 }
@@ -617,8 +653,21 @@ object Editor {
 
 	fun add(info: RecordingInfo) = add(listOf(info))
 
-	fun add(infos: List<RecordingInfo>) {
-		// Invalidate and restore an unfinished import before accepting its replacement.
+	fun add(infos: List<RecordingInfo>) = beginImport(infos, addClips = true)
+
+	fun reimportCheckpoints() {
+		if (preloading) return
+		val infos = clips.mapNotNull { clip -> scans[Recorder.replayFile(clip.file)] }
+			.distinctBy { it.path }
+		if (infos.isEmpty()) {
+			Notifications.info("Keyframe", "Import a recording before rebuilding its checkpoints")
+			return
+		}
+		infos.forEach { ReplayCheckpointCache.invalidate(it.path) }
+		beginImport(infos, addClips = false)
+	}
+
+	private fun beginImport(infos: List<RecordingInfo>, addClips: Boolean) {
 		if (preloading) cancelPreload()
 		val files = infos.map { it.path }.distinct()
 		val before = clips
@@ -626,9 +675,11 @@ object Editor {
 		if (files.isNotEmpty()) {
 			stop()
 			pendingFile = null
+			if (Keyframe.active && Keyframe.previewing) Keyframe.stop(EditorScreen())
 			preloading = true
 			preloadFinishPending = false
 			preloadProgress = 0f
+			preloadStatus = "Decoding replay data"
 			preloadingClips = before
 			preloadInfos = infos.distinctBy { it.path }
 			preloadDecodeComplete = false
@@ -640,11 +691,13 @@ object Editor {
 			ReplayPreloader.clear()
 			ReplayCheckpointCache.clear()
 		}
-		val added = infos.flatMap { info ->
-			info.clips.ifEmpty { listOf(Clip(info.firstTick, info.lastTick)) }.map { TimelineClip(info.fileName, it.start, it.end) }
+		if (addClips) {
+			val added = infos.flatMap { info ->
+				info.clips.ifEmpty { listOf(Clip(info.firstTick, info.lastTick)) }.map { TimelineClip(info.fileName, it.start, it.end) }
+			}
+			commitClips(clips + added)
+			selected = clips.lastIndex
 		}
-		commitClips(clips + added)
-		selected = clips.lastIndex
 		if (files.isNotEmpty()) {
 			val client = Minecraft.getInstance()
 			ReplayPreloader.preload(
@@ -655,7 +708,7 @@ object Editor {
 						preloadProgress = value.coerceIn(0f, 1f) * 0.9f
 					}
 				},
-				onFailure = { path, reason ->
+				onFailure = { file, reason ->
 					client.execute {
 						if (generationId != importGenerationId.get() || !preloading) return@execute
 						val previous = preloadingClips
@@ -664,6 +717,7 @@ object Editor {
 						ReplayCheckpointCache.clear()
 						preloading = false
 						preloadProgress = null
+						preloadStatus = "Decoding replay data"
 						preloadFinishPending = false
 						preloadingClips = null
 						preloadInfos = emptyList()
@@ -675,7 +729,7 @@ object Editor {
 						pendingImportSeek = null
 						previous?.let(::commitClips)
 						selected = null
-						Notifications.error("Keyframe", hideHome("Could not fully decode ${path.fileName}: ${reason}. The recording was not added."))
+						Notifications.error("Keyframe", hideHome("Could not fully decode ${file.fileName}: $reason. The recording was not added."))
 					}
 				},
 				onReady = {
@@ -683,6 +737,7 @@ object Editor {
 						if (generationId != importGenerationId.get() || !preloading) return@execute
 						preloadDecodeComplete = true
 						preloadProgress = 0.9f
+						preloadStatus = "Preparing checkpoint bake"
 					}
 				},
 			)
@@ -703,6 +758,7 @@ object Editor {
 		ReplayCheckpointCache.clear()
 		preloading = false
 		preloadProgress = null
+		preloadStatus = "Decoding replay data"
 		preloadFinishPending = false
 		preloadingClips = null
 		preloadInfos = emptyList()
@@ -719,7 +775,6 @@ object Editor {
 	private fun skipCheckpointBake(file: Path, reason: String) {
 		LOGGER.warn("Skipping dense checkpoint bake for {}: {}", file.fileName, reason)
 		if (Keyframe.active && Keyframe.file == file) Keyframe.cancelBaking(file)
-		// Do not evict successful checkpoints for earlier files in this import.
 		preloadBakingFile = null
 		preloadBakeIndex++
 		preloadBakeLastProgress = 0f
@@ -751,6 +806,7 @@ object Editor {
 				val perFile = (preloadBakeIndex + progress).toFloat() / infos.size
 				val nextProgress = (0.9f + 0.1f * perFile).coerceIn(0.9f, 1f)
 				preloadProgress = maxOf(preloadProgress ?: 0.9f, nextProgress)
+				preloadStatus = "Baking checkpoint ${Keyframe.bakeCheckpointIndex} / ${Keyframe.bakeCheckpointTotal}"
 				if (!Keyframe.bakeComplete) return
 				try {
 					val count = Keyframe.finishBaking()
@@ -817,6 +873,7 @@ object Editor {
 	private fun finishPreload(generationId: Long) {
 		if (generationId != importGenerationId.get()) return
 		preloadProgress = 1f
+		preloadStatus = "Checkpoint cache ready"
 		preloadFinishPending = true
 		preloadingClips = null
 		preloadInfos = emptyList()
@@ -881,6 +938,10 @@ object Editor {
 	}
 	fun clearTimeline() {
 		if (clips.isEmpty() && titles.isEmpty() && blurs.isEmpty()) return
+		if (Keyframe.active) Keyframe.stop(EditorScreen())
+		pendingFile = null
+		previewFile = null
+		play(false)
 		selected = null
 		selectedTitle = null
 		selectedKey = null
@@ -1012,6 +1073,10 @@ object Editor {
 	}
 
 	fun clear() {
+		if (Keyframe.active) Keyframe.stop(EditorScreen())
+		pendingFile = null
+		previewFile = null
+		play(false)
 		selected = null
 		selectedTitle = null
 		selectedKey = null
@@ -1149,6 +1214,12 @@ object Editor {
 
 	private fun commit(next: Project) {
 		if (next == project) return
+		if (next.clips.isEmpty() && clips.isNotEmpty() && Keyframe.active) {
+			Keyframe.stop(EditorScreen())
+			pendingFile = null
+			previewFile = null
+			play(false)
+		}
 		history.push(project)
 		project = next
 		marked = emptySet()
@@ -1217,11 +1288,32 @@ object Editor {
 		NetworkUtils.browseLink(keyframeDir.toUri().toString())
 	}
 
-	fun setDesktopExportFolder() {
-		val desktop = Path.of(System.getProperty("user.home"), "Desktop").toAbsolutePath().normalize()
-		KeyframeConfig.outputFolder = desktop.toString()
-		KeyframeConfig.save()
-		Notifications.info("Keyframe", "Export folder set to Desktop")
+	fun chooseExportFolder() {
+		val client = Minecraft.getInstance()
+		val initial = KeyframeConfig.outputFolder.ifBlank { Path.of(System.getProperty("user.home")).toString() }
+		thread(name = "Keyframe Folder Picker", isDaemon = true) {
+			val native = runCatching {
+				val type = Class.forName("org.lwjgl.util.tinyfd.TinyFileDialogs")
+				val method = type.getMethod("tinyfd_selectFolderDialog", String::class.java, String::class.java)
+				true to (method.invoke(null, "Choose export folder", initial) as? String)
+			}.getOrNull()
+			val selectedPath = if (native != null) native.second else if (GraphicsEnvironment.isHeadless()) null else {
+				val result = arrayOfNulls<String>(1)
+				SwingUtilities.invokeAndWait {
+					val chooser = JFileChooser(initial)
+					chooser.dialogTitle = "Choose export folder"
+					chooser.fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+					chooser.isAcceptAllFileFilterUsed = false
+					if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) result[0] = chooser.selectedFile.absolutePath
+				}
+				result[0]
+			}
+			if (!selectedPath.isNullOrBlank()) client.execute {
+				KeyframeConfig.outputFolder = Path.of(selectedPath).toAbsolutePath().normalize().toString()
+				KeyframeConfig.save()
+				Notifications.info("Keyframe", "Export folder updated")
+			}
+		}
 	}
 
 	fun openExportFolder() {
@@ -1344,17 +1436,23 @@ object Editor {
 	fun deleteProject() {
 		if (projectName == DEFAULT_PROJECT) return
 		val deleted = projectName
-		try {
-			Files.deleteIfExists(projectFile)
-		} catch (e: IOException) {
-			LOGGER.warn("Could not delete project {}", deleted, e)
-			Notifications.error("Keyframe", hideHome("Could not delete project $deleted: ${e.message}"))
-			return
+		val file = projectFile
+		val client = Minecraft.getInstance()
+		thread(name = "Keyframe Project Delete", isDaemon = true) {
+			val failure = runCatching { Files.deleteIfExists(file) }.exceptionOrNull()
+			client.execute {
+				if (projectName != deleted) return@execute
+				if (failure != null) {
+					LOGGER.warn("Could not delete project {}", deleted, failure)
+					Notifications.error("Keyframe", hideHome("Could not delete the project $deleted: ${failure.message}"))
+					return@execute
+				}
+				val remaining = listProjects()
+				val nextName = remaining.firstOrNull() ?: DEFAULT_PROJECT
+				switchProject(nextName, readProject(projectFileOf(nextName)))
+				Notifications.info("Keyframe", "Deleted project $deleted")
+			}
 		}
-		val remaining = listProjects()
-		val nextName = remaining.firstOrNull() ?: DEFAULT_PROJECT
-		switchProject(nextName, readProject(projectFileOf(nextName)))
-		Notifications.info("Keyframe", "Deleted project $deleted")
 	}
 
 	private fun switchProject(name: String, next: Project) {

@@ -75,15 +75,16 @@ internal fun TitleHandles(aspect: Float, modifier: Modifier = Modifier) {
 			}
 			.pointerInput(aspect) {
 				awaitEachGesture {
-					val down = awaitFirstDown()
-					val width = size.width.toFloat()
-					val height = size.height.toFloat()
+					val down = awaitFirstDown(requireUnconsumed = false)
+					val width = size.width.toFloat().coerceAtLeast(1f)
+					val height = size.height.toFloat().coerceAtLeast(1f)
 					val start = Offset(down.position.x / width, down.position.y / height)
 					val grab = CORNER_GRAB.toPx()
 					fun nearCorner(box: TitleBox) = box.corners().any { abs(it.x - start.x) * width <= grab && abs(it.y - start.y) * height <= grab }
 					val shown = shownTitles()
+					val cornerIndex = shown.lastOrNull { nearCorner(titleBox(Editor.titles[it], aspect)) }
 					val selected = Editor.selectedTitle?.takeIf { it in shown && nearCorner(titleBox(Editor.titles[it], aspect)) }
-					val index = selected ?: shown.lastOrNull {
+					val index = selected ?: cornerIndex ?: shown.lastOrNull {
 						val box = titleBox(Editor.titles[it], aspect)
 						start.x in box.left..box.right && start.y in box.top..box.bottom
 					} ?: return@awaitEachGesture
@@ -92,7 +93,7 @@ internal fun TitleHandles(aspect: Float, modifier: Modifier = Modifier) {
 					val before = Editor.titles
 					val title = before[index]
 					val box = titleBox(title, aspect)
-					val resizing = selected != null
+					val resizing = selected != null || cornerIndex == index
 					val others = (shown - index).map { titleBox(before[it], aspect) }
 					val targetsX = FRAME_GUIDES + others.flatMap { listOf(it.left, it.centerX, it.right) }
 					val targetsY = FRAME_GUIDES + others.flatMap { listOf(it.top, it.centerY, it.bottom) }

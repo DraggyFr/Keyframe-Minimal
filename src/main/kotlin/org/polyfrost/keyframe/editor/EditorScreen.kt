@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalOneConfigUiApi::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalOneConfigUiApi::class, ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 
 package org.polyfrost.keyframe.editor
 
@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -76,6 +77,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -210,7 +212,7 @@ private val SHAPES = listOf(
 	Shape("Classic", 4, 3),
 )
 private val SIZES = mapOf(720 to "720p", 1080 to "1080p", 1440 to "1440p", 2160 to "4K")
-private val SETTINGS = listOf("sizeTarget", "maxFileSizeMb", "motionBlur", "audio", "hud", "hand")
+private val SETTINGS = listOf("maxFileSizeMb", "motionBlur", "audio", "hud", "hand")
 private val MORE_SETTINGS = listOf("blurSamples", "shutterAngle", "container", "autoEncoder", "encoder", "quality", "colorFormat", "keyframeInterval", "preview", "normalizeGuiScale", "outputFolder", "extraArgs", "ffmpegPath", "freeCameraCollision")
 private const val MAX_NAME_LENGTH = 64
 
@@ -234,7 +236,7 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 	@Composable
 	override fun compose() {
 		ProvideOneConfigTheme {
-			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = BACKDROP_ALPHA)
+			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible()) 1f else BACKDROP_ALPHA)
 			Box(Modifier.fillMaxSize()) {
 				EditorPages()
 				Editor.menu?.let { ContextMenuLayer(it) }
@@ -337,14 +339,14 @@ class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 			when (key) {
 				InputConstants.KEY_Z -> if (shift) Editor.redo() else Editor.undo()
 				InputConstants.KEY_Y -> Editor.redo()
-				InputConstants.KEY_K, InputConstants.KEY_B -> Editor.cutAt(Editor.playhead)
+				InputConstants.KEY_B -> Editor.cutAt(Editor.playhead)
 				InputConstants.KEY_X -> Editor.cutSelected()
 				InputConstants.KEY_C -> Editor.copySelected()
 				InputConstants.KEY_V -> Editor.paste()
 				InputConstants.KEY_DELETE -> Editor.clear()
 				InputConstants.KEY_M, InputConstants.KEY_E -> if (Editor.canExport) Editor.export()
-				InputConstants.KEY_EQUALS -> Editor.zoomBy(2f)
-				InputConstants.KEY_MINUS -> Editor.zoomBy(0.5f)
+				InputConstants.KEY_EQUALS -> Editor.zoomAroundPlayhead(2f)
+				InputConstants.KEY_MINUS -> Editor.zoomAroundPlayhead(0.5f)
 				else -> return false
 			}
 			return true
@@ -711,7 +713,7 @@ private fun ImportStatusPanel() {
 			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
 				Label("${(progress * 100).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
 				Spacer(Modifier.weight(1f))
-				Label(if (Editor.bakingCheckpoints) "Baking 2-second world checkpoints" else "Decoding into memory", color = theme.textColorSecondary, size = 10.sp)
+				Label(Editor.preloadStatus, color = theme.textColorSecondary, size = 10.sp)
 			}
 			ActionButton("Cancel", null, Modifier.fillMaxWidth()) { Editor.cancelPreload() }
 		}
@@ -954,7 +956,7 @@ internal fun ExportFooter() {
 		)
 	}
 	Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PANEL_GAP)) {
-		ActionButton("Set Desktop", "monitor", Modifier.weight(1f)) { Editor.setDesktopExportFolder() }
+		ActionButton("Choose Folder...", "folder-open", Modifier.weight(1f)) { Editor.chooseExportFolder() }
 		ActionButton("Open Folder", "folder", Modifier.weight(1f)) { Editor.openExportFolder() }
 	}
 	ActionButton("Export video", null, Modifier.fillMaxWidth(), Editor.clips.isNotEmpty() && problem == null, primary = true) { Editor.export() }
@@ -1090,6 +1092,28 @@ internal fun Transport() {
 				Editor.togglePlaying()
 			}
 		}
+		Box(
+			Modifier.width(54.dp).pointerInput(Unit) {
+				awaitPointerEventScope {
+					while (true) {
+						val event = awaitPointerEvent(PointerEventPass.Initial)
+						if (event.type == PointerEventType.Press && event.button == PointerButton.Secondary) {
+							Editor.cyclePlaybackRate(reverse = true)
+							event.changes.forEach { it.consume() }
+						}
+					}
+				}
+			},
+		) {
+			val rate = Editor.playbackRate
+			ActionButton(
+				if (rate % 1f == 0f) "${rate.toInt()}x" else "${rate}x",
+				null,
+				Modifier.fillMaxWidth(),
+				Editor.clips.isNotEmpty(),
+				primary = rate != 1f,
+			) { Editor.cyclePlaybackRate() }
+		}
 		Label("${formatTimecode(Editor.playhead)} / ${formatTime(Editor.total)}", Modifier.width(104.dp), weight = FontWeight.Medium)
 		AnimatedVisibility(Editor.reversing || (Editor.playing && Editor.speed > 1)) {
 			Label("${if (Editor.reversing) "-" else ""}${Editor.speed}×", color = muted(), size = 12.sp)
@@ -1100,7 +1124,7 @@ internal fun Transport() {
 @Composable
 internal fun EditTools() {
 	BarGroup {
-		Tooltip({ Label("Split (S or Ctrl+K). C is the blade tool, V goes back", lines = 2) }, Modifier, Alignment.TopCenter) {
+		Tooltip({ Label("Split (S or Ctrl+B). C is the blade tool, V goes back", lines = 2) }, Modifier, Alignment.TopCenter) {
 			ActionButton("Split", "scissors", enabled = Editor.clips.isNotEmpty(), primary = Editor.blade) { Editor.cutAt(Editor.playhead) }
 		}
 		Tooltip({ Label("Delete (Del). Ctrl+Del removes every clip", lines = 2) }, Modifier, Alignment.TopCenter) {
@@ -1114,6 +1138,9 @@ internal fun EditTools() {
 		}
 	}
 	BarGroup {
+		Tooltip({ Label("Magnetically snap edits to the playhead and clip edges", lines = 2) }, Modifier, Alignment.TopCenter) {
+			ActionButton("Magnet", "magnet", primary = Editor.magnet) { Editor.magnet = !Editor.magnet }
+		}
 		Tooltip({ Label("Fly the camera around the replay (F)", lines = 2) }, Modifier, Alignment.TopCenter) {
 			ActionButton("Free camera", CAMERA_ICON, enabled = Editor.flying || Editor.live, primary = Editor.flying) { Editor.toggleFlying() }
 		}
@@ -1144,8 +1171,8 @@ internal fun ViewTools() {
 		PanelIcon("redo", "Redo (Ctrl+Shift+Z)", Editor.canRedo, above = true) { Editor.redo() }
 	}
 	BarGroup {
-		PanelIcon("minus", "Zoom out (-)", Editor.zoom > 1f, above = true) { Editor.zoomBy(0.5f) }
-		PanelIcon("plus", "Zoom in (=)", Editor.zoom < MAX_ZOOM, above = true) { Editor.zoomBy(2f) }
+		PanelIcon("minus", "Zoom out (-)", Editor.zoom > 1f, above = true) { Editor.zoomAroundPlayhead(0.5f) }
+		PanelIcon("plus", "Zoom in (=)", Editor.zoom < MAX_ZOOM, above = true) { Editor.zoomAroundPlayhead(2f) }
 	}
 }
 

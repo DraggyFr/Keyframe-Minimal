@@ -230,9 +230,11 @@ object Keyframe : KeyframeCore() {
 	}
 
 	override fun scaleTicks(session: KeyframeCore.Session, rate: Float) {
-		if (!session.scaled && rate == 1f) return
-		Minecraft.getInstance().level?.tickRateManager()?.setTickRate(TICKS_PER_SECOND * rate)
-		session.scaled = rate != 1f
+		// Replay packets are now advanced by the fractional accumulator in KeyframeCore.
+		// Keep the local client world at its normal tick rate to avoid multiplying speed twice.
+		if (session.scaled || rate == 1f) return
+		Minecraft.getInstance().level?.tickRateManager()?.setTickRate(TICKS_PER_SECOND.toFloat())
+		session.scaled = true
 	}
 
 	override fun stopped() {

@@ -150,7 +150,7 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 	val cardWidth = with(density) { (windowSize.width.toDp() - 32.dp).coerceAtMost(420.dp).coerceAtLeast(240.dp) }
 	val progress = status.progress.coerceIn(0f, 1f)
 	Box(
-		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 0.94f)),
+		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 1f)),
 		contentAlignment = Alignment.Center,
 	) {
 		Column(
@@ -186,10 +186,7 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 			}
 			Label(status.message, color = theme.textColorSecondary, size = 11.sp)
 			if (status.complete) {
-				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					ActionButton("Open Folder", "folder", Modifier.weight(1f), primary = true) { Editor.openExportFolder() }
-					ActionButton("Close", "x", Modifier.weight(1f)) { EditorExport.dismiss() }
-				}
+				ActionButton("Open Folder", "folder", Modifier.fillMaxWidth(), primary = true) { Editor.openExportFolder() }
 			} else {
 				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					ActionButton(if (status.paused) "Resume" else "Pause", if (status.paused) "play" else "pause", Modifier.weight(1f)) { EditorExport.togglePause() }
@@ -240,6 +237,7 @@ private fun ProjectPicker() {
 		}
 		PanelIcon("text-input", "Rename this project") { renaming = true }
 		PanelIcon("trash", "Delete the current project", enabled = Editor.projectName != "Untitled") { Editor.deleteProject() }
+		PanelIcon("refresh-cw", "Re-import and rebuild checkpoint cache", enabled = Editor.clips.isNotEmpty() && !Editor.preloading) { Editor.reimportCheckpoints() }
 		PanelIcon("plus", "New project. Your current one stays saved") { Editor.newProject() }
 	}
 }

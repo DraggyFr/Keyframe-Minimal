@@ -32,6 +32,7 @@ import org.polyfrost.keyframe.compat.setScreen
 //?}
 import org.polyfrost.keyframe.editor.Editor
 import org.polyfrost.keyframe.editor.EditorScreen
+import org.polyfrost.keyframe.editor.EditorExport
 import org.polyfrost.keyframe.export.AudioCapture
 import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.export.ExportSettings
@@ -58,6 +59,10 @@ import java.util.BitSet
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.UUID
+import java.security.MessageDigest
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import kotlin.concurrent.thread
 import java.util.zip.Adler32
 import java.util.zip.CRC32
 import java.util.zip.Deflater
@@ -220,8 +225,19 @@ internal object ReplayCheckpointCache {
 		val cost: Long,
 	)
 
+	private const val CACHE_MAGIC = 0x4B464331
+	private const val CACHE_VERSION = 1
+	private const val MAX_DISK_CHECKPOINTS = 200_000
 	private val entries = LinkedHashMap<Path, Entry>(8, 0.75f, true)
 	private var cachedBytes = 0L
+	private val diskLock = Any()
+
+	private fun cachePath(file: Path, modified: Long, size: Long): Path {
+		val normalized = file.toAbsolutePath().normalize().toString()
+		val key = MessageDigest.getInstance("SHA-256").digest("$normalized|$modified|$size".toByteArray())
+		val name = key.joinToString("") { "%02x".format(it.toInt() and 0xff) } + ".kfcache"
+		return Minecraft.getInstance().gameDirectory.toPath().resolve("config/keyframe/cache").resolve(name)
+	}
 
 	@Synchronized
 	fun store(file: Path, checkpoints: List<Checkpoint>): Boolean {
@@ -230,33 +246,140 @@ internal object ReplayCheckpointCache {
 		val metadata = runCatching { Files.getLastModifiedTime(path).toMillis() to Files.size(path) }.getOrNull() ?: return false
 		val snapshots = checkpoints.toList()
 		val cost = estimate(snapshots)
-		if (cost <= 0L || cost > MAX_BYTES) return false
+		if (cost <= 0L) return false
+		val entry = Entry(metadata.first, metadata.second, snapshots, cost)
+		persist(path, entry)
+		if (cost > MAX_BYTES) return false
+		remember(path, entry)
+		return true
+	}
 
+	private fun remember(path: Path, entry: Entry) {
 		entries.remove(path)?.let { cachedBytes -= it.cost }
-		while (cachedBytes + cost > MAX_BYTES && entries.isNotEmpty()) {
+		while (cachedBytes + entry.cost > MAX_BYTES && entries.isNotEmpty()) {
 			val iterator = entries.entries.iterator()
 			val oldest = iterator.next()
 			cachedBytes -= oldest.value.cost
 			iterator.remove()
 		}
-		entries[path] = Entry(metadata.first, metadata.second, snapshots, cost)
-		cachedBytes += cost
-		return true
+		entries[path] = entry
+		cachedBytes += entry.cost
 	}
 
 	@Synchronized
 	fun load(file: Path): List<Checkpoint> {
 		val path = file.toAbsolutePath().normalize()
-		val entry = entries[path] ?: return emptyList()
-		val valid = runCatching {
-			Files.getLastModifiedTime(path).toMillis() == entry.modified && Files.size(path) == entry.size
-		}.getOrDefault(false)
-		if (!valid) {
+		val metadata = runCatching { Files.getLastModifiedTime(path).toMillis() to Files.size(path) }.getOrNull() ?: return emptyList()
+		val cached = entries[path]
+		if (cached != null) {
+			if (cached.modified == metadata.first && cached.size == metadata.second) return cached.checkpoints
 			entries.remove(path)
-			cachedBytes -= entry.cost
-			return emptyList()
+			cachedBytes -= cached.cost
 		}
-		return entry.checkpoints
+		val snapshots = readDisk(path, metadata.first, metadata.second) ?: return emptyList()
+		val cost = estimate(snapshots)
+		if (cost in 1..MAX_BYTES) remember(path, Entry(metadata.first, metadata.second, snapshots, cost))
+		return snapshots
+	}
+
+	@Synchronized
+	fun invalidate(file: Path) {
+		val path = file.toAbsolutePath().normalize()
+		entries.remove(path)?.let { cachedBytes -= it.cost }
+		val metadata = runCatching { Files.getLastModifiedTime(path).toMillis() to Files.size(path) }.getOrNull()
+		if (metadata != null) runCatching { Files.deleteIfExists(cachePath(path, metadata.first, metadata.second)) }
+	}
+
+	private fun persist(file: Path, entry: Entry) {
+		val diskFile = runCatching { cachePath(file, entry.modified, entry.size) }.getOrNull() ?: return
+		thread(name = "Keyframe Checkpoint Cache", isDaemon = true) {
+			synchronized(diskLock) {
+				val temporary = diskFile.resolveSibling(diskFile.fileName.toString() + ".tmp")
+				try {
+					Files.createDirectories(diskFile.parent)
+					DataOutputStream(Files.newOutputStream(temporary, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)).use { output ->
+						output.writeInt(CACHE_MAGIC)
+						output.writeInt(CACHE_VERSION)
+						output.writeLong(entry.modified)
+						output.writeLong(entry.size)
+						output.writeInt(entry.checkpoints.size)
+						for (checkpoint in entry.checkpoints) {
+							val world = checkpoint.world as? SavedWorld ?: throw IOException("Unsupported checkpoint world format")
+							output.writeInt(checkpoint.tick)
+							output.writeSavedWorld(world)
+							output.writeInt(checkpoint.latest.size)
+							for ((id, payload) in checkpoint.latest) {
+								output.writeInt(id)
+								output.writeBlob(payload)
+							}
+							output.writeInt(checkpoint.carried.size)
+							for ((key, record) in checkpoint.carried) {
+								output.writeUTF(key)
+								output.writeInt(record.type)
+								output.writeInt(record.tick)
+								output.writeBlob(record.payload)
+							}
+							output.writeInt(checkpoint.slots.size)
+							for ((slot, payload) in checkpoint.slots) {
+								output.writeInt(slot)
+								output.writeBlob(payload)
+							}
+							output.writeBoolean(checkpoint.chat != null)
+							checkpoint.chat?.let(output::writeBlob)
+						}
+					}
+					try {
+						Files.move(temporary, diskFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+					} catch (_: IOException) {
+						Files.move(temporary, diskFile, StandardCopyOption.REPLACE_EXISTING)
+					}
+				} catch (e: Exception) {
+					runCatching { Files.deleteIfExists(temporary) }
+					LoggerFactory.getLogger(KeyframeMod.MOD_ID).warn("Could not persist checkpoint cache for {}", file.fileName, e)
+				}
+			}
+		}
+	}
+
+	private fun readDisk(file: Path, modified: Long, size: Long): List<Checkpoint>? {
+		val diskFile = runCatching { cachePath(file, modified, size) }.getOrNull() ?: return null
+		if (!Files.isRegularFile(diskFile)) return null
+		return try {
+			DataInputStream(Files.newInputStream(diskFile).buffered()).use { input ->
+				if (input.readInt() != CACHE_MAGIC || input.readInt() != CACHE_VERSION) return null
+				if (input.readLong() != modified || input.readLong() != size) return null
+				val count = input.readInt()
+				if (count !in 1..MAX_DISK_CHECKPOINTS) return null
+				val checkpoints = ArrayList<Checkpoint>(count)
+				repeat(count) {
+					val tick = input.readInt()
+					val world = input.readSavedWorld()
+					val latestCount = input.readInt()
+					if (latestCount !in 0..8192) throw IOException("Invalid checkpoint packet count")
+					val latest = LinkedHashMap<Int, ByteArray>(latestCount)
+					repeat(latestCount) { latest[input.readInt()] = input.readBlob() }
+					val carriedCount = input.readInt()
+					if (carriedCount !in 0..4096) throw IOException("Invalid carried packet count")
+					val carried = LinkedHashMap<String, ReplayRecord>(carriedCount)
+					repeat(carriedCount) {
+						val key = input.readUTF()
+						carried[key] = ReplayRecord(input.readInt(), input.readInt(), input.readBlob())
+					}
+					val slotCount = input.readInt()
+					if (slotCount !in 0..8192) throw IOException("Invalid slot packet count")
+					val slots = HashMap<Int, ByteArray>(slotCount)
+					repeat(slotCount) { slots[input.readInt()] = input.readBlob() }
+					val chat = if (input.readBoolean()) input.readBlob() else null
+					checkpoints += Checkpoint(tick, world, latest, carried, slots, chat)
+				}
+				if (input.read() != -1) throw IOException("Unexpected data after checkpoint cache")
+				checkpoints
+			}
+		} catch (e: Exception) {
+			LoggerFactory.getLogger(KeyframeMod.MOD_ID).warn("Ignoring invalid checkpoint cache for {}", file.fileName, e)
+			runCatching { Files.deleteIfExists(diskFile) }
+			null
+		}
 	}
 
 	@Synchronized
@@ -417,6 +540,12 @@ abstract class KeyframeCore {
 	val bakeFailureReason: String?
 		get() = session?.bakeFailure
 
+	val bakeCheckpointTotal: Int
+		get() = session?.let { (((it.bakeEndTick - it.bakeStartTick).coerceAtLeast(1) + BAKED_CHECKPOINT_TICKS - 1) / BAKED_CHECKPOINT_TICKS).coerceAtLeast(1) } ?: 1
+
+	val bakeCheckpointIndex: Int
+		get() = session?.let { ((it.tick - it.bakeStartTick).coerceAtLeast(0) / BAKED_CHECKPOINT_TICKS + 1).coerceAtMost(bakeCheckpointTotal) } ?: 1
+
 	fun cancelBaking(file: Path? = null) {
 		val active = session ?: return
 		if (file != null && active.file.toAbsolutePath().normalize() != file.toAbsolutePath().normalize()) return
@@ -455,7 +584,7 @@ abstract class KeyframeCore {
 	fun animationNanos(): Long {
 		val now = Util.getNanos()
 		val preview = session?.takeIf { it.preview }
-		val rate = Export.speed() ?: preview?.let { if (it.playing) it.clipSpeed * it.speed else 0f } ?: 1f
+		val rate = Export.speed() ?: preview?.let { if (it.playing) it.clipSpeed * it.speed * it.playbackRate else 0f } ?: 1f
 		animationTime += ((now - animationSampled).coerceAtLeast(0) * rate.toDouble()).toLong()
 		animationSampled = now
 		return animationTime
@@ -463,12 +592,15 @@ abstract class KeyframeCore {
 
 	fun time(partialTick: Float): Double {
 		val session = session ?: return 0.0
-		if (session.preview && !session.playing) return session.tick.toDouble()
+		if (session.fastSeeking || (session.preview && !session.playing)) return session.tick.toDouble()
 		return session.tick + partialTick.toDouble()
 	}
 
 	val previewing: Boolean
 		get() = session?.preview == true
+
+	val fastSeeking: Boolean
+		get() = session?.fastSeeking == true
 
 	val file: Path?
 		get() = session?.file
@@ -526,6 +658,12 @@ abstract class KeyframeCore {
 			session?.clipSpeed = value
 		}
 
+	var playbackRate: Float
+		get() = session?.playbackRate ?: 1f
+		set(value) {
+			session?.playbackRate = value.coerceIn(0.25f, 4f)
+		}
+
 	@JvmOverloads
 	fun start(
 		file: Path,
@@ -571,6 +709,7 @@ abstract class KeyframeCore {
 
 	fun moveTo(tick: Int): Boolean {
 		val session = session ?: return false
+		session.fastSeeking = tick < session.tick
 		val entry = entryBefore(session.entries, tick)
 		val checkpoint = session.checkpoints.lastOrNull { it.tick <= tick }
 		if (tick >= session.tick) {
@@ -580,9 +719,11 @@ abstract class KeyframeCore {
 			return true
 		}
 		val world = fileWorld(session, tick)
-		if (world != null && (checkpoint == null || world > checkpoint.tick) && restoreFile(session, world, tick)) return true
-		if (checkpoint != null && restore(session, checkpoint, tick)) return true
-		return entry == session.origin && rewind(tick)
+		val restored = (world != null && (checkpoint == null || world > checkpoint.tick) && restoreFile(session, world, tick)) ||
+			(checkpoint != null && restore(session, checkpoint, tick)) ||
+			(entry == session.origin && rewind(tick))
+		if (!restored) session.fastSeeking = false
+		return restored
 	}
 
 	private fun seek(tick: Int) {
@@ -778,6 +919,11 @@ abstract class KeyframeCore {
 
 	fun allowsScreen(screen: Screen?): Boolean {
 		if (ScreenReplay.clicking) return false
+		if (session?.export != null && EditorExport.overlayVisible()) {
+			if (screen is EditorScreen) return true
+			if (Minecraft.getInstance().gui.screen() !is EditorScreen) Minecraft.getInstance().gui.setScreen(EditorScreen())
+			return false
+		}
 		if (screen is ComposeScreen && screen !is EditorScreen) Editor.stepAside()
 		if (!previewing || Editor.away || screen is EditorScreen) return true
 		if (screen is LevelLoadingScreen) return !hidesLoadingScreen
@@ -789,6 +935,7 @@ abstract class KeyframeCore {
 	@JvmOverloads
 	fun stop(next: Screen = TitleScreen()) {
 		val session = session ?: return
+		session.halted = true
 		this.session = null
 		FreeCamera.reset()
 		if (Export.active) Export.cancel()
@@ -813,9 +960,16 @@ abstract class KeyframeCore {
 		tickEnded = System.nanoTime()
 	}
 
+	fun pump(playerAvailable: Boolean, interactionManagerAvailable: Boolean) {
+		val client = Minecraft.getInstance()
+		if (client.level != null && (!playerAvailable || !interactionManagerAvailable)) return
+		pump()
+	}
+
 	fun pump() {
 		burst = if (System.nanoTime() - tickEnded < CATCH_UP_GAP_NANOS) burst + 1 else 0
 		val session = session ?: return
+		if (session.halted || this.session !== session) return
 		if (!session.channel.isOpen) return stop(Minecraft.getInstance().gui.screen() ?: TitleScreen())
 		if (session.baking) {
 			try {
@@ -829,7 +983,7 @@ abstract class KeyframeCore {
 	}
 
 	private fun pump(session: Session) {
-		if (session.bakeCancelled || session.bakeFailure != null) return
+		if (session.halted || this.session !== session || session.bakeCancelled || session.bakeFailure != null) return
 		if (Minecraft.getInstance().gui.overlay() != null && !session.baking) return
 		Voice.pump(session.preview && !session.playing)
 		if (Minecraft.getInstance().level == null) session.connection.tick()
@@ -858,7 +1012,11 @@ abstract class KeyframeCore {
 
 		if (session.tick < session.rollTo) {
 			if (session.preview && !session.baking && loaded && jumpAhead(session)) return
-			val budget = if (session.baking) BAKE_ROLL_BUDGET_NANOS else ROLL_BUDGET_NANOS
+			val budget = when {
+				session.baking -> BAKE_ROLL_BUDGET_NANOS
+				session.fastSeeking -> 10_000_000L
+				else -> ROLL_BUDGET_NANOS
+			}
 			val deadline = System.nanoTime() + budget
 			do {
 				if (session.bakeCancelled || (session.baking && session.tick >= session.bakeEndTick)) break
@@ -873,15 +1031,23 @@ abstract class KeyframeCore {
 			return
 		}
 
+		if (session.fastSeeking && session.tick >= session.rollTo) session.fastSeeking = false
 		if (settled && !quietLeadIn) LocalEvents.settleLoops()
 
 		if (session.preview) {
 			if (session.settle > 0) session.settle--
-			val rate = session.clipSpeed * if (session.playing) session.speed else 1
-			scaleTicks(session, rate)
-			if (session.playing && burst < ceil(rate)) {
-				if (session.tick < session.clip.end) advance(session)
-				ScreenReplay.tickPreview()
+			val rate = session.clipSpeed * if (session.playing) session.speed * session.playbackRate else 0f
+			scaleTicks(session, if (session.playing) rate else 1f)
+			if (session.playing) {
+				session.playbackAccumulator += rate.toDouble()
+				val steps = session.playbackAccumulator.toInt().coerceIn(0, 16)
+				if (steps > 0) {
+					session.playbackAccumulator -= steps
+					repeat(steps) {
+						if (session.tick < session.clip.end && this.session === session && !session.halted) advance(session)
+					}
+					ScreenReplay.tickPreview()
+				}
 			}
 			return
 		}
@@ -918,7 +1084,7 @@ abstract class KeyframeCore {
 	}
 
 	private fun advanceRecords(session: Session) {
-		if (session.baking && (session.bakeCancelled || session.tick >= session.bakeEndTick)) return
+		if (this.session !== session || session.halted || (session.baking && (session.bakeCancelled || session.tick >= session.bakeEndTick))) return
 		session.tick++
 		ticked(session.tick)
 		ConfigReplay.at(session.tick)
@@ -994,12 +1160,17 @@ abstract class KeyframeCore {
 	private fun feedFrame(payload: ByteArray) = feed(ReplayRecord(ReplayFile.PLAY_FRAME, session?.tick ?: 0, payload), null) { false }
 
 	private fun feed(record: ReplayRecord, chat: BitSet?, skips: (Int) -> Boolean) {
+		val active = session ?: return
+		if (active.halted) return
+		val client = Minecraft.getInstance()
+		if (client.level != null && (client.player == null || client.gameMode == null)) return
 		try {
 			var isChat = false
 			val packet = frame(record.payload) { id -> isChat = chat?.get(id) == true; skips(id) } ?: return
+			if (session !== active || active.halted) return
 			replayingChat = isChat
 			try {
-				session?.channel?.writeInbound(packet)
+				active.channel.writeInbound(packet)
 			} finally {
 				replayingChat = false
 			}
@@ -1024,6 +1195,10 @@ abstract class KeyframeCore {
 		var playing = false
 		var speed = 1
 		var clipSpeed = 1f
+		var playbackRate = 1f
+		var playbackAccumulator = 0.0
+		var halted = false
+		var fastSeeking = false
 		var scaled = false
 		var settle = SETTLE_TICKS
 		var tick = 0

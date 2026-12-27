@@ -10,9 +10,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.HorizontalScrollbar
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -65,6 +68,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.minecraft.client.Minecraft
+import org.polyfrost.keyframe.KeyframeConfig
 import org.polyfrost.compose.backend.asComposeImageBitmap
 import org.polyfrost.compose.render.PolyBitmap
 //? if <1.21.1 {
@@ -130,6 +134,7 @@ internal sealed interface Hit {
 	data class Blur(val index: Int) : Hit
 	data class BlurEdge(val index: Int, val atEnd: Boolean) : Hit
 	data class CameraKey(val ref: KeyRef) : Hit
+	data class Audio(val index: Int) : Hit
 }
 
 private val Hit.clip: Int?
@@ -138,6 +143,7 @@ private val Hit.clip: Int?
 		is Hit.Grip -> index
 		is Hit.Edge -> index
 		is Hit.CameraKey -> ref.clip
+		is Hit.Audio -> index
 		else -> null
 	}
 
@@ -174,11 +180,15 @@ internal class Layout(
 	val edgeGrab: Float,
 	val gripHeight: Float,
 	val keyGrab: Float,
+	val trackHeight: Float,
+	val audioHeight: Float,
 ) {
 	val starts: IntArray = starts(clips)
 	val blurTop: Float get() = rulerHeight + titleHeight
 	val cameraTop: Float get() = blurTop + blurHeight
 	val clipTop: Float get() = cameraTop + cameraHeight
+	val audioTop: Float get() = maxOf(clipTop + 8f, trackHeight - audioHeight)
+	val videoBottom: Float get() = audioTop
 
 	fun keyX(clip: Int, tick: Int): Float = (starts[clip] + clips[clip].timelineOffset(tick)) * pixelsPerTick
 
@@ -187,6 +197,22 @@ internal class Layout(
 	fun right(index: Int): Float = (starts[index] + clips[index].duration) * pixelsPerTick
 
 	fun timeAt(x: Float): Int = (x / pixelsPerTick).toInt()
+
+	fun snapTime(tick: Int, excludedClip: Int? = null): Int {
+		if (!Editor.magnet) return tick
+		val targets = ArrayList<Int>(clips.size * 2 + titles.size * 2 + blurs.size * 2 + 1)
+		targets += Editor.playhead
+		clips.forEachIndexed { index, clip ->
+			if (index != excludedClip) {
+				targets += starts[index]
+				targets += starts[index] + clip.duration
+			}
+		}
+		titles.forEach { targets += it.start; targets += it.end }
+		blurs.forEach { targets += it.start; targets += it.end }
+		val nearest = targets.minByOrNull { abs(it - tick) } ?: return tick
+		return nearest.takeIf { abs(it - tick) <= 2 } ?: tick
+	}
 
 	fun cutX(position: Offset): Float? {
 		val index = (hit(position) as? Hit.Body)?.index ?: return null
@@ -197,6 +223,10 @@ internal class Layout(
 
 	fun hit(position: Offset): Hit {
 		if (position.y < rulerHeight) return Hit.Ruler
+		if (position.y >= audioTop) {
+			for (index in clips.indices.reversed()) if (position.x in left(index)..right(index)) return Hit.Audio(index)
+			return Hit.Ruler
+		}
 		if (position.y >= cameraTop && position.y < clipTop) {
 			var best: Hit.CameraKey? = null
 			var bestDistance = keyGrab
@@ -278,7 +308,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 		val zoom by animateFloatAsState(Editor.zoom, panelMotion())
 		val pixelsPerTick = viewportPx / total * zoom
 		val layout = with(density) {
-			Layout(project.clips, project.titles, project.blurs, pixelsPerTick, RULER_HEIGHT.toPx(), TITLE_LANE.toPx(), BLUR_LANE.toPx(), CAMERA_LANE.toPx(), EDGE_GRAB.toPx(), GRIP_HEIGHT.toPx(), KEY_GRAB.toPx())
+			Layout(project.clips, project.titles, project.blurs, pixelsPerTick, RULER_HEIGHT.toPx(), TITLE_LANE.toPx(), BLUR_LANE.toPx(), CAMERA_LANE.toPx(), EDGE_GRAB.toPx(), GRIP_HEIGHT.toPx(), KEY_GRAB.toPx(), maxHeight.toPx(), 24.dp.toPx())
 		}
 		val current by rememberUpdatedState(layout)
 		var dragging by remember { mutableStateOf<Int?>(null) }
@@ -301,7 +331,13 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 
 		var zoomAnchor by remember { mutableStateOf<Offset?>(null) }
 
-		LaunchedEffect(Editor.playhead, zoom) {
+		LaunchedEffect(Editor.playhead, zoom, Editor.zoomCenterRequested) {
+			if (Editor.zoomCenterRequested) {
+				Editor.scroll.scrollTo((Editor.playhead * pixelsPerTick - viewportPx / 2f).toInt().coerceAtLeast(0))
+				Editor.consumeZoomCenterRequest()
+				zoomAnchor = null
+				return@LaunchedEffect
+			}
 			zoomAnchor?.let {
 				Editor.scroll.scrollTo((it.x * pixelsPerTick - it.y).toInt())
 				if (zoom == Editor.zoom) zoomAnchor = null
@@ -323,8 +359,8 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 							val mc = Minecraft.getInstance()
 							if (mc.hasControlDown() || mc.hasAltDown()) {
 								val before = Editor.zoom
-								Editor.zoomBy(if (notch < 0) WHEEL_ZOOM else 1 / WHEEL_ZOOM)
-								if (Editor.zoom != before) zoomAnchor = Offset((Editor.scroll.value + change.position.x) / current.pixelsPerTick, change.position.x)
+								Editor.zoomAroundPlayhead(if (notch < 0) WHEEL_ZOOM else 1 / WHEEL_ZOOM)
+								if (Editor.zoom == before) zoomAnchor = null
 							} else {
 								Editor.scroll.dispatchRawDelta(notch * WHEEL_DISTANCE * density.density)
 							}
@@ -400,6 +436,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 									is Hit.Blur -> dragBlur(hit.index, null, start) { current }
 									is Hit.BlurEdge -> dragBlur(hit.index, hit.atEnd, start) { current }
 									is Hit.CameraKey -> dragKey(hit.ref, start) { current }
+									is Hit.Audio -> Editor.toggleGameAudio()
 								}
 							}
 						}
@@ -446,16 +483,17 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 					}
 					drawCrossfades(layout, accent)
 					drawCameraLane(layout, Editor.selectedKey, selection.value, accent, secondary)
+					drawAudioLane(layout, accent, secondary, KeyframeConfig.audio)
 					if (project.range != null) drawExportRange(layout, exportRange(project), accent)
 					band?.let {
-						drawRect(accent.copy(alpha = 0.2f), Offset(it.start, layout.clipTop), Size(it.endInclusive - it.start, size.height - layout.clipTop))
+						drawRect(accent.copy(alpha = 0.2f), Offset(it.start, layout.clipTop), Size(it.endInclusive - it.start, layout.videoBottom - layout.clipTop))
 					}
 					dragging?.let {
 						val x = if (slot < layout.clips.size) layout.left(slot) else layout.right(layout.clips.lastIndex)
-						drawRect(accent, Offset(x - 1.dp.toPx(), layout.clipTop), Size(2.dp.toPx(), size.height - layout.clipTop))
+						drawRect(accent, Offset(x - 1.dp.toPx(), layout.clipTop), Size(2.dp.toPx(), layout.videoBottom - layout.clipTop))
 					}
 					if (Editor.blade) pointer?.let(layout::cutX)?.let {
-						drawRect(theme.textColor, Offset(it - 1.dp.toPx(), layout.clipTop), Size(2.dp.toPx(), size.height - layout.clipTop))
+						drawRect(theme.textColor, Offset(it - 1.dp.toPx(), layout.clipTop), Size(2.dp.toPx(), layout.videoBottom - layout.clipTop))
 					}
 				}
 				RulerLabels(layout, viewportPx)
@@ -483,6 +521,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 						Color.White, 10.sp, FontWeight.Medium,
 					)
 				}
+				Label(if (KeyframeConfig.audio) "Game Audio · live capture" else "Game Audio · muted", Modifier.offset { IntOffset(6, layout.audioTop.toInt()) }.padding(top = 4.dp), secondary, 9.sp, FontWeight.Medium)
 				layout.clips.forEachIndexed { index, clip ->
 					val width = with(density) { (clip.duration * pixelsPerTick).toDp() }
 					if (width >= LABEL_MIN_WIDTH) {
@@ -523,6 +562,10 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 					drawPath(bottomMarker, accent)
 				}
 			}
+			HorizontalScrollbar(
+				adapter = rememberScrollbarAdapter(Editor.scroll),
+				modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().height(8.dp),
+			)
 		}
 	}
 }
@@ -590,14 +633,14 @@ private suspend fun AwaitPointerEventScope.pan() {
 
 private suspend fun AwaitPointerEventScope.scrub(x: Float, layout: () -> Layout) {
 	var last = x
-	Editor.scrub(layout().timeAt(last))
+	Editor.scrub(layout().snapTime(layout().timeAt(last)))
 	while (true) {
 		val change = awaitPointerEvent().changes.first()
 		last = change.position.x
 		if (change.changedToUp()) break
-		Editor.scrub(layout().timeAt(last))
+		Editor.scrub(layout().snapTime(layout().timeAt(last)))
 	}
-	Editor.seek(layout().timeAt(last))
+	Editor.seek(layout().snapTime(layout().timeAt(last)))
 }
 
 private suspend fun AwaitPointerEventScope.trim(hit: Hit.Edge, x: Float, layout: () -> Layout) {
@@ -609,12 +652,13 @@ private suspend fun AwaitPointerEventScope.trim(hit: Hit.Edge, x: Float, layout:
 	while (true) {
 		val change = awaitPointerEvent().changes.first()
 		if (change.changedToUp()) break
-		val delta = ((change.position.x - x) / pixelsPerTick * clip.speed).toInt()
+		val snappedTimeline = layout().snapTime(layout().timeAt(change.position.x), hit.index)
+		val snappedSource = clip.sourceTick(snappedTimeline - layout().starts[hit.index])
 		Editor.preview(
 			if (hit.atEnd) {
-				trimEnd(before, hit.index, clip.end + delta, info?.lastTick ?: clip.end)
+				trimEnd(before, hit.index, snappedSource, info?.lastTick ?: clip.end)
 			} else {
-				trimStart(before, hit.index, clip.start + delta, info?.firstTick ?: clip.start)
+				trimStart(before, hit.index, snappedSource, info?.firstTick ?: clip.start)
 			},
 		)
 	}
@@ -643,7 +687,15 @@ private suspend fun AwaitPointerEventScope.dragBlur(index: Int, atEnd: Boolean?,
 			false -> blur.copy(start = Math.clamp((blur.start + delta).toLong(), 0, blur.end - 1))
 			true -> blur.copy(end = Math.clamp((blur.end + delta).toLong(), blur.start + 1, total))
 		}.normalized()
-		Editor.previewBlurs(before.toMutableList().apply { set(index, next) })
+		val snapped = when (atEnd) {
+			null -> {
+				val from = layout().snapTime(next.start)
+				next.copy(start = from, end = from + (next.end - next.start))
+			}
+			false -> next.copy(start = layout().snapTime(next.start))
+			true -> next.copy(end = layout().snapTime(next.end))
+		}.normalized()
+		Editor.previewBlurs(before.toMutableList().apply { set(index, snapped) })
 	}
 	if (moved) Editor.finishBlurEdit(before)
 }
@@ -670,7 +722,15 @@ private suspend fun AwaitPointerEventScope.dragTitle(index: Int, atEnd: Boolean?
 			false -> title.copy(start = Math.clamp((title.start + delta).toLong(), 0, title.end - 1))
 			true -> title.copy(end = Math.clamp((title.end + delta).toLong(), title.start + 1, total))
 		}
-		Editor.previewTitles(before.toMutableList().apply { set(index, next) })
+		val snapped = when (atEnd) {
+			null -> {
+				val from = layout().snapTime(next.start)
+				next.copy(start = from, end = from + (next.end - next.start))
+			}
+			false -> next.copy(start = layout().snapTime(next.start))
+			true -> next.copy(end = layout().snapTime(next.end))
+		}
+		Editor.previewTitles(before.toMutableList().apply { set(index, snapped) })
 	}
 	if (moved) Editor.finishTitleEdit(before)
 }
@@ -819,6 +879,20 @@ private fun DrawScope.drawCrossfades(layout: Layout, accent: Color) {
 	}
 }
 
+private fun DrawScope.drawAudioLane(layout: Layout, accent: Color, muted: Color, enabled: Boolean) {
+	val top = layout.audioTop
+	val height = layout.trackHeight - top
+	if (height <= 0f) return
+	drawRect(muted.copy(alpha = 0.08f), Offset(0f, top), Size(size.width, height))
+	drawLine(muted.copy(alpha = 0.24f), Offset(0f, top), Offset(size.width, top), 1.dp.toPx())
+	for (index in layout.clips.indices) {
+		val left = layout.left(index)
+		val width = (layout.right(index) - left - CLIP_GAP.toPx()).coerceAtLeast(1f)
+		val fill = if (enabled) accent.copy(alpha = 0.30f) else muted.copy(alpha = 0.14f)
+		drawRoundRect(fill, Offset(left, top + 3.dp.toPx()), Size(width, (height - 6.dp.toPx()).coerceAtLeast(1f)), CornerRadius(4.dp.toPx()))
+	}
+}
+
 private fun DrawScope.drawClip(
 	layout: Layout,
 	index: Int,
@@ -833,7 +907,7 @@ private fun DrawScope.drawClip(
 ) {
 	val left = layout.left(index)
 	val width = maxOf(layout.right(index) - left - CLIP_GAP.toPx(), 1f)
-	val height = size.height - layout.clipTop
+	val height = layout.videoBottom - layout.clipTop
 	val outline = shape.createOutline(Size(width, height), layoutDirection, this)
 	val alpha = if (dimmed) 0.4f else 1f
 	translate(left, layout.clipTop) {

@@ -70,15 +70,10 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	@Dropdown(title = "File type", options = ["MP4", "MKV", "MOV", "WebM"], category = "Export")
 	var container = Container.MP4
 
-	@Dropdown(
-		title = "File size",
-		description = "Aims the whole video at a size you can upload. Lower sizes look worse on long videos",
-		options = ["Best quality", "20 MB (Discord)", "50 MB (Nitro Basic)", "100 MB (Boosted Server)", "1 GB (Nitro)"],
-		category = "Export",
-	)
+	@Transient
 	var sizeTarget = SizeTarget.BEST
 
-	@NumberOption(title = "Maximum file size", description = "Maximum output file size in MB. Zero uses the selected preset; encoding uses quality-based rate control and stops at the ceiling", unit = "MB", min = 0f, max = 4096f, category = "Export")
+	@NumberOption(title = "Maximum file size", description = "Maximum output file size in MB. Zero disables the size ceiling; encoding uses quality-based rate control and stops at the ceiling", unit = "MB", min = 0f, max = 4096f, category = "Export")
 	var maxFileSizeMb = 0
 
 	@Switch(title = "Motion blur", description = "Blends several rendered frames into each video frame, like a real camera. Exports take longer", category = "Export", subcategory = "Motion blur")
