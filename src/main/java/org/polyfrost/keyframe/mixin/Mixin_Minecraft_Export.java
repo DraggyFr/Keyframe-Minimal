@@ -11,6 +11,7 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 *///?} else
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Minecraft;
+import org.polyfrost.keyframe.editor.EditorScreen;
 import org.polyfrost.keyframe.export.Export;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
