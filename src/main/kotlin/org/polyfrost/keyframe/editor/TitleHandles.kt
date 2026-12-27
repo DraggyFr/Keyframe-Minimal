@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -75,7 +76,7 @@ internal fun TitleHandles(aspect: Float, modifier: Modifier = Modifier) {
 			}
 			.pointerInput(aspect) {
 				awaitEachGesture {
-					val down = awaitFirstDown(requireUnconsumed = false)
+					val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
 					val width = size.width.toFloat().coerceAtLeast(1f)
 					val height = size.height.toFloat().coerceAtLeast(1f)
 					val start = Offset(down.position.x / width, down.position.y / height)

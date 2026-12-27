@@ -62,6 +62,7 @@ import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.Executors
 import java.awt.GraphicsEnvironment
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
@@ -166,6 +167,8 @@ object Editor {
 	private var preloadBakeLastProgress = 0f
 	private var preloadBakeLastProgressAt = 0L
 	private var preloadFinishPending = false
+	private var preloadWarming = false
+	private var lastScrubTick = Int.MIN_VALUE
 	internal val bakingCheckpoints: Boolean get() = preloading && preloadDecodeComplete
 	private var selectedClip by mutableStateOf<Int?>(null)
 	private var selectedTitleIndex by mutableStateOf<Int?>(null)
@@ -401,6 +404,7 @@ object Editor {
 	private fun leave() {
 		importGenerationId.incrementAndGet()
 		preloadFinishPending = false
+		preloadWarming = false
 		FreeCamera.stopFlying()
 		syncFlying()
 		selectedKey = null
@@ -418,9 +422,11 @@ object Editor {
 		if (Keyframe.baking || Keyframe.bakeFailed) Keyframe.cancelBaking()
 		PreviewTexture.close()
 		ReplayPreloader.clear()
+		ReplayCheckpointCache.flush()
 		ReplayCheckpointCache.clear()
 		preloadProgress = null
 		preloadFinishPending = false
+		preloadWarming = false
 		preloadBakeLastProgress = 0f
 		preloadBakeLastProgressAt = 0L
 		preloading = false
@@ -446,7 +452,19 @@ object Editor {
 				waiting = false
 				val destination = pendingImportSeek
 				pendingImportSeek = null
-				if (destination != null) seek(destination)
+				if (destination != null && !Keyframe.previewing) seek(destination)
+				live = Keyframe.previewing
+				return
+			}
+			if (preloadWarming) {
+				val warmFile = pendingFile
+				if (warmFile != null && !Keyframe.active && Minecraft.getInstance().level == null) startPreview(warmFile)
+				if (Keyframe.previewing && Keyframe.loaded && Keyframe.settled) {
+					completePreload(importGenerationId.get())
+				} else if (!Keyframe.previewing && pendingFile == null) {
+					completePreload(importGenerationId.get())
+				}
+				waiting = Keyframe.previewing && !Keyframe.settled
 				live = Keyframe.previewing
 				return
 			}
@@ -550,10 +568,10 @@ object Editor {
 
 	private fun followScrub() {
 		val (index, file, tick) = target() ?: return
-		if (file != previewFile) return
+		if (file != previewFile || tick == lastScrubTick) return
 		playingIndex = index
-		if (tick < Keyframe.tick && !Keyframe.held) return
-		Keyframe.moveTo(tick)
+		if (tick < Keyframe.tick && !Keyframe.held && !Keyframe.settled) return
+		if (Keyframe.moveTo(tick)) lastScrubTick = tick
 	}
 
 	private fun follow() {
@@ -666,7 +684,10 @@ object Editor {
 			movePlayhead(time)
 			return
 		}
+		if (!scrubbing) lastScrubTick = Int.MIN_VALUE
 		scrubbing = true
+		// Drag events overwrite a single playhead target. The update loop
+		// seeks only to the latest timestamp, never to a queued event backlog.
 		movePlayhead(time)
 	}
 
@@ -688,6 +709,7 @@ object Editor {
 			return
 		}
 		scrubbing = false
+		lastScrubTick = Int.MIN_VALUE
 		detour = null
 		frozen = false
 		quietTicks = 0
@@ -712,9 +734,9 @@ object Editor {
 		if (Keyframe.active) Keyframe.stop(EditorScreen())
 	}
 
-	fun add(info: RecordingInfo) = add(listOf(info))
+	fun add(info: RecordingInfo) { if (info.playable) add(listOf(info)) }
 
-	fun add(infos: List<RecordingInfo>) = beginImport(infos, addClips = true)
+	fun add(infos: List<RecordingInfo>) = beginImport(infos.filter { it.playable }, addClips = true)
 
 	fun reimportCheckpoints() {
 		if (preloading) return
@@ -739,6 +761,7 @@ object Editor {
 			if (Keyframe.active && Keyframe.previewing) Keyframe.stop(EditorScreen())
 			preloading = true
 			preloadFinishPending = false
+			preloadWarming = false
 			preloadProgress = 0f
 			preloadStatus = "Decoding replay data"
 			preloadingClips = before
@@ -780,6 +803,7 @@ object Editor {
 						preloadProgress = null
 						preloadStatus = "Decoding replay data"
 						preloadFinishPending = false
+						preloadWarming = false
 						preloadingClips = null
 						preloadInfos = emptyList()
 						preloadDecodeComplete = false
@@ -815,6 +839,7 @@ object Editor {
 		preloadProgress = null
 		preloadStatus = "Decoding replay data"
 		preloadFinishPending = false
+		preloadWarming = false
 		preloadingClips = null
 		preloadInfos = emptyList()
 		preloadDecodeComplete = false
@@ -963,9 +988,7 @@ object Editor {
 
 	private fun finishPreload(generationId: Long) {
 		if (generationId != importGenerationId.get()) return
-		preloadProgress = 1f
-		preloadStatus = "Checkpoint cache ready"
-		preloadFinishPending = true
+		ReplayCheckpointCache.flush()
 		preloadingClips = null
 		preloadInfos = emptyList()
 		preloadDecodeComplete = false
@@ -973,6 +996,31 @@ object Editor {
 		preloadBakingFile = null
 		preloadBakeLastProgress = 0f
 		preloadBakeLastProgressAt = 0L
+
+		if (Minecraft.getInstance().level == null && clips.isNotEmpty()) {
+			val destination = pendingImportSeek ?: startTime(clips, (selected ?: 0).coerceIn(clips.indices))
+			movePlayhead(destination)
+			val target = target()
+			if (target != null) {
+				playingIndex = target.first
+				previewFile = null
+				pendingFile = target.second
+				pendingTick = target.third
+				preloadWarming = true
+				preloadStatus = "Warming preview renderer"
+				preloadProgress = maxOf(preloadProgress ?: 0.9f, 0.99f)
+				return
+			}
+		}
+		completePreload(generationId)
+	}
+
+	private fun completePreload(generationId: Long) {
+		if (generationId != importGenerationId.get()) return
+		preloadWarming = false
+		preloadProgress = 1f
+		preloadStatus = "Checkpoint cache ready"
+		preloadFinishPending = true
 	}
 
 	val worlds: List<String> get() = library.map { it.world }.filter { it.isNotEmpty() }.distinct().sorted()
@@ -996,6 +1044,7 @@ object Editor {
 	}
 
 	fun togglePick(info: RecordingInfo) {
+		if (!info.playable) return
 		picked = if (info.key in picked) picked - info.key else picked + info.key
 	}
 
@@ -1551,6 +1600,7 @@ object Editor {
 		if (preloading) cancelPreload() else importGenerationId.incrementAndGet()
 		ReplayPreloader.clear()
 		ReplayPreloader.unload(clips.map { Recorder.replayFile(it.file) })
+		ReplayCheckpointCache.flush()
 		ReplayCheckpointCache.clear()
 		preloadFinishPending = false
 		preloadProgress = null
@@ -1669,21 +1719,37 @@ object Editor {
 				listOf(recordings, Recorder.clipsDirectory).flatMap { dir ->
 					Files.createDirectories(dir)
 					dir.listDirectoryEntries().filter { it.extension == ReplayFile.EXTENSION }
-				}.sortedWith(compareBy(nullsLast(reverseOrder())) { recordedTime(it) })
+				}.distinct().sortedWith(compareBy(nullsLast(reverseOrder())) { recordedTime(it) })
 			} catch (e: IOException) {
 				LOGGER.warn("Could not list recordings", e)
 				emptyList()
 			}
-			for (path in found) {
-				if (cachedScan(path) != null) continue
-				val stamp = stamp(path)
-				val info = scanRecording(path, protocol)
-				mc.execute {
-					scans[path] = info
-					stamps[path] = stamp
-					Thumbnails.forget(path)
-					library = libraryOf(found)
+			val known = found.associateWith { path -> cachedScan(path) }
+			// Publish filenames/timestamps in one batch while full replay metadata
+			// is decoded in parallel on a bounded worker pool.
+			mc.execute {
+				library = found.map { path -> known[path] ?: placeholderRecording(path) }
+					.sortedWith(compareBy(nullsLast(reverseOrder())) { it.recordedAt })
+			}
+			val pending = found.filter { known[it] == null }
+			val workers = Executors.newFixedThreadPool(minOf(4, pending.size).coerceAtLeast(1))
+			try {
+				val futures = pending.map { path ->
+					path to workers.submit<RecordingInfo> {
+						runCatching { scanRecording(path, protocol) }.getOrElse { error ->
+							LOGGER.warn("Could not scan recording {}", path.fileName, error)
+							placeholderRecording(path)
+						}
+					}
 				}
+				for ((path, future) in futures) {
+					val info = runCatching { future.get() }.getOrElse { placeholderRecording(path) }
+					scans[path] = info
+					stamps[path] = stamp(path)
+					Thumbnails.forget(path)
+				}
+			} finally {
+				workers.shutdown()
 			}
 			mc.execute {
 				library = libraryOf(found)
@@ -1691,6 +1757,9 @@ object Editor {
 			}
 		}
 	}
+
+	private fun placeholderRecording(path: Path) =
+		RecordingInfo(path, emptyList(), 0, 0, FloatArray(0), emptyList(), emptyList(), false)
 
 	private fun stamp(path: Path) = listOf(path, thumbnailFile(path)).map {
 		try {
@@ -1702,7 +1771,9 @@ object Editor {
 
 	private fun cachedScan(path: Path) = scans[path]?.takeIf { stamps[path] == stamp(path) }
 
-	private fun libraryOf(found: List<Path>) = found.mapNotNull(scans::get).filter { it.playable }.flatMap { it.splitClips() }
+	private fun libraryOf(found: List<Path>) = found.map { path ->
+		scans[path]?.takeIf { stamps[path] == stamp(path) } ?: placeholderRecording(path)
+	}.flatMap { info -> if (info.playable) info.splitClips() else listOf(info) }
 		.sortedWith(compareBy(nullsLast(reverseOrder())) { it.recordedAt })
 
 	private fun readable(path: Path) = try {

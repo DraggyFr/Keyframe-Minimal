@@ -615,9 +615,9 @@ private fun RecordingRow(info: RecordingInfo, modifier: Modifier = Modifier) {
 				detectTapGestures(
 					onTap = {
 						val mc = Minecraft.getInstance()
-						if (!renaming && (mc.hasControlDown() || mc.hasShiftDown() || Editor.picked.isNotEmpty())) Editor.togglePick(info)
+						if (!renaming && info.playable && (mc.hasControlDown() || mc.hasShiftDown() || Editor.picked.isNotEmpty())) Editor.togglePick(info)
 					},
-					onDoubleTap = { if (!renaming && Editor.picked.isEmpty()) Editor.add(info) },
+					onDoubleTap = { if (!renaming && info.playable && Editor.picked.isEmpty()) Editor.add(info) },
 				)
 			}
 			.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -654,7 +654,7 @@ private fun RecordingRow(info: RecordingInfo, modifier: Modifier = Modifier) {
 			}
 		}
 		AnimatedVisibility(!renaming) {
-			PanelIcon("plus", "Add to the timeline. Ctrl+click picks several") { Editor.add(info) }
+			PanelIcon("plus", "Add to the timeline. Ctrl+click picks several", enabled = info.playable) { Editor.add(info) }
 		}
 	}
 }
@@ -768,6 +768,7 @@ private fun RecordingPreview(info: RecordingInfo, modifier: Modifier = Modifier)
 }
 
 private fun recordingDetail(info: RecordingInfo): String {
+	if (!info.playable) return "Scanning recording metadata…"
 	val ticks = info.clips.sumOf { it.end - it.start }.takeIf { it > 0 } ?: (info.lastTick - info.firstTick)
 	val count = info.clips.size
 	val length = if (count > 1) "${formatTime(ticks)} in $count clips" else formatTime(ticks)
@@ -1132,9 +1133,6 @@ internal fun Transport() {
 			) { Editor.cyclePlaybackRate() }
 		}
 		Label("${formatTimecode(Editor.playhead)} / ${formatTime(Editor.total)}", Modifier.width(104.dp), weight = FontWeight.Medium)
-		AnimatedVisibility(Editor.reversing || (Editor.playing && Editor.speed > 1)) {
-			Label("${if (Editor.reversing) "-" else ""}${Editor.speed}×", color = muted(), size = 12.sp)
-		}
 	}
 }
 

@@ -252,8 +252,11 @@ object Ffmpeg {
 			val budgetVideoBps = ((targetBits / durationSeconds).toLong() - audioBps).coerceAtLeast(250_000L)
 			val naturalCapBps = (settings.width.toDouble() * settings.height * settings.fps * 0.12)
 				.toLong().coerceAtLeast(8_000_000L)
-			minOf(budgetVideoBps, naturalCapBps)
-		} else null
+			// Quality remains meaningful with a hard file-size ceiling: lower
+			// quality numbers target a higher bitrate, bounded by the size budget.
+			val qualityScale = (1.15 - settings.quality.coerceIn(0, 63) * 0.012).coerceIn(0.394, 1.15)
+			minOf((budgetVideoBps * qualityScale).toLong().coerceAtLeast(250_000L), budgetVideoBps, naturalCapBps)
+	} else null
 		val rate = if (videoRateCap != null) {
 			splitArgs(settings.encoder.bitrateArgs
 				.replace("{b2}", "${videoRateCap * 2}")

@@ -4,7 +4,9 @@
 	"package": "org.polyfrost.keyframe.mixin",
 	"plugin": "org.polyfrost.keyframe.boot.KeyframeMixinPlugin",
 	"compatibilityLevel": "${java}",
-	"client": [],
+	"client": [
+		"Mixin_GameMenuScreen_Recording"
+	],
 	"injectors": {
 		"defaultRequire": 1
 	},

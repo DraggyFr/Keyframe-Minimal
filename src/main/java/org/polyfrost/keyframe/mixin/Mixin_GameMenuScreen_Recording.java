@@ -1,66 +1,37 @@
 package org.polyfrost.keyframe.mixin;
 
-//? if 1.8.9 {
-/*import net.minecraft.client.gui.screens.PauseScreen;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.network.chat.Component;
 import org.polyfrost.keyframe.editor.EditorScreenKt;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.polyfrost.keyframe.recording.Recorder;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(PauseScreen.class)
-abstract class Mixin_GameMenuScreen_Recording extends Screen {
-	@Unique
-	private static final int RECORD_BUTTON = 0x4B47;
-
-	@Unique
-	private static final int PAUSE_BUTTON = 0x4B48;
-
-	@Unique
-	private static final int CANCEL_BUTTON = 0x4B49;
-
-	@Unique
-	private static boolean keyframe$recording() {
-		return Keyframe.INSTANCE.getActive() || Recorder.INSTANCE.getRecording();
-	}
-
-	@Unique
-	private static boolean keyframe$paused() {
-		return !Keyframe.INSTANCE.getActive() && Recorder.INSTANCE.getPaused();
-	}
+abstract class Mixin_GameMenuScreen_Recording {
+	@Shadow protected int width;
+	@Shadow protected int height;
+	@Shadow protected abstract <T extends GuiEventListener & Renderable & NarratableEntry> T addRenderableWidget(T widget);
 
 	@Inject(method = "init", at = @At("TAIL"))
 	private void keyframe$addRecordButton(CallbackInfo ci) {
 		if (!Recorder.INSTANCE.getWriting() && !Keyframe.INSTANCE.getActive()) return;
-		this.buttons.add(new Button(RECORD_BUTTON, this.width / 2 + 104, this.height / 4 + 32, 20, 20, keyframe$recording() ? "■" : "§c●"));
-		if (!keyframe$recording()) return;
-		this.buttons.add(new Button(PAUSE_BUTTON, this.width / 2 + 128, this.height / 4 + 32, 20, 20, keyframe$paused() ? "▶" : "||"));
-		this.buttons.add(new Button(CANCEL_BUTTON, this.width / 2 + 152, this.height / 4 + 32, 20, 20, "✕"));
-	}
-
-	@Inject(method = "render", at = @At("TAIL"))
-	private void keyframe$renderRecordTooltip(int mouseX, int mouseY, float tickDelta, CallbackInfo ci) {
-		for (Button button : this.buttons) {
-			if (!button.isHovered()) continue;
-			if (button.id == RECORD_BUTTON) this.renderTooltip(keyframe$recording() ? "Stop Recording" : "Start Recording", mouseX, mouseY);
-			if (button.id == PAUSE_BUTTON) this.renderTooltip(keyframe$paused() ? "Resume Recording" : "Pause Recording", mouseX, mouseY);
-			if (button.id == CANCEL_BUTTON) this.renderTooltip("Cancel Recording", mouseX, mouseY);
-		}
-	}
-
-	@Inject(method = "buttonClicked", at = @At("HEAD"))
-	private void keyframe$toggleRecording(Button button, CallbackInfo ci) {
-		if (button.id != RECORD_BUTTON && button.id != PAUSE_BUTTON && button.id != CANCEL_BUTTON) return;
-		this.minecraft.setScreen(null);
-		if (button.id == RECORD_BUTTON && Recorder.INSTANCE.getRecording()) EditorScreenKt.stopRecordingAndName();
-		else if (button.id == RECORD_BUTTON) Recorder.INSTANCE.toggle();
-		else if (button.id == PAUSE_BUTTON) Recorder.INSTANCE.togglePause();
-		else Recorder.INSTANCE.cancel();
+		int x = Math.clamp(this.width / 2 + 104, 4, Math.max(4, this.width - 24));
+		int y = Math.clamp(this.height / 4 + 32, 4, Math.max(4, this.height - 24));
+		String label = Recorder.INSTANCE.getRecording() || Keyframe.INSTANCE.getActive() ? "■" : "●";
+		this.addRenderableWidget(Button.builder(Component.literal(label), button -> {
+			Minecraft.getInstance().setScreen(null);
+			if (Recorder.INSTANCE.getRecording()) EditorScreenKt.stopRecordingAndName();
+			else Recorder.INSTANCE.toggle();
+		}).bounds(x, y, 20, 20).build());
 	}
 }
-*///?}

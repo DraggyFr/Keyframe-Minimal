@@ -316,6 +316,7 @@ internal fun predecodeReplay(
 		val tickOffsets = HashMap<Int, Int>()
 		var consumedBytes = 0L
 		var estimatedMemory = 0L
+		var retaining = true
 		while (true) {
 			if (cancelled()) return null
 			val compressedLength = try {
@@ -334,15 +335,27 @@ internal fun predecodeReplay(
 			consumedBytes += CHUNK_HEADER_LEN + compressedLength
 			// Reserve the last 10% for building the tick index. Reaching 100%
 			// means both compressed chunks and their per-tick lookup are ready.
-			onProgress((consumedBytes * 9L / 10L).coerceAtMost(fileSize))
+			onProgress(consumedBytes.coerceAtMost(fileSize))
 			if (CRC32().apply { update(compressed) }.value.toInt() != crc) {
 				throw IOException("Bad chunk CRC")
 			}
 			val raw = InflaterInputStream(ByteArrayInputStream(compressed)).use { it.readNBytes(rawLength + 1) }
 			if (raw.size != rawLength) throw IOException("Chunk length mismatch")
 			// Account for payload arrays plus record/list object overhead conservatively.
-			estimatedMemory += rawLength.toLong() * 2L + 1024L
-			if (estimatedMemory > maximumMemoryBytes) return null
+			if (retaining) {
+				estimatedMemory += rawLength.toLong() * 2L + 1024L
+				if (estimatedMemory > maximumMemoryBytes) {
+					// Drop partially decoded packet objects, but continue reading and
+					// validating one compressed chunk at a time. ReplayReader streams
+					// the file later, and the importer still reports monotonic progress.
+					retaining = false
+					chunks.clear()
+					allRecords.clear()
+					tickOffsets.clear()
+					estimatedMemory = 0L
+				}
+			}
+			if (!retaining) continue
 
 			val buffer = ByteBuffer.wrap(raw)
 			var tick = firstTick
@@ -368,10 +381,21 @@ internal fun predecodeReplay(
 			}
 			// Include per-record object and payload-array headers in the cache estimate.
 			estimatedMemory += records.size.toLong() * 80L
-			if (estimatedMemory > maximumMemoryBytes) return null
+			if (estimatedMemory > maximumMemoryBytes) {
+				retaining = false
+				chunks.clear()
+				allRecords.clear()
+				tickOffsets.clear()
+				estimatedMemory = 0L
+				continue
+			}
 			chunks += PredecodedReplayChunk(firstTick, records)
 		}
 		if (cancelled()) return null
+		if (!retaining) {
+			onProgress(fileSize)
+			return null
+		}
 		// The flat record list shares every decoded payload with the chunk
 		// lists; only references and the tick->offset index are added.
 		estimatedMemory += allRecords.size.toLong() * 8L + tickOffsets.size.toLong() * 48L
