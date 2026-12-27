@@ -43,7 +43,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -88,11 +87,15 @@ internal fun EditorPages() {
 		if (exporting) {
 			while (true) {
 				exportStatus = EditorExport.status()
-				delay(100)
+				delay(250)
 			}
 		} else {
 			exportStatus = null
 		}
+	}
+	if (EditorExport.overlayVisible()) {
+		if (!Export.isCapturingFrame) exportStatus?.let { ExportStatusPanel(it) }
+		return
 	}
 	BoxWithConstraints(Modifier.fillMaxSize()) {
 		val density = LocalDensity.current
@@ -142,7 +145,6 @@ internal fun EditorPages() {
 			}
 			TimelinePane(exporting, boundedTimelineHeight)
 		}
-		if (EditorExport.overlayVisible() && !Export.isCapturingFrame) exportStatus?.let { ExportStatusPanel(it) }
 	}
 }
 
@@ -160,10 +162,7 @@ private fun ExportStatusPanel(status: EditorExportStatus) {
 			.background(theme.pageBackground.copy(alpha = 1f))
 			.pointerInput(Unit) {
 				awaitPointerEventScope {
-					while (true) {
-						val event = awaitPointerEvent(PointerEventPass.Final)
-						event.changes.forEach { it.consume() }
-					}
+					while (true) awaitPointerEvent()
 				}
 			},
 		contentAlignment = Alignment.Center,

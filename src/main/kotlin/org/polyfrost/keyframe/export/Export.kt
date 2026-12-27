@@ -287,25 +287,34 @@ object Export {
 				cancelFinalizing(it)
 				return
 			}
-			child?.let { process -> runCatching { process.destroyForcibly().waitFor() } }
+			val process = child
 			child = null
 			busy = false
 			lastProgress = null
 			lastOutput = null
 			capturingFrame = false
 			closeControls()
+			process?.let { running ->
+				thread(name = "Keyframe Cancel Process", isDaemon = true) { terminate(running) }
+			}
 			return
 		}
 		activeSession.cancelled = true
-		stopWriter(activeSession)
 		restore(activeSession)
-		discard(activeSession)
 		finalizingSession = null
 		child = null
-		done("Export cancelled", notify = false)
+		busy = false
 		lastProgress = null
 		lastOutput = null
 		capturingFrame = false
+		closeControls()
+		thread(name = "Keyframe Cancel Export", isDaemon = true) {
+			activeSession.writer.interrupt()
+			terminate(activeSession.process)
+			if (activeSession.writer.isAlive) runCatching { activeSession.writer.join(2_000) }
+			runCatching { deleteTemps(activeSession) }
+			runCatching { Files.deleteIfExists(activeSession.log) }
+		}
 	}
 
 	private fun cancelFinalizing(active: Session) {
@@ -315,25 +324,7 @@ object Export {
 				false
 			}
 		}
-		if (alreadyPublished) {
-			runCatching { Files.deleteIfExists(active.output) }
-			if (lastOutput == active.output) lastOutput = null
-			if (finalizingSession === active) finalizingSession = null
-			child = null
-			busy = false
-			lastProgress = null
-			closeControls()
-			return
-		}
-		active.muxProcess?.let { process -> runCatching { process.destroyForcibly().waitFor() } }
-		runCatching { active.process.destroyForcibly().waitFor() }
-		active.writer.interrupt()
-		if (active.writer.isAlive) runCatching { active.writer.join() }
-		runCatching {
-			deleteTemps(active)
-			Files.deleteIfExists(active.output)
-			Files.deleteIfExists(active.log)
-		}
+		val mux = active.muxProcess
 		if (finalizingSession === active) finalizingSession = null
 		child = null
 		busy = false
@@ -341,6 +332,21 @@ object Export {
 		lastOutput = null
 		capturingFrame = false
 		closeControls()
+		thread(name = "Keyframe Cancel Finalize", isDaemon = true) {
+			if (alreadyPublished) {
+				runCatching { Files.deleteIfExists(active.output) }
+			} else {
+				mux?.let(::terminate)
+				terminate(active.process)
+				active.writer.interrupt()
+				if (active.writer.isAlive) runCatching { active.writer.join(2_000) }
+				runCatching {
+					deleteTemps(active)
+					Files.deleteIfExists(active.output)
+					Files.deleteIfExists(active.log)
+				}
+			}
+		}
 	}
 
 	@JvmStatic
@@ -859,19 +865,26 @@ object Export {
 		done("Export failed at frame ${session.frame}: $reason$tail. Log: ${session.log}")
 	}
 
+	private fun terminate(process: Process) {
+		process.destroyForcibly()
+		runCatching { process.waitFor(2, TimeUnit.SECONDS) }
+	}
+
 	private fun stopWriter(session: Session) {
 		session.process.destroyForcibly()
 		session.writer.interrupt()
-		if (session.writer.isAlive) session.writer.join()
 	}
 
 	private fun discard(session: Session) {
 		session.nv12?.close()
 		session.writer.interrupt()
-		session.process.destroyForcibly().waitFor()
-		runCatching {
-			deleteTemps(session)
-			Files.deleteIfExists(session.log)
+		thread(name = "Keyframe Discard Export", isDaemon = true) {
+			terminate(session.process)
+			if (session.writer.isAlive) runCatching { session.writer.join(2_000) }
+			runCatching {
+				deleteTemps(session)
+				Files.deleteIfExists(session.log)
+			}
 		}
 	}
 

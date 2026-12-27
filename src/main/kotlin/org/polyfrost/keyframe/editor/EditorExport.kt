@@ -105,24 +105,23 @@ object EditorExport {
 		val untrackedOutput = Export.lastOutput?.takeIf {
 			active.next > 0 && active.partFiles.getOrNull(active.next - 1) == null
 		}
+		val process = active.process
 		job = null
 		finishing = false
 		userPaused = false
-		finalStatus = EditorExportStatus(0f, 0, active.clips.sumOf { exportFrames(it.length, active.settings.fps, it.speed) }.coerceAtLeast(1), 0.0, null, "Export Cancelled", false, true)
-		panelVisible = true
-		Editor.exportPage = false
-		try {
-			active.process?.destroyForcibly()?.waitFor()
-		} catch (_: Exception) {
-		}
-		if (Export.busy) Export.cancel()
-		untrackedOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
-		finalOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
-		if (!failedWithLog(active)) clean(active)
 		finalStatus = null
 		panelVisible = false
 		Editor.exportPage = false
-		Editor.open()
+		if (Export.busy) Export.cancel()
+		thread(name = "Keyframe Cancel Export", isDaemon = true) {
+			process?.let { running ->
+				runCatching { running.destroyForcibly() }
+				runCatching { running.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) }
+			}
+			untrackedOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
+			finalOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
+			if (!failedWithLog(active)) runCatching { clean(active) }
+		}
 	}
 
 	fun start(full: Project, base: ExportSettings): String? {
