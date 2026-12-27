@@ -599,6 +599,9 @@ abstract class KeyframeCore {
 	val previewing: Boolean
 		get() = session?.preview == true
 
+	val exporting: Boolean
+		get() = session?.export != null
+
 	val fastSeeking: Boolean
 		get() = session?.fastSeeking == true
 

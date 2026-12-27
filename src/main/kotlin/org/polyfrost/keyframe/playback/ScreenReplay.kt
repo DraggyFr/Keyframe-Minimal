@@ -342,6 +342,8 @@ internal fun construct(type: Class<*>, context: List<Any>, placeholder: (Class<*
 abstract class ScreenReplayCore {
 	protected val logger = LoggerFactory.getLogger(KeyframeMod.MOD_ID)
 
+	protected fun usesDetachedReplayScreen(): Boolean = Keyframe.previewing || Keyframe.exporting
+
 	private var reader: ReplayReader? = null
 	private var track: SampleTrack<CursorSample>? = null
 	private var pending: String? = null
@@ -459,7 +461,7 @@ abstract class ScreenReplayCore {
 	private fun closeUnrecorded() {
 		val name = recorded ?: return
 		if (pending != null || Keyframe.rolling) return
-		val current = if (Keyframe.previewing) previewed else Minecraft.getInstance().gui.screen()
+		val current = if (usesDetachedReplayScreen()) previewed else Minecraft.getInstance().gui.screen()
 		if (current == null || current.javaClass.name == name) {
 			mismatchSince = -1
 			return
@@ -479,13 +481,13 @@ abstract class ScreenReplayCore {
 		val mc = Minecraft.getInstance()
 		val player = mc.player
 		if ((player == null && !Keyframe.inMenu) || mc.gui.screen() is LevelLoadingScreen || Keyframe.rolling) return
-		val current = if (Keyframe.previewing) previewed else mc.gui.screen()
+		val current = if (usesDetachedReplayScreen()) previewed else mc.gui.screen()
 		pending = null
 		if (current?.javaClass?.name == name.ifEmpty { null }) return
 		if (current != null) player?.clientSideCloseContainer()
 		val screen = create(name, player, current)
 		try {
-			if (Keyframe.previewing) adopt(screen) else if (screen != null || (player == null && name.isEmpty())) mc.gui.setScreen(screen)
+			if (usesDetachedReplayScreen()) adopt(screen) else if (screen != null || (player == null && name.isEmpty())) mc.gui.setScreen(screen)
 		} catch (e: RuntimeException) {
 			drop(e)
 		}
@@ -499,7 +501,7 @@ abstract class ScreenReplayCore {
 		showOverlays(state.debugOverlay, state.hideGui, state.profilerChart, state.chatPeek)
 		chatScroll = state.chatScroll
 		showHudKeys(state.hudsHiddenByKey, state.hudKeys)
-		val screen = (if (Keyframe.previewing) previewed else Minecraft.getInstance().gui.screen()) ?: return
+		val screen = (if (usesDetachedReplayScreen()) previewed else Minecraft.getInstance().gui.screen()) ?: return
 		if (screen.width == 0 || screen.javaClass.name != state.screen) return
 		try {
 			applyToScreen(screen, state)
@@ -585,9 +587,9 @@ object ScreenReplay : ScreenReplayCore() {
 	@Volatile
 	private var renderingHudChat = false
 
-	fun suppressLiveHud(): Boolean = Keyframe.previewing && previewed is AbstractContainerScreen<*>
+	fun suppressLiveHud(): Boolean = usesDetachedReplayScreen() && previewed is AbstractContainerScreen<*>
 
-	fun suppressChatHud(): Boolean = Keyframe.previewing && previewed is ChatScreen
+	fun suppressChatHud(): Boolean = usesDetachedReplayScreen() && previewed is ChatScreen
 
 	fun withHudChatSuppressed(draw: Runnable) {
 		val previous = renderingHudChat
