@@ -179,6 +179,7 @@ object Export {
 	private var renderWindowWidth = 0
 	private var renderWindowHeight = 0
 	private var windowSizeOverridden = false
+	private var renderTargetsOverridden = false
 
 	@JvmStatic
 	fun guiScale(guiScale: Int, height: Int): Int = if (session == null) guiScale else normalizedGuiScale(guiScale, height, screenHeight)
@@ -421,6 +422,7 @@ object Export {
 		}
 		val target = mc.gameRenderer.mainRenderTarget().colorTexture!!
 		if (target.getWidth(0) != session.settings.width || target.getHeight(0) != session.settings.height) {
+			renderTargetsOverridden = true
 			resizeRenderTargets(session.settings.width, session.settings.height)
 		}
 
@@ -616,6 +618,8 @@ object Export {
 
 		val settings = session.settings
 		try {
+			val target = mc.gameRenderer.mainRenderTarget().colorTexture!!
+			renderTargetsOverridden = target.getWidth(0) != settings.width || target.getHeight(0) != settings.height
 			resizeRenderTargets(settings.width, settings.height)
 			repeat(READBACK_SLOTS) {
 				session.slots += Readback(GlDevice.createBuffer(
@@ -1009,8 +1013,11 @@ object Export {
 		/*resizeRenderTargets(window.width, window.height)
 		mc.resizeGui()
 		*///?} else
-		if (window.width > 0 && window.height > 0 && (window.width != exportWidth || window.height != exportHeight)) {
-			mc.resizeDisplay()
+		if (window.width > 0 && window.height > 0) {
+			if (renderTargetsOverridden || window.width != exportWidth || window.height != exportHeight) {
+				mc.resizeDisplay()
+			}
+			renderTargetsOverridden = false
 		}
 		HudManager.viewport = null
 		HudManager.invalidate()
