@@ -104,6 +104,7 @@ private val CAMERA_LANE = 16.dp
 private val KEY_SIZE = 9.dp
 private val KEY_GRAB = 6.dp
 private val CLIP_GAP = 5.dp
+private val SPLIT_CLIP_GAP = 10.dp
 private val GRIP_HEIGHT = 22.dp
 private val MENU_FLOOR = 2.dp
 private val HIGHLIGHT_WIDTH = 2.dp
@@ -160,6 +161,14 @@ private val Hit.blur: Int?
 		is Hit.BlurEdge -> index
 		else -> null
 	}
+
+private fun Layout.hasSplitNeighbor(index: Int): Boolean {
+	val clip = clips.getOrNull(index) ?: return false
+	val previous = clips.getOrNull(index - 1)
+	val next = clips.getOrNull(index + 1)
+	return (previous?.file == clip.file && previous.end == clip.start) ||
+		(next?.file == clip.file && clip.end == next.start)
+}
 
 private fun cursor(hit: Hit): PointerIcon = when {
 	Editor.blade && hit is Hit.Body -> PointerIcon.Crosshair
@@ -401,6 +410,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 										}
 										hit.clip?.let { Editor.selected = it }
 										hit.title?.let { Editor.selectedTitle = it }
+										hit.blur?.let { Editor.selectedBlur = it }
 										Editor.menu = ContextMenu(root.x, root.y, hit.clip, hit.title, current.timeAt(start.x))
 										return@awaitEachGesture
 									}
@@ -492,7 +502,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 								val top = layout.clipTop
 								val height = minOf(18.dp.toPx(), size.height - top)
 								val edge = accent.copy(alpha = 0.95f)
-								val halfGap = CLIP_GAP.toPx() / 2f + 1.dp.toPx()
+								val halfGap = SPLIT_CLIP_GAP.toPx() / 2f + 1.dp.toPx()
 								drawLine(edge, Offset(seam - halfGap, top + 2.dp.toPx()), Offset(seam - halfGap, top + height), 2.dp.toPx())
 								drawLine(edge, Offset(seam + halfGap, top + 2.dp.toPx()), Offset(seam + halfGap, top + height), 2.dp.toPx())
 								drawLine(edge, Offset(seam - halfGap, top + height), Offset(seam - halfGap + 4.dp.toPx(), top + height), 2.dp.toPx())
@@ -910,10 +920,19 @@ private fun DrawScope.drawAudioLane(layout: Layout, accent: Color, muted: Color,
 	drawLine(muted.copy(alpha = 0.24f), Offset(0f, top), Offset(size.width, top), 1.dp.toPx())
 	for (index in layout.clips.indices) {
 		val left = layout.left(index)
-		val width = (layout.right(index) - left - CLIP_GAP.toPx()).coerceAtLeast(1f)
+		val gap = if (layout.hasSplitNeighbor(index)) SPLIT_CLIP_GAP.toPx() else CLIP_GAP.toPx()
+		val width = (layout.right(index) - left - gap).coerceAtLeast(1f)
 		val enabled = KeyframeConfig.audio && !clips[index].gameAudioMuted
 		val fill = if (enabled) accent.copy(alpha = 0.30f) else muted.copy(alpha = 0.14f)
-		drawRoundRect(fill, Offset(left, top + 3.dp.toPx()), Size(width, (height - 6.dp.toPx()).coerceAtLeast(1f)), CornerRadius(4.dp.toPx()))
+		val laneTop = top + 3.dp.toPx()
+		val laneHeight = (height - 6.dp.toPx()).coerceAtLeast(1f)
+		drawRoundRect(fill, Offset(left, laneTop), Size(width, laneHeight), CornerRadius(4.dp.toPx()))
+		val gripWidth = 4.dp.toPx()
+		val gripHeight = minOf(18.dp.toPx(), laneHeight - 4.dp.toPx()).coerceAtLeast(4.dp.toPx())
+		val gripTop = laneTop + (laneHeight - gripHeight) / 2f
+		val gripColor = Color.White.copy(alpha = 0.42f)
+		drawRoundRect(gripColor, Offset(left + 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
+		drawRoundRect(gripColor, Offset(left + width - gripWidth - 1.dp.toPx(), gripTop), Size(gripWidth, gripHeight), CornerRadius(gripWidth, gripWidth))
 	}
 }
 
@@ -930,7 +949,8 @@ private fun DrawScope.drawClip(
 	visible: ClosedFloatingPointRange<Float>,
 ) {
 	val left = layout.left(index)
-	val width = maxOf(layout.right(index) - left - CLIP_GAP.toPx(), 1f)
+	val gap = if (layout.hasSplitNeighbor(index)) SPLIT_CLIP_GAP.toPx() else CLIP_GAP.toPx()
+	val width = maxOf(layout.right(index) - left - gap, 1f)
 	val height = layout.videoBottom - layout.clipTop
 	val outline = shape.createOutline(Size(width, height), layoutDirection, this)
 	val alpha = if (dimmed) 0.4f else 1f

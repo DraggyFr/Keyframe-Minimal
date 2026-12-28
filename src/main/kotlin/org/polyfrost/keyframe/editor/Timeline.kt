@@ -292,14 +292,28 @@ internal class History {
 		redo.clear()
 	}
 
+	private fun snapshot(project: Project): Project = project.copy(
+		clips = project.clips.orEmpty().map { clip ->
+			clip.copy(volumes = clip.volumes.orEmpty().toMap(), camera = clip.camera.orEmpty().toList())
+		},
+		titles = project.titles.orEmpty().toList(),
+		blurs = project.blurs.orEmpty().toList(),
+	)
+
 	fun push(project: Project) {
-		undo.addLast(project)
+		undo.addLast(snapshot(project))
 		redo.clear()
 	}
 
-	fun undo(current: Project): Project? = undo.removeLastOrNull()?.also { redo.addLast(current) }
+	fun undo(current: Project): Project? = undo.removeLastOrNull()?.let { restored ->
+		redo.addLast(snapshot(current))
+		snapshot(restored)
+	}
 
-	fun redo(current: Project): Project? = redo.removeLastOrNull()?.also { undo.addLast(current) }
+	fun redo(current: Project): Project? = redo.removeLastOrNull()?.let { restored ->
+		undo.addLast(snapshot(current))
+		snapshot(restored)
+	}
 }
 
 internal fun formatTime(ticks: Int): String {

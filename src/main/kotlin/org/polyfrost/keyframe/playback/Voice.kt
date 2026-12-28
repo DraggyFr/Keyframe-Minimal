@@ -138,6 +138,9 @@ object Voice {
 
 	var volumes: Map<String, Float> = emptyMap()
 
+	@Volatile
+	var playbackRate: Float = 1f
+
 	private var reader: ReplayReader? = null
 	private var held: ReplayRecord? = null
 	private var offline = false
@@ -157,6 +160,7 @@ object Voice {
 		reader?.close()
 		reader = null
 		held = null
+		playbackRate = 1f
 		entities.clear()
 		decoders.clear()
 		Offline.clear()
@@ -184,7 +188,7 @@ object Voice {
 		val gain = AudioCapture.voiceGain()
 		val places = places()
 		val volumes = volumes
-		onSoundThread { Sources.update(paused, gain, places, volumes) }
+		onSoundThread { Sources.update(paused, gain, places, volumes, playbackRate) }
 	}
 
 	fun render(samples: Int, outputs: Map<String, FileChannel>?) {
@@ -237,6 +241,7 @@ private object Sources {
 	private var gain = 1f
 	private var places: Map<Int, DoubleArray> = emptyMap()
 	private var volumes: Map<String, Float> = emptyMap()
+	private var playbackRate = 1f
 
 	fun schedule(frames: List<QueuedVoice>, tick: Int) {
 		recycle()
@@ -270,6 +275,7 @@ private object Sources {
 	}
 
 	private fun place(run: AlRun, listener: Listener) {
+		AL10.alSourcef(run.source, AL10.AL_PITCH, playbackRate)
 		val volume = gain * (volumes[run.track] ?: 1f)
 		val position = run.position
 		if (position == null) {
@@ -294,13 +300,14 @@ private object Sources {
 		runs.removeIf { run -> run.buffers.isEmpty().also { if (it) close(run) } }
 	}
 
-	fun update(paused: Boolean, gain: Float, places: Map<Int, DoubleArray>, volumes: Map<String, Float>) {
+	fun update(paused: Boolean, gain: Float, places: Map<Int, DoubleArray>, volumes: Map<String, Float>, playbackRate: Float) {
 		if (!openALReady()) return
 		runCatching {
 			this.paused = paused
 			this.gain = gain
 			this.places = places
 			this.volumes = volumes
+			this.playbackRate = playbackRate.coerceIn(0.25f, 4f)
 			val listener = Listener.read() ?: return
 			for (run in runs) {
 				place(run, listener)

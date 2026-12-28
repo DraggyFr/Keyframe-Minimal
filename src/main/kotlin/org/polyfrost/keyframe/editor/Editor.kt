@@ -557,8 +557,11 @@ object Editor {
 		Keyframe.playing = playing && !scrubbing
 		Keyframe.speed = speed
 		Keyframe.playbackRate = 1f
-		Keyframe.clipSpeed = clips.getOrNull(playingIndex)?.speed ?: playbackRate
-		Voice.volumes = clips.getOrNull(playingIndex)?.volumes.orEmpty()
+		val activeClip = clips.getOrNull(playingIndex)
+		Keyframe.clipSpeed = activeClip?.speed ?: playbackRate
+		Keyframe.gameAudioMuted = activeClip?.gameAudioMuted == true
+		Voice.volumes = activeClip?.volumes.orEmpty()
+		Voice.playbackRate = Keyframe.audioPlaybackRate
 		val cameraClip = clips.getOrNull(playingIndex)?.takeIf { detour == null }
 		FreeCamera.load(if (cameraClip == null) emptyList() else linkedCamera(clips, playingIndex), cameraClip?.cameraEase ?: CameraEase.SMOOTH)
 		if (!Keyframe.settled) return
@@ -614,7 +617,10 @@ object Editor {
 	private fun followScrub() {
 		val (index, file, tick) = target() ?: return
 		if (file != previewFile) return
+		val clip = clips[index]
+		if (Keyframe.gameAudioMuted != clip.gameAudioMuted) LocalEvents.stopWorldSounds()
 		playingIndex = index
+		Keyframe.gameAudioMuted = clip.gameAudioMuted
 		if (tick < Keyframe.tick && !Keyframe.held) return
 		Keyframe.moveTo(tick)
 	}
@@ -633,7 +639,7 @@ object Editor {
 			Keyframe.tick < clip.end && time < next -> playhead = time
 			playingIndex < clips.lastIndex -> {
 				val after = clips[playingIndex + 1]
-				if (after.file != clip.file || after.start != clip.end) LocalEvents.stopWorldSounds()
+				if (after.file != clip.file || after.start != clip.end || after.gameAudioMuted != clip.gameAudioMuted) LocalEvents.stopWorldSounds()
 				seek(next)
 			}
 			else -> {
@@ -777,6 +783,8 @@ object Editor {
 		val (index, file, tick) = target() ?: return release()
 		playingIndex = index
 		playbackRate = clips[index].speed
+		if (Keyframe.gameAudioMuted != clips[index].gameAudioMuted) LocalEvents.stopWorldSounds()
+		Keyframe.gameAudioMuted = clips[index].gameAudioMuted
 		show(file, tick)
 	}
 
@@ -1423,8 +1431,32 @@ object Editor {
 		selected = null
 		selectedTitle = null
 		selectedKey = null
+		selectedBlur = null
 		afterEdit()
-		seek(playhead)
+		refreshPreviewAtPlayhead()
+	}
+
+	private fun refreshPreviewAtPlayhead() {
+		playbackSpeedAnchor = null
+		val (index, file, tick) = target() ?: return release()
+		val clip = clips[index]
+		val samePreviewFrame = Keyframe.previewing && Keyframe.file == file && previewFile == file && Keyframe.tick == tick
+		if (!samePreviewFrame) return seek(playhead)
+
+		scrubbing = false
+		detour = null
+		frozen = false
+		quietTicks = 0
+		playingIndex = index
+		playbackRate = clip.speed
+		Keyframe.playing = playing && !scrubbing
+		Keyframe.speed = speed
+		Keyframe.playbackRate = 1f
+		Keyframe.clipSpeed = clip.speed
+		if (Keyframe.gameAudioMuted != clip.gameAudioMuted) LocalEvents.stopWorldSounds()
+		Keyframe.gameAudioMuted = clip.gameAudioMuted
+		Voice.volumes = clip.volumes
+		Voice.playbackRate = Keyframe.audioPlaybackRate
 	}
 
 	private fun commitClips(next: List<TimelineClip>) = commit(project.copy(clips = next))
@@ -1441,7 +1473,7 @@ object Editor {
 		project = next
 		marked = emptySet()
 		afterEdit()
-		if (seekAfter) seek(playhead)
+		if (seekAfter) refreshPreviewAtPlayhead()
 	}
 
 	private fun afterEdit() {

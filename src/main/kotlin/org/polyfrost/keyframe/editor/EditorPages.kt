@@ -73,6 +73,7 @@ private val TIMELINE_HEIGHT = 220.dp
 private val TRACK_HEIGHT = 148.dp
 private val TIMELINE_DIVIDER_HEIGHT = 6.dp
 private val MIN_PREVIEW_HEIGHT = 100.dp
+private val INSPECTOR_WIDTH = 248.dp
 private val MIN_RECORDINGS_WIDTH = 264.dp
 private val MIN_VIDEO_WIDTH = 220.dp
 private val TAB_LINE = 2.dp
@@ -92,6 +93,7 @@ internal fun EditorPages() {
 		val availableWidth = maxWidth
 		val availableHeight = maxHeight
 		var libraryWidthOverride by remember { mutableStateOf<Dp?>(null) }
+		var inspectorWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		val maxTimelineHeight = (availableHeight - BAR_HEIGHT - 1.dp - TIMELINE_DIVIDER_HEIGHT - MIN_PREVIEW_HEIGHT).coerceAtLeast(112.dp)
 		val boundedTimelineHeight = Editor.timelineHeightDp.dp.coerceIn(112.dp, maxTimelineHeight)
 		val paneWidth = { bottom: Dp, min: Dp ->
@@ -102,6 +104,8 @@ internal fun EditorPages() {
 		val baseLibraryWidth = paneWidth(TIMELINE_HEIGHT, MIN_RECORDINGS_WIDTH)
 		val maxSideWidth = maxOf(MIN_RECORDINGS_WIDTH, maxWidth * 0.55f)
 		val recordingsWidth = (libraryWidthOverride ?: baseLibraryWidth).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
+		val overlayInspecting = !exporting && (Editor.selectedTitle != null || Editor.selectedBlur != null)
+		val inspectorWidth = (inspectorWidthOverride ?: INSPECTOR_WIDTH).coerceIn(160.dp, maxOf(160.dp, availableWidth * 0.45f))
 		val videoWidth = paneWidth(BAR_HEIGHT, MIN_VIDEO_WIDTH)
 		Column(Modifier.fillMaxSize().releasesFocus()) {
 			TopBar(exporting)
@@ -121,6 +125,16 @@ internal fun EditorPages() {
 					)
 				}
 				PreviewArea(Modifier.weight(1f).fillMaxHeight())
+				if (overlayInspecting) {
+					ResizeDivider(
+						vertical = true,
+						onDelta = { delta ->
+							val change = with(density) { delta.toDp() }
+							inspectorWidthOverride = (inspectorWidth - change).coerceIn(160.dp, maxOf(160.dp, availableWidth * 0.45f))
+						},
+					)
+				}
+				SlidePane(overlayInspecting, inspectorWidth, Alignment.Start) { Inspector() }
 				SlidePane(exporting, videoWidth, Alignment.Start) {
 					VideoSettings(OneConfigTheme.current.sidebarBackground)
 					ExportFooter()

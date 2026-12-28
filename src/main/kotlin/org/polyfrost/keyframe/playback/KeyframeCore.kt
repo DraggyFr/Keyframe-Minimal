@@ -687,6 +687,17 @@ abstract class KeyframeCore {
 			session?.playbackRate = value.coerceIn(0.25f, 4f)
 		}
 
+	var gameAudioMuted: Boolean
+		get() = session?.takeIf { it.preview }?.gameAudioMuted == true
+		set(value) {
+			session?.takeIf { it.preview }?.gameAudioMuted = value
+		}
+
+	val audioPlaybackRate: Float
+		get() = session?.takeIf { it.preview && it.playing }?.let {
+			(it.clipSpeed * it.speed * it.playbackRate).coerceIn(0.25f, 4f)
+		} ?: 1f
+
 	@JvmOverloads
 	fun start(
 		file: Path,
@@ -1080,8 +1091,9 @@ abstract class KeyframeCore {
 					repeat(steps) {
 						if (session.tick < session.clip.end && this.session === session && !session.halted) advance(session)
 					}
-					ScreenReplay.tickPreview()
 				}
+				// Replayed screens keep their normal UI cadence while replay ticks advance fractionally.
+				ScreenReplay.tickPreview()
 			}
 			return
 		}
@@ -1230,6 +1242,7 @@ abstract class KeyframeCore {
 		var speed = 1
 		var clipSpeed = 1f
 		var playbackRate = 1f
+		var gameAudioMuted = false
 		var playbackAccumulator = 0.0
 		var halted = false
 		var fastSeeking = false
