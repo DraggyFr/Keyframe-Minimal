@@ -235,7 +235,7 @@ private var focusedInput: () -> Rect = { Rect.Zero }
 internal fun <T> panelMotion(threshold: T? = null): FiniteAnimationSpec<T> =
 	if (!Motion.reduced) spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, threshold) else snap()
 
-class EditorScreen : ComposeScreen(RenderMode.CONTINUOUS) {
+class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
 	private var backdrop = Color.Transparent
 
 	@Composable

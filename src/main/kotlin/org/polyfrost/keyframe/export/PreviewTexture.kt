@@ -34,6 +34,8 @@ object PreviewTexture {
 	private var blurTexture: GpuTexture? = null
 	private var blurView: GpuTextureView? = null
 	private var blurred = false
+	private data class CaptureState(val playhead: Int, val selectedBlur: Int?, val blurHash: Int)
+	private var lastCaptureState: CaptureState? = null
 	internal var filled = false
 		private set
 
@@ -56,6 +58,14 @@ object PreviewTexture {
 
 	@JvmStatic
 	fun capture() {
+		if (Editor.clips.isEmpty()) {
+			clear()
+			return
+		}
+		val captureState = CaptureState(Editor.playhead, Editor.selectedBlur, Editor.blurs.hashCode())
+		val shouldRefresh = !filled || Editor.playing || Editor.waiting || Editor.flying ||
+			Keyframe.rolling || Keyframe.fastSeeking || captureState != lastCaptureState
+		if (!shouldRefresh) return
 		val texture = texture ?: return
 		val source = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture ?: return
 		Thumbnails.offer(source)
@@ -66,10 +76,12 @@ object PreviewTexture {
 		if (!Editor.frozen && !Keyframe.loaded && !Keyframe.inMenu) {
 			filled = false
 			blurred = false
+			lastCaptureState = captureState
 			return
 		}
 		if (Editor.frozen || Keyframe.rolling || Keyframe.fastSeeking || Editor.waiting) {
 			if (filled) encoder.copyTextureToTexture(texture, source, 0, 0, 0, 0, 0, width, height)
+			lastCaptureState = captureState
 			return
 		}
 		encoder.copyTextureToTexture(source, texture, 0, 0, 0, 0, 0, width, height)
@@ -95,6 +107,7 @@ object PreviewTexture {
 			}
 		}
 		filled = true
+		lastCaptureState = captureState
 	}
 
 	//? if <1.21.11 {
@@ -122,6 +135,7 @@ object PreviewTexture {
 	fun clear() {
 		filled = false
 		blurred = false
+		lastCaptureState = null
 	}
 
 	fun close() {

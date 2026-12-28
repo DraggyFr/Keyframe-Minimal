@@ -70,8 +70,9 @@ import org.polyfrost.oneconfig.api.ui.v1.components.rememberInteractionSource
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 
 private val BAR_HEIGHT = 48.dp
-private val TIMELINE_HEIGHT = 220.dp
-private val TRACK_HEIGHT = 148.dp
+private val TIMELINE_HEIGHT = 332.dp
+private val TRACK_HEIGHT = 260.dp
+private val TRACK_HEIGHT_EXTRA = TRACK_HEIGHT - 148.dp
 private val TIMELINE_DIVIDER_HEIGHT = 6.dp
 private val MIN_PREVIEW_HEIGHT = 100.dp
 private val INSPECTOR_WIDTH = 248.dp
@@ -96,7 +97,8 @@ internal fun EditorPages() {
 		var libraryWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		var inspectorWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		val maxTimelineHeight = (availableHeight - BAR_HEIGHT - 1.dp - TIMELINE_DIVIDER_HEIGHT - MIN_PREVIEW_HEIGHT).coerceAtLeast(112.dp)
-		val boundedTimelineHeight = Editor.timelineHeightDp.dp.coerceIn(112.dp, maxTimelineHeight)
+		val maxBaseTimelineHeight = (maxTimelineHeight - TRACK_HEIGHT_EXTRA).coerceAtLeast(112.dp)
+		val boundedTimelineHeight = Editor.timelineHeightDp.dp.coerceIn(112.dp, maxBaseTimelineHeight)
 		val paneWidth = { bottom: Dp, min: Dp ->
 			val stageHeight = maxHeight - BAR_HEIGHT - bottom - 2.dp
 			val frameWidth = stageHeight * WIDE_ASPECT
@@ -145,7 +147,7 @@ internal fun EditorPages() {
 				vertical = false,
 				onDelta = { delta ->
 					val change = with(density) { delta.toDp() }
-					Editor.updateTimelineHeightDp((boundedTimelineHeight - change).coerceIn(112.dp, maxTimelineHeight).value)
+					Editor.updateTimelineHeightDp((boundedTimelineHeight - change).coerceIn(112.dp, maxBaseTimelineHeight).value)
 				},
 				onDragStopped = Editor::persistTimelineHeightDp,
 			)
@@ -179,17 +181,20 @@ private fun ExportStatusPanel() {
 		contentAlignment = Alignment.Center,
 	) {
 		Column(
-			Modifier.width(cardWidth).background(theme.componentBackground).padding(22.dp),
-			verticalArrangement = Arrangement.spacedBy(12.dp),
+			Modifier.width(cardWidth)
+				.clip(RoundedCornerShape(18.dp))
+				.background(theme.componentBackground)
+				.padding(horizontal = 24.dp, vertical = 22.dp),
+			verticalArrangement = Arrangement.spacedBy(14.dp),
 		) {
-			Row(verticalAlignment = Alignment.CenterVertically) {
+			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 				Label(
 					if (current.complete) current.message else "Exporting video",
+					Modifier.weight(1f),
 					color = theme.textColor,
 					size = 16.sp,
 					weight = FontWeight.SemiBold,
 				)
-				Spacer(Modifier.weight(1f))
 				Label("ETA $eta", color = theme.textColorSecondary, size = 11.sp)
 				if (current.complete) {
 					val closeSource = rememberInteractionSource()
@@ -213,7 +218,7 @@ private fun ExportStatusPanel() {
 					drawRoundRect(accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
 				}
 			}
-			Box(Modifier.fillMaxWidth().height(18.dp)) {
+			Box(Modifier.fillMaxWidth().height(22.dp)) {
 				Label("${(progress * 100f).toInt()}%", Modifier.align(Alignment.CenterStart), color = theme.textColor, weight = FontWeight.Medium)
 				Label("${current.framesRendered} / ${current.totalFrames} frames", Modifier.align(Alignment.Center), color = theme.textColorSecondary, size = 11.sp)
 				Label("FPS ${if (current.fps > 0.0) "%.1f".format(current.fps) else "—"}", Modifier.align(Alignment.CenterEnd), color = theme.textColorSecondary, size = 11.sp)
@@ -311,7 +316,7 @@ private fun SlidePane(open: Boolean, width: Dp, edge: Alignment.Horizontal, cont
 
 @Composable
 private fun TimelinePane(exporting: Boolean, normalHeight: Dp) {
-	val height by animateDpAsState(if (exporting) BAR_HEIGHT else normalHeight, panelMotion(Dp.VisibilityThreshold))
+	val height by animateDpAsState(if (exporting) BAR_HEIGHT else normalHeight + TRACK_HEIGHT_EXTRA, panelMotion(Dp.VisibilityThreshold))
 	val tools by animateFloatAsState(if (exporting) 0f else 1f, tween(FADE_MILLIS))
 	Column(
 		Modifier.fillMaxWidth()

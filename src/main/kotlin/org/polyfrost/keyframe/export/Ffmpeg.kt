@@ -258,27 +258,26 @@ object Ffmpeg {
 
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
-		val targetVideoBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
-		val rate = if (targetVideoBitrate != null) {
-			buildList {
-				when (settings.encoder) {
-					VideoEncoder.NVENC_H264, VideoEncoder.NVENC_HEVC, VideoEncoder.NVENC_AV1 -> addAll(listOf("-rc", "vbr"))
-					VideoEncoder.AMF_H264, VideoEncoder.AMF_HEVC -> addAll(listOf("-rc", "vbr_peak"))
-					else -> Unit
-				}
-				if (settings.encoder.vaapi) addAll(listOf("-rc_mode", "VBR"))
-			}
-		} else {
-			when (settings.encoder) {
-				VideoEncoder.X264 -> listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast")
-				VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC -> listOf("-global_quality", "${settings.quality.coerceIn(1, 51)}")
-				else -> splitArgs(settings.encoder.qualityArgs
-					.replace("{q}", "${settings.quality}")
-					.replace("{qindex}", "${settings.quality * 4}")
-					.replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}"))
-			}
+		val maximumVideoBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
+		// Keep the selected quality mode in control even when a maximum file size
+		// is configured. VBV constrains peaks instead of forcing a constant bitrate.
+		val quality = when (settings.encoder) {
+			VideoEncoder.X264 -> listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast")
+			VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC -> listOf("-global_quality", "${settings.quality.coerceIn(1, 51)}")
+			else -> splitArgs(settings.encoder.qualityArgs
+				.replace("{q}", "${settings.quality}")
+				.replace("{qindex}", "${settings.quality * 4}")
+				.replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}"))
 		}
-		addAll(rate)
+		addAll(quality)
+		if (maximumVideoBitrate != null) {
+			when (settings.encoder) {
+				VideoEncoder.NVENC_H264, VideoEncoder.NVENC_HEVC, VideoEncoder.NVENC_AV1 -> addAll(listOf("-rc", "vbr"))
+				VideoEncoder.AMF_H264, VideoEncoder.AMF_HEVC -> addAll(listOf("-rc", "vbr_peak"))
+				else -> Unit
+			}
+			if (settings.encoder.vaapi) addAll(listOf("-rc_mode", "VBR"))
+		}
 		if (settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC) {
 			addAll(listOf("-preset", "veryfast", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
 		}
@@ -291,10 +290,10 @@ object Ffmpeg {
 		if (profile != null) addAll(listOf("-profile:v", profile))
 		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
 		addAll(splitArgs(settings.extraArgs))
-		// Re-assert the target after custom options so encoder defaults or extra
-		// arguments cannot silently clamp the requested file-size mode.
-		targetVideoBitrate?.let { bitrate ->
-			addAll(listOf("-b:v", bitrate.toString(), "-maxrate", bitrate.toString(), "-bufsize", "${bitrate * 2}"))
+		// Re-assert the peak-rate ceiling after custom options. Do not add -b:v:
+		// that would turn the quality-based encode back into a bitrate target.
+		maximumVideoBitrate?.let { bitrate ->
+			addAll(listOf("-maxrate", bitrate.toString(), "-bufsize", "${bitrate * 2}"))
 		}
 		if (profile != null) addAll(listOf("-profile:v", profile))
 	}
