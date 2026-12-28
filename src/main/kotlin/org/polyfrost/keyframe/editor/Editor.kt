@@ -166,6 +166,7 @@ object Editor {
 	private var pendingImportSeek: Int? = null
 	private var preloadingClips: List<TimelineClip>? = null
 	private var preloadInfos: List<RecordingInfo> = emptyList()
+	private var preloadPendingClips: List<TimelineClip> = emptyList()
 	private var preloadDecodeComplete = false
 	private var preloadBakeIndex = 0
 	private var preloadBakingFile: Path? = null
@@ -464,6 +465,7 @@ object Editor {
 		pendingImportSeek = null
 		preloadingClips = null
 		preloadInfos = emptyList()
+		preloadPendingClips = emptyList()
 		preloadDecodeComplete = false
 		preloadBakeIndex = 0
 		preloadBakingFile = null
@@ -833,13 +835,9 @@ object Editor {
 			ReplayPreloader.clear()
 			ReplayCheckpointCache.clear()
 		}
-		if (addClips) {
-			val added = infos.flatMap { info ->
-				info.clips.ifEmpty { listOf(Clip(info.firstTick, info.lastTick)) }.map { TimelineClip(info.fileName, it.start, it.end) }
-			}
-			commitClips(clips + added)
-			selected = clips.lastIndex
-		}
+		preloadPendingClips = if (addClips) infos.flatMap { info ->
+			info.clips.ifEmpty { listOf(Clip(info.firstTick, info.lastTick)) }.map { TimelineClip(info.fileName, it.start, it.end) }
+		} else emptyList()
 		if (files.isNotEmpty()) {
 			val client = Minecraft.getInstance()
 			ReplayPreloader.preload(
@@ -898,6 +896,7 @@ object Editor {
 		preloadFinishPending = false
 		preloadingClips = null
 		preloadInfos = emptyList()
+		preloadPendingClips = emptyList()
 		preloadDecodeComplete = false
 		preloadBakeIndex = 0
 		preloadBakingFile = null
@@ -1072,6 +1071,15 @@ object Editor {
 		// Import is not complete until the initial editor frame has been requested.
 		// Default to the first timeline frame unless the user explicitly scrubbed
 		// while the asynchronous decode/bake was running.
+		if (preloadPendingClips.isNotEmpty()) {
+			val nextClips = clips + preloadPendingClips
+			history.push(project)
+			project = project.copy(clips = nextClips)
+			selected = nextClips.lastIndex
+			marked = emptySet()
+			afterEdit()
+			preloadPendingClips = emptyList()
+		}
 		if (clips.isNotEmpty() && pendingImportSeek == null) pendingImportSeek = 0
 		preloadProgress = 1f
 		preloadStatus = "Checkpoint cache ready"
