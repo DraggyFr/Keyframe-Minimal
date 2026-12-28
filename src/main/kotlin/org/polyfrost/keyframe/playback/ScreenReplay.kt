@@ -497,7 +497,12 @@ abstract class ScreenReplayCore {
 		if ((player == null && !Keyframe.inMenu) || mc.gui.screen() is LevelLoadingScreen || Keyframe.rolling) return
 		val current = if (usesDetachedReplayScreen()) previewed else mc.gui.screen()
 		pending = null
-		if (current?.javaClass?.name == name.ifEmpty { null }) return
+		// A server can replace an open container with another instance of the
+		// same screen class (for example, a /shop category opening a sub-shop).
+		// Rebuild the detached replay screen when its menu no longer matches the
+		// player's current menu so the replacement container is captured.
+		val replacedContainer = current is AbstractContainerScreen<*> && current.menu !== player?.containerMenu
+		if (current?.javaClass?.name == name.ifEmpty { null } && !replacedContainer) return
 		if (current != null && !usesDetachedReplayScreen()) player?.clientSideCloseContainer()
 		val screen = create(name, player, current)
 		try {
@@ -634,7 +639,7 @@ object ScreenReplay : ScreenReplayCore() {
 	private var renderingHudChat = false
 
 	fun suppressLiveHud(): Boolean {
-		if (!Keyframe.active) return false
+		if (!Keyframe.active && !Keyframe.previewing) return false
 		val screen = if (usesDetachedReplayScreen()) previewed else Minecraft.getInstance().gui.screen()
 		return screen is AbstractContainerScreen<*>
 	}
