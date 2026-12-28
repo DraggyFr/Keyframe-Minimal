@@ -6,6 +6,7 @@ import org.polyfrost.keyframe.editor.CameraKey
 import org.polyfrost.keyframe.editor.TICKS_PER_SECOND
 import org.polyfrost.keyframe.editor.TitleBackground
 import java.nio.file.Path
+import kotlin.math.ceil
 
 internal const val AUDIO_SAMPLE_RATE = 48_000L
 
@@ -87,7 +88,12 @@ internal fun roughExportBytes(settings: ExportSettings, seconds: Double): Long {
 internal fun normalizedGuiScale(guiScale: Int, height: Int, screenHeight: Int): Int =
 	if (!KeyframeConfig.normalizeGuiScale || guiScale == 0 || screenHeight <= 0) guiScale else maxOf(1, Math.round(guiScale.toFloat() * height / screenHeight))
 
-internal fun exportFrames(ticks: Int, fps: Int, speed: Float): Int = (ticks.toLong() * fps / (TICKS_PER_SECOND * speed.toDouble())).toInt()
+internal fun exportFrames(ticks: Int, fps: Int, speed: Float): Int {
+	if (ticks <= 0 || fps <= 0) return 0
+	val safeSpeed = speed.toDouble().takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+	val frames = ceil(ticks.toDouble() * fps / (TICKS_PER_SECOND * safeSpeed)).toLong()
+	return frames.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+}
 
 internal fun motionBlurSampleCount(samples: Int, shutter: Float): Int {
 	val count = samples.coerceAtLeast(1)

@@ -55,7 +55,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.sp
 import net.minecraft.client.Minecraft
 import org.polyfrost.keyframe.compat.videoOptionsScreen
-import org.polyfrost.keyframe.export.Export
 import kotlinx.coroutines.delay
 //? if <1.21.1 {
 /*import org.polyfrost.keyframe.compat.open
@@ -182,7 +181,7 @@ private fun ExportStatusPanel() {
 					val hovered by closeSource.collectIsHoveredAsState()
 					val closeBackground by animateColorAsState(if (hovered) Color(0xFFE53935) else Color.Transparent)
 					Box(
-						Modifier.size(22.dp)
+						Modifier.padding(start = 6.dp).size(28.dp)
 							.clip(RoundedCornerShape(4.dp))
 							.background(closeBackground)
 							.onClick(closeSource, true) { EditorExport.dismiss() },
@@ -199,17 +198,17 @@ private fun ExportStatusPanel() {
 					drawRoundRect(accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
 				}
 			}
-			Row(
-				verticalAlignment = Alignment.CenterVertically,
-				horizontalArrangement = Arrangement.spacedBy(8.dp),
-			) {
-				Label("${(progress * 100f).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
-				Label("${current.framesRendered} / ${current.totalFrames} frames", color = theme.textColorSecondary, size = 11.sp)
-				Spacer(Modifier.weight(1f))
-				Label("FPS ${if (current.fps > 0.0) "%.1f".format(current.fps) else "—"}", color = theme.textColorSecondary, size = 11.sp)
+			Box(Modifier.fillMaxWidth().height(18.dp)) {
+				Label("${(progress * 100f).toInt()}%", Modifier.align(Alignment.CenterStart), color = theme.textColor, weight = FontWeight.Medium)
+				Label("${current.framesRendered} / ${current.totalFrames} frames", Modifier.align(Alignment.Center), color = theme.textColorSecondary, size = 11.sp)
+				Label("FPS ${if (current.fps > 0.0) "%.1f".format(current.fps) else "—"}", Modifier.align(Alignment.CenterEnd), color = theme.textColorSecondary, size = 11.sp)
 			}
 			if (current.complete) {
 				ActionButton("Open Folder", "folder", Modifier.fillMaxWidth(), primary = true) { Editor.openExportFolder() }
+			} else {
+				Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+					ActionButton("Cancel", null, Modifier.width(84.dp).height(24.dp)) { EditorExport.cancel() }
+				}
 			}
 		}
 	}

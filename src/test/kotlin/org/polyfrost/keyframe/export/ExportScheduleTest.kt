@@ -60,6 +60,14 @@ class ExportScheduleTest {
 	}
 
 	@Test
+	fun `fractional final frame is included`() {
+		assertEquals(2, exportFrames(1, 24, 1f))
+		assertEquals(6, exportFrames(1, 60, 0.5f))
+		assertEquals(1, exportFrames(1, 60, 4f))
+		assertEquals(0, exportFrames(0, 60, 1f))
+	}
+
+	@Test
 	fun `partial tick stays inside a tick and advances with frames`() {
 		val schedule = TickSchedule(40)
 		schedule.step(50_000_000L)

@@ -46,7 +46,6 @@ internal data class EditorExportStatus(
 	val fps: Double,
 	val etaSeconds: Int?,
 	val message: String,
-	val paused: Boolean,
 	val complete: Boolean,
 )
 
@@ -55,7 +54,6 @@ object EditorExport {
 
 	private var job: Job? = null
 	private var finishing = false
-	private var userPaused = false
 	private var finalStatus: EditorExportStatus? = null
 	private var panelVisible by mutableStateOf(false)
 
@@ -66,18 +64,20 @@ object EditorExport {
 		// Dismissal is only exposed after the job has completed.
 		job = null
 		finishing = false
-		userPaused = false
 		finalStatus = null
 		panelVisible = false
 		Editor.exportPage = false
 	}
 
+	private fun expectedFrames(job: Job): Int =
+		job.clips.sumOf { exportFrames(it.length, job.settings.fps, it.speed).toLong() }
+			.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+
 	internal fun status(): EditorExportStatus? {
 		if (!panelVisible) return null
-		if (userPaused && Export.active && !Export.isPaused()) Export.pause()
 		val active = job ?: return finalStatus
-		val totalFrames = active.clips.sumOf { exportFrames(it.length, active.settings.fps, it.speed) }.coerceAtLeast(1)
-		if (finishing) return EditorExportStatus(0.99f, (totalFrames - 1).coerceAtLeast(0), totalFrames, 0.0, null, "Finalizing MP4...", userPaused, false)
+		val totalFrames = expectedFrames(active)
+		if (finishing) return EditorExportStatus(1f, totalFrames, totalFrames, 0.0, null, "Finalizing MP4...", false)
 		var rendered = 0
 		active.clips.forEachIndexed { index, clip ->
 			if (partFile(active, index) != null) rendered += exportFrames(clip.length, active.settings.fps, clip.speed)
@@ -94,12 +94,7 @@ object EditorExport {
 			active.next < active.clips.size -> "Preparing clip ${active.next + 1} of ${active.clips.size}..."
 			else -> "Finalizing MP4..."
 		}
-		return EditorExportStatus(rendered.toFloat() / totalFrames, rendered, totalFrames, fps, eta, if (userPaused) "Paused" else message, userPaused || (current?.paused ?: false), false)
-	}
-
-	fun togglePause() {
-		userPaused = !userPaused
-		if (userPaused) Export.pause() else Export.resume()
+		return EditorExportStatus((rendered.toFloat() / totalFrames).coerceIn(0f, 1f), rendered, totalFrames, fps, eta, message, false)
 	}
 
 	fun cancel() {
@@ -114,17 +109,13 @@ object EditorExport {
 		}
 		job = null
 		finishing = false
-		userPaused = false
 		finalStatus = null
 		panelVisible = false
 		Editor.exportPage = false
 		if (Export.busy) Export.cancel()
 		Editor.returnFromExport()
-		process?.destroyForcibly()
 		thread(name = "Keyframe Cancel Export", isDaemon = true) {
-			process?.let { running ->
-				runCatching { running.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) }
-			}
+			process?.let { running -> Export.terminateProcess(running) }
 			untrackedOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
 			finalOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
 			if (!failedWithLog(active)) runCatching { clean(active) }
@@ -148,7 +139,6 @@ object EditorExport {
 		panelVisible = true
 		finalStatus = null
 		finishing = false
-		userPaused = false
 		job = Job(project, settings, stem, settings.outputDir.resolve(".$stem-parts"))
 		return null
 	}
@@ -162,7 +152,7 @@ object EditorExport {
 	fun tick() {
 		val job = job ?: return
 		val mc = Minecraft.getInstance()
-		if (userPaused || finishing || Keyframe.active || Export.busy || mc.level != null) return
+		if (finishing || Keyframe.active || Export.busy || mc.level != null) return
 
 		if (job.next > 0 && partFile(job, job.next - 1) == null) return abort(job)
 		if (job.next == job.clips.size) return finish(job)
@@ -216,8 +206,7 @@ object EditorExport {
 	private fun abort(job: Job) {
 		this.job = null
 		finishing = false
-		userPaused = false
-		finalStatus = EditorExportStatus(0f, 0, job.clips.sumOf { exportFrames(it.length, job.settings.fps, it.speed) }.coerceAtLeast(1), 0.0, null, "Export Failed", false, true)
+		finalStatus = EditorExportStatus(0f, 0, expectedFrames(job), 0.0, null, "Export Failed", true)
 		panelVisible = true
 		if (!failedWithLog(job)) clean(job)
 		Editor.returnFromExport()
@@ -236,14 +225,14 @@ object EditorExport {
 				Files.move(parts.single(), output, StandardCopyOption.ATOMIC_MOVE)
 				this.job = null
 				finishing = false
-				finalStatus = EditorExportStatus(1f, exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), 0.0, 0, "Export Complete", false, true)
+				finalStatus = EditorExportStatus(1f, expectedFrames(job), expectedFrames(job), 0.0, 0, "Export Complete", true)
 				clean(job, preserve = output)
 				mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
 				Editor.returnFromExport()
 			} catch (e: IOException) {
 				this.job = null
 				finishing = false
-				finalStatus = EditorExportStatus(0f, 0, exportFrames(job.clips.single().length, settings.fps, job.clips.single().speed), 0.0, null, "Export Failed", false, true)
+				finalStatus = EditorExportStatus(0f, 0, expectedFrames(job), 0.0, null, "Export Failed", true)
 				panelVisible = true
 				LOGGER.warn("Could not finalize single-clip export", e)
 				Notifications.error("Keyframe", hideHome("Could not finalize export: ${e.message}"))
@@ -263,13 +252,12 @@ object EditorExport {
 				if (this.job !== job) return@execute
 				this.job = null
 				finishing = false
-				userPaused = false
-				if (failure == null) {
-					val total = job.clips.sumOf { exportFrames(it.length, settings.fps, it.speed) }.coerceAtLeast(1)
-					finalStatus = EditorExportStatus(1f, total, total, 0.0, 0, "Export Complete", false, true)
+						if (failure == null) {
+					val total = expectedFrames(job)
+					finalStatus = EditorExportStatus(1f, total, total, 0.0, 0, "Export Complete", true)
 					mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
 				} else {
-					finalStatus = EditorExportStatus(0f, 0, job.clips.sumOf { exportFrames(it.length, settings.fps, it.speed) }.coerceAtLeast(1), 0.0, null, "Export Failed", false, true)
+					finalStatus = EditorExportStatus(0f, 0, expectedFrames(job), 0.0, null, "Export Failed", true)
 					panelVisible = true
 					if (!failedWithLog(job)) clean(job, preserveLog = true)
 					Notifications.error("Keyframe", hideHome("Could not join the parts: ${failure.lines().last().take(200)}. They are in ${job.parts}"))

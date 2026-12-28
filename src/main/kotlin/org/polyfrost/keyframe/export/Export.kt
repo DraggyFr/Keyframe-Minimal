@@ -292,10 +292,10 @@ object Export {
 		if (paused) return pausedProgress?.copy(message = "Paused", paused = true)
 		val active = session
 		if (active == null) return lastProgress?.takeIf { busy || it.complete }
-		val samples = active.settings.blurSamples.coerceAtLeast(1)
-		val frame = (active.frame / samples).coerceIn(0, active.totalFrames)
-		val rendered = active.captured.coerceIn(0, active.totalFrames)
-		val displayFrames = minOf(frame, rendered)
+		// captured counts complete output frames after motion-blur samples are collapsed.
+		// Render-sample indices include pre-roll and extra blur samples, so they are
+		// not a reliable output-frame progress cursor.
+		val displayFrames = active.captured.coerceIn(0, active.totalFrames)
 		val now = System.nanoTime()
 		val elapsed = (now - active.firstCapture).coerceAtLeast(1L)
 		val averageFps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed else 0.0
@@ -343,7 +343,7 @@ object Export {
 			capturingFrame = false
 			closeControls()
 			process?.let { running ->
-				thread(name = "Keyframe Cancel Process", isDaemon = true) { terminate(running) }
+				thread(name = "Keyframe Cancel Process", isDaemon = true) { terminateProcess(running) }
 			}
 			return
 		}
@@ -359,7 +359,7 @@ object Export {
 		closeControls()
 		thread(name = "Keyframe Cancel Export", isDaemon = true) {
 			activeSession.writer.interrupt()
-			terminate(activeSession.process)
+			terminateProcess(activeSession.process)
 			if (activeSession.writer.isAlive) runCatching { activeSession.writer.join(2_000) }
 			runCatching { deleteTemps(activeSession) }
 			runCatching { Files.deleteIfExists(activeSession.log) }
@@ -385,8 +385,8 @@ object Export {
 			if (alreadyPublished) {
 				runCatching { Files.deleteIfExists(active.output) }
 			} else {
-				mux?.let(::terminate)
-				terminate(active.process)
+				mux?.let(::terminateProcess)
+				terminateProcess(active.process)
 				active.writer.interrupt()
 				if (active.writer.isAlive) runCatching { active.writer.join(2_000) }
 				runCatching {
@@ -912,8 +912,8 @@ object Export {
 	}
 
 	private fun writeFrames(session: Session) {
+		val stdin = session.process.outputStream
 		try {
-			val stdin = session.process.outputStream
 			val chunk = ByteArray(WRITE_CHUNK)
 			repeat(session.outputFrames) {
 				val slot = session.queue.take()
@@ -926,8 +926,17 @@ object Export {
 				session.written.put(slot)
 			}
 		} catch (_: InterruptedException) {
+			Thread.currentThread().interrupt()
 		} catch (e: IOException) {
-			session.writeFailure = e
+			if (!session.cancelled) session.writeFailure = e
+		} finally {
+			// EOF flushes buffered FFmpeg filters/encoders, including after failure
+			// or cancellation. Stdout/stderr are redirected directly to the log.
+			try {
+				stdin.close()
+			} catch (e: IOException) {
+				if (!session.cancelled && session.writeFailure == null) session.writeFailure = e
+			}
 		}
 	}
 
@@ -935,8 +944,11 @@ object Export {
 		try {
 			session.writer.join()
 			if (session.cancelled) return cancelFinalizing(session)
-			session.writeFailure?.let { throw it }
-			session.process.outputStream.close()
+			session.writeFailure?.let { failure ->
+				terminateProcess(session.process)
+				throw failure
+			}
+			// The writer owns stdin and closes it after the final frame.
 			val videoExit = session.process.waitFor()
 			if (session.cancelled) return cancelFinalizing(session)
 			if (videoExit != 0) {
@@ -1000,7 +1012,8 @@ object Export {
 		stopWriter(session)
 		restore(session)
 		thread(name = "Keyframe Export", isDaemon = true) {
-			session.process.waitFor()
+			terminateProcess(session.process)
+			if (session.writer.isAlive) runCatching { session.writer.join(2_000) }
 			failed(session, reason)
 		}
 	}
@@ -1014,21 +1027,33 @@ object Export {
 		done("Export failed at frame ${session.frame}: $reason$tail.")
 	}
 
-	private fun terminate(process: Process) {
-		process.destroyForcibly()
-		runCatching { process.waitFor(2, TimeUnit.SECONDS) }
+	internal fun terminateProcess(process: Process) {
+		// FFmpeg stdout/stderr are redirected to a log file; terminate all
+		// descendants as well as the parent so cancellation cannot orphan them.
+		val descendants = runCatching { process.toHandle().descendants().toList() }.getOrDefault(emptyList())
+		descendants.forEach { handle -> runCatching { handle.destroy() } }
+		runCatching { process.destroy() }
+		val stopped = runCatching { process.waitFor(2, TimeUnit.SECONDS) }.getOrDefault(false)
+		if (!stopped || descendants.any { runCatching { it.isAlive }.getOrDefault(false) }) {
+			descendants.forEach { handle -> runCatching { if (handle.isAlive) handle.destroyForcibly() } }
+			runCatching { process.destroyForcibly() }
+			runCatching { process.waitFor(2, TimeUnit.SECONDS) }
+		}
+		runCatching { process.outputStream.close() }
+		runCatching { process.inputStream.close() }
+		runCatching { process.errorStream.close() }
 	}
 
 	private fun stopWriter(session: Session) {
-		session.process.destroyForcibly()
 		session.writer.interrupt()
+		session.process.destroy()
 	}
 
 	private fun discard(session: Session) {
 		session.nv12?.close()
 		session.writer.interrupt()
 		thread(name = "Keyframe Discard Export", isDaemon = true) {
-			terminate(session.process)
+			terminateProcess(session.process)
 			if (session.writer.isAlive) runCatching { session.writer.join(2_000) }
 			runCatching { deleteTemps(session) }
 		}
