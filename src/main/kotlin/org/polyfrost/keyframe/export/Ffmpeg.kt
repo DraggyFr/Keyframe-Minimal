@@ -181,12 +181,12 @@ object Ffmpeg {
 		addAll(listOf("-an"))
 		if (settings.blurs.isNotEmpty()) {
 			val frameFilters = motionBlur +
-				(if (nv12) emptyList() else listOf("vflip", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709")) +
+				(if (nv12) emptyList() else listOf("vflip", "scale=w=iw:h=ih:flags=neighbor:in_range=pc:out_range=tv:out_color_matrix=bt709")) +
 				fades + listOf("settb=1/${settings.fps}", "setpts=N")
 			addAll(listOf("-filter_complex", regionBlurGraph(settings, frameFilters), "-map", "[vout]"))
 		} else {
 			val filters = motionBlur +
-				(if (nv12) emptyList() else listOf("vflip", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709")) +
+				(if (nv12) emptyList() else listOf("vflip", "scale=w=iw:h=ih:flags=neighbor:in_range=pc:out_range=tv:out_color_matrix=bt709")) +
 				fades + listOf("settb=1/${settings.fps}", "setpts=N") + outputFormat(settings)
 			addAll(listOf("-vf", filters.joinToString(",")))
 		}
@@ -248,48 +248,55 @@ object Ffmpeg {
 		listOfNotNull("format=${pixelFormat(settings.encoder, settings.colorFormat)}", "hwupload".takeIf { settings.encoder.vaapi })
 
 	internal fun sizeLimitedVideoBitrate(settings: ExportSettings, durationSeconds: Double): Long? {
-		if (settings.maxFileSizeMb <= 0 || durationSeconds <= 0.0) return null
-		val targetBits = settings.maxFileSizeMb.toLong() * 8_000_000L * 85L / 100L
-		val audioBps = if (settings.audio) settings.audioKbps.toLong() * 1000L * settings.audioStreams else 0L
-		val budgetVideoBps = ((targetBits / durationSeconds).toLong() - audioBps).coerceAtLeast(64_000L)
-		val qualityScale = (1.0 - (settings.quality.coerceIn(0, 63) / 63.0) * 0.75).coerceIn(0.25, 1.0)
-		val qualityRate = (budgetVideoBps * qualityScale).toLong().coerceAtLeast(64_000L)
-		val naturalCapBps = (settings.width.toDouble() * settings.height * settings.fps * 0.12)
-			.toLong().coerceAtLeast(500_000L)
-		return minOf(qualityRate, naturalCapBps)
+		if (settings.maxFileSizeMb <= 0 || !durationSeconds.isFinite() || durationSeconds <= 0.0) return null
+		// Convert the decimal-MB target to kbit/s, subtract every encoded audio
+		// stream, then convert the remaining video budget to bits per second.
+		val audioBitrateKbps = if (settings.audio) settings.audioKbps.toDouble() * settings.audioStreams else 0.0
+		val videoBitrateKbps = settings.maxFileSizeMb * 8192.0 / durationSeconds - audioBitrateKbps
+		return (videoBitrateKbps.coerceAtLeast(64.0) * 1000.0).toLong()
 	}
 
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
-		// Always switch to bitrate control when a maximum size is specified,
-		// including "Best quality". Reserve 15% for audio/container overhead.
-		// Lower quality numbers mean higher quality; scale the same budget at
-		// every output resolution, including 720p.
-		val qualityControlled = settings.encoder in setOf(VideoEncoder.X264, VideoEncoder.X265, VideoEncoder.NVENC_H264, VideoEncoder.NVENC_HEVC, VideoEncoder.NVENC_AV1, VideoEncoder.AMF_H264, VideoEncoder.AMF_HEVC)
-		val videoRateCap = sizeLimitedVideoBitrate(settings, durationSeconds).takeIf { !qualityControlled && settings.encoder.bitrateArgs.isNotEmpty() }
-		val rate = if (videoRateCap != null) {
-			splitArgs(settings.encoder.bitrateArgs
-				.replace("{b2}", "${videoRateCap * 2}")
-				.replace("{b}", "$videoRateCap"))
+		val targetVideoBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
+		val rate = if (targetVideoBitrate != null) {
+			buildList {
+				when (settings.encoder) {
+					VideoEncoder.NVENC_H264, VideoEncoder.NVENC_HEVC, VideoEncoder.NVENC_AV1 -> addAll(listOf("-rc", "vbr"))
+					VideoEncoder.AMF_H264, VideoEncoder.AMF_HEVC -> addAll(listOf("-rc", "vbr_peak"))
+					else -> Unit
+				}
+				if (settings.encoder.vaapi) addAll(listOf("-rc_mode", "VBR"))
+			}
 		} else {
-			val effectiveBitrate = settings.videoBitrate
-			if (effectiveBitrate > 0) {
-				splitArgs(settings.encoder.bitrateArgs.replace("{b2}", "${effectiveBitrate * 2}").replace("{b}", "$effectiveBitrate"))
-			} else {
-				splitArgs(settings.encoder.qualityArgs.replace("{q}", "${settings.quality}").replace("{qindex}", "${settings.quality * 4}").replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}"))
+			when (settings.encoder) {
+				VideoEncoder.X264 -> listOf("-crf", "16", "-preset", "veryfast")
+				VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC -> listOf("-global_quality", "15")
+				else -> splitArgs(settings.encoder.qualityArgs
+					.replace("{q}", "${settings.quality}")
+					.replace("{qindex}", "${settings.quality * 4}")
+					.replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}"))
 			}
 		}
 		addAll(rate)
 		if (settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC) {
 			addAll(listOf("-preset", "veryfast", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
 		}
+		// H.264 uses High; HEVC's corresponding widely-supported profile is Main.
+		val profile = when (settings.encoder) {
+			VideoEncoder.X264, VideoEncoder.QSV_H264, VideoEncoder.NVENC_H264, VideoEncoder.AMF_H264, VideoEncoder.VAAPI_H264, VideoEncoder.VIDEOTOOLBOX_H264 -> "high"
+			VideoEncoder.X265, VideoEncoder.QSV_HEVC, VideoEncoder.NVENC_HEVC, VideoEncoder.AMF_HEVC, VideoEncoder.VAAPI_HEVC, VideoEncoder.VIDEOTOOLBOX_HEVC -> "main"
+			else -> null
+		}
+		if (profile != null) addAll(listOf("-profile:v", profile))
 		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
 		addAll(splitArgs(settings.extraArgs))
-		// Keep the ceiling after user options. -b:v makes the cap apply even
-		// when the selected preset would otherwise choose quality-based rate control.
-		videoRateCap?.let { cap ->
-			addAll(listOf("-b:v", cap.toString(), "-maxrate", cap.toString(), "-bufsize", cap.toString()))
+		// Re-assert the target after custom options so encoder defaults or extra
+		// arguments cannot silently clamp the requested file-size mode.
+		targetVideoBitrate?.let { bitrate ->
+			addAll(listOf("-b:v", bitrate.toString(), "-maxrate", bitrate.toString(), "-bufsize", "${bitrate * 2}"))
 		}
+		if (profile != null) addAll(listOf("-profile:v", profile))
 	}
 
 	internal fun videoFades(settings: ExportSettings, totalFrames: Int): List<String> {

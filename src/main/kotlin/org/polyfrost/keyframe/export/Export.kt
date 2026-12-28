@@ -258,7 +258,10 @@ object Export {
 					//?} else {
 					false
 					//?}
-				val session = Session(settings.withBestEncoder(ffmpeg), totalFrames, startTick, ffmpeg, nv12, gpuMotionBlur)
+				// A stale/custom videoBitrate must not cap Quality mode or alter its audio preset.
+				val exportSettings = settings.copy(videoBitrate = settings.videoBitrate.takeIf { settings.maxFileSizeMb > 0 } ?: 0L)
+					.withBestEncoder(ffmpeg)
+				val session = Session(exportSettings, totalFrames, startTick, ffmpeg, nv12, gpuMotionBlur)
 				mc.execute {
 					if (generationId == startGeneration && busy) begin(session)
 					else discard(session)
