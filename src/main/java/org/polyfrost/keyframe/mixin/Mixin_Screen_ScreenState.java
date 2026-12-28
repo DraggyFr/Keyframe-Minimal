@@ -11,6 +11,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Screen.class)
 abstract class Mixin_Screen_ScreenState {
+	@Inject(method = "renderBackground(Lnet/minecraft/client/gui/GuiGraphics;IIF)V", at = @At("HEAD"), cancellable = true)
+	private void keyframe$removeReplayContainerDim(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+		if (ScreenReplay.INSTANCE.suppressContainerBackground((Screen) (Object) this)) ci.cancel();
+	}
+
 	@Inject(method = "renderWithTooltip(Lnet/minecraft/client/gui/GuiGraphics;IIF)V", at = @At("TAIL"))
 	private void keyframe$renderCursorAtScreenTail(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
 		ScreenReplay.INSTANCE.drawCursorAtRenderTail((Screen) (Object) this, graphics);

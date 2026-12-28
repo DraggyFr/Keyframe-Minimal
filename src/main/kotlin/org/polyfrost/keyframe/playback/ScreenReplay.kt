@@ -633,7 +633,16 @@ object ScreenReplay : ScreenReplayCore() {
 	@Volatile
 	private var renderingHudChat = false
 
-	fun suppressLiveHud(): Boolean = !Export.active && Keyframe.previewing && previewed is AbstractContainerScreen<*>
+	fun suppressLiveHud(): Boolean {
+		if (!Keyframe.active) return false
+		val screen = if (usesDetachedReplayScreen()) previewed else Minecraft.getInstance().gui.screen()
+		return screen is AbstractContainerScreen<*>
+	}
+
+	fun suppressContainerBackground(screen: Screen): Boolean {
+		if (!Keyframe.active || screen !is AbstractContainerScreen<*>) return false
+		return if (usesDetachedReplayScreen()) screen === previewed else Minecraft.getInstance().gui.screen() === screen
+	}
 
 	fun suppressChatHud(): Boolean = usesDetachedReplayScreen() && previewed is ChatScreen
 
@@ -898,6 +907,19 @@ object ScreenReplay : ScreenReplayCore() {
 			}
 			//? if >=1.21.11
 			//graphics.requestCursor(CursorType.DEFAULT)
+		}
+
+		// Read back only after the detached replay screen has submitted its
+		// slots, tooltips, and replay cursor. The editor/progress screen is drawn
+		// by Minecraft after this extraction returns.
+		if (Export.active) {
+			graphics.flush()
+			Export.beginCaptureFrame()
+			try {
+				Export.captureBeforeEditorOverlay()
+			} finally {
+				Export.endCaptureFrame()
+			}
 		}
 	}
 
