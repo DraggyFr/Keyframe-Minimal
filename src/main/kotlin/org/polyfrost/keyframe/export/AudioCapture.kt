@@ -42,12 +42,18 @@ private const val MIN_STREAM_BUFFERS = 2
 *///?}
 
 object AudioCapture {
+	@Volatile
+	private var reloading = false
+
 	@JvmStatic
 	var armed = false
 		private set
 
+	fun isReloading(): Boolean = reloading
+
 	//? if >1.8.9 {
 	@JvmStatic
+	@Volatile
 	var switching = false
 		private set
 
@@ -101,12 +107,15 @@ object AudioCapture {
 	}
 
 	private fun reload() {
+		reloading = true
 		switching = true
 		try {
+			runOnce(executor, SOUND_THREAD_TIMEOUT_NANOS) {}
 			Minecraft.getInstance().soundManager.reload()
 			runOnce(executor, SOUND_THREAD_TIMEOUT_NANOS) {}
 		} finally {
 			switching = false
+			reloading = false
 		}
 	}
 
@@ -123,10 +132,15 @@ object AudioCapture {
 
 	private fun restartSound() {
 		val engine = engine
-		engine.reload()
-		if (soundFixExecutor != null) return
-		val deadline = System.currentTimeMillis() + START_TIMEOUT_MILLIS
-		while (!engine.started && System.currentTimeMillis() < deadline) Thread.sleep(10)
+		reloading = true
+		try {
+			engine.reload()
+			if (soundFixExecutor != null) return
+			val deadline = System.currentTimeMillis() + START_TIMEOUT_MILLIS
+			while (!engine.started && System.currentTimeMillis() < deadline) Thread.sleep(10)
+		} finally {
+			reloading = false
+		}
 	}
 
 	@JvmStatic
