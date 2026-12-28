@@ -112,13 +112,16 @@ object EditorExport {
 		finalStatus = null
 		panelVisible = false
 		Editor.exportPage = false
-		if (Export.busy) Export.cancel()
+		// Always invalidate an in-flight renderer/preparation task, including
+		// transitions where the busy flag has already been cleared.
+		Export.cancel()
 		Editor.returnFromExport()
 		thread(name = "Keyframe Cancel Export", isDaemon = true) {
 			process?.let { running -> Export.terminateProcess(running) }
 			untrackedOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
 			finalOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
-			if (!failedWithLog(active)) runCatching { clean(active) }
+			// A user cancellation must remove partial parts even if a join log exists.
+			runCatching { clean(active) }
 		}
 	}
 

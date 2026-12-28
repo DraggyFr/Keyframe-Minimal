@@ -229,6 +229,26 @@ class FfmpegTest {
 	}
 
 	@Test
+	fun `qsv encoders support quality and target file size modes`() {
+		for (encoder in listOf(VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC)) {
+			val format = if (encoder == VideoEncoder.QSV_HEVC) ColorFormat.YUV420_10 else ColorFormat.YUV420
+			assertNull(formatProblem(encoder, Container.MP4, format, targetsSize = true))
+
+			val quality = Ffmpeg.videoCommand(
+				Path.of("ffmpeg"), settings(encoder, colorFormat = format), Path.of("quality.mkv"), totalFrames = 120,
+			).joinToString(" ")
+			assertContains(quality, "-global_quality 18")
+			assertFalse("-b:v" in quality)
+
+			val sized = Ffmpeg.videoCommand(
+				Path.of("ffmpeg"), settings(encoder, colorFormat = format).copy(maxFileSizeMb = 50), Path.of("sized.mkv"), totalFrames = 7200,
+			).joinToString(" ")
+			assertContains(sized, "-b:v 2226190 -maxrate 2226190 -bufsize 2226190")
+			assertFalse("-global_quality" in sized)
+		}
+	}
+
+	@Test
 	fun `maximum size always forces an average video bitrate even in best quality mode`() {
 		val capped = settings().copy(maxFileSizeMb = 50)
 		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), capped, Path.of("out.mkv"), totalFrames = 7200).joinToString(" ")

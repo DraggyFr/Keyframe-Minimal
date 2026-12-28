@@ -73,8 +73,8 @@ enum class VideoEncoder(
 	NVENC_AV1("av1_nvenc", Codec.AV1, "-cq {q} -rc vbr", YUV420_8_10, bitrateArgs = ""),
 	AMF_H264("h264_amf", Codec.H264, "-qp_i {q} -qp_p {q}", YUV420_ONLY, bitrateArgs = ""),
 	AMF_HEVC("hevc_amf", Codec.HEVC, "-qp_i {q} -qp_p {q}", YUV420_8_10, bitrateArgs = ""),
-	QSV_H264("h264_qsv", Codec.H264, "-global_quality {q}", YUV420_ONLY, bitrateArgs = ""),
-	QSV_HEVC("hevc_qsv", Codec.HEVC, "-global_quality {q}", YUV420_8_10, bitrateArgs = ""),
+	QSV_H264("h264_qsv", Codec.H264, "-global_quality {q}", YUV420_ONLY),
+	QSV_HEVC("hevc_qsv", Codec.HEVC, "-global_quality {q}", YUV420_8_10),
 	VAAPI_H264("h264_vaapi", Codec.H264, "-rc_mode CQP -qp {q}", YUV420_ONLY, vaapi = true, bitrateArgs = "-rc_mode VBR $PLAIN_BITRATE"),
 	VAAPI_HEVC("hevc_vaapi", Codec.HEVC, "-rc_mode CQP -qp {q}", YUV420_8_10, vaapi = true, bitrateArgs = "-rc_mode VBR $PLAIN_BITRATE"),
 	VIDEOTOOLBOX_H264("h264_videotoolbox", Codec.H264, "-q:v {vtq}", YUV420_ONLY),
@@ -265,7 +265,7 @@ object Ffmpeg {
 		// including "Best quality". Reserve 15% for audio/container overhead.
 		// Lower quality numbers mean higher quality; scale the same budget at
 		// every output resolution, including 720p.
-		val qualityControlled = settings.encoder in setOf(VideoEncoder.X264, VideoEncoder.X265, VideoEncoder.NVENC_H264, VideoEncoder.NVENC_HEVC, VideoEncoder.NVENC_AV1, VideoEncoder.AMF_H264, VideoEncoder.AMF_HEVC, VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC)
+		val qualityControlled = settings.encoder in setOf(VideoEncoder.X264, VideoEncoder.X265, VideoEncoder.NVENC_H264, VideoEncoder.NVENC_HEVC, VideoEncoder.NVENC_AV1, VideoEncoder.AMF_H264, VideoEncoder.AMF_HEVC)
 		val videoRateCap = sizeLimitedVideoBitrate(settings, durationSeconds).takeIf { !qualityControlled && settings.encoder.bitrateArgs.isNotEmpty() }
 		val rate = if (videoRateCap != null) {
 			splitArgs(settings.encoder.bitrateArgs
