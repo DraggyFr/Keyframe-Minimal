@@ -47,7 +47,9 @@ object PreviewFrame {
 
 	@JvmOverloads
 	fun fitGui(graphics: GuiGraphics, screenScale: Int? = null, extract: Runnable) {
+		//? if >=1.21.1 <1.21.11 {
 		if (Export.active) return Export.fitHud(graphics, extract)
+		//?}
 		if (!Keyframe.previewing || Editor.away || PreviewTexture.bounds == null) {
 			HudManager.viewport = null
 			return extract.run()

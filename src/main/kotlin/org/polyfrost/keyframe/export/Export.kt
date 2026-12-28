@@ -715,6 +715,8 @@ object Export {
 		session.now = session.origin
 		setTimeSource(TimeSource.NanoTimeSource { session.now })
 
+		session.hudVisibleForFrame = session.settings.hud && FreeCamera.current == null
+		session.handVisibleForFrame = session.settings.hand && FreeCamera.current == null
 		session.lastReady = System.nanoTime()
 		session.statusTime = session.lastReady
 		session.startTime = session.lastReady
