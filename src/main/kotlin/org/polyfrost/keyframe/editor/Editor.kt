@@ -315,7 +315,8 @@ object Editor {
 		if (resumePreview) {
 			Keyframe.playing = false
 			ScreenReplay.flush()
-			Keyframe.moveTo(Keyframe.tick)
+			// The replay session and framebuffer are still live; seeking to the
+			// same tick would clear the retained preview texture (notably at t=0).
 		}
 		scanLibrary()
 		probeEncoders()

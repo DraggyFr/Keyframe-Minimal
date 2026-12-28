@@ -136,6 +136,7 @@ abstract class Mixin_Gui_Editor {
 	)
 	private void keyframe$captureRecordingThumbnail(CallbackInfo ci) {
 		PreviewTexture.captureRecording();
+		PreviewTexture.capture();
 	}
 	//?}
 }
