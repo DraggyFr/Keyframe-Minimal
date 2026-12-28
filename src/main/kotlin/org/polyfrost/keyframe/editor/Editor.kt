@@ -173,7 +173,8 @@ object Editor {
 	private var preloadBakeLastProgress = 0f
 	private var preloadBakeLastProgressAt = 0L
 	private var preloadFinishPending = false
-	private var preloadFinishAtNanos = 0L
+	private var preloadWarmupStarted = false
+	private var preloadWarmupStartedAtNanos = 0L
 	internal val bakingCheckpoints: Boolean get() = preloading && preloadDecodeComplete
 	private var selectedClip by mutableStateOf<Int?>(null)
 	private var selectedTitleIndex by mutableStateOf<Int?>(null)
@@ -472,17 +473,39 @@ object Editor {
 	fun tick() {
 		if (!opened) return
 		if (away) return comeBack()
-		if (preloading) {
+		if (preloading || preloadFinishPending) {
 			if (preloadFinishPending) {
+				if (!preloadWarmupStarted) {
+					val destination = pendingImportSeek ?: 0
+					pendingImportSeek = null
+					preloading = false
+					if (clips.isNotEmpty()) {
+						seek(destination)
+						val file = pendingFile
+						if (file != null) {
+							pendingFile = null
+							startPreview(file)
+						}
+					}
+					preloadWarmupStarted = true
+					preloadWarmupStartedAtNanos = System.nanoTime()
+					waiting = false
+					live = Keyframe.previewing
+					return
+				}
+				val previewReady = Keyframe.previewing && Keyframe.settled && PreviewTexture.filled
+				val warmupTimedOut = System.nanoTime() - preloadWarmupStartedAtNanos >= 15_000_000_000L
+				if (!previewReady && !warmupTimedOut) {
+					waiting = false
+					live = Keyframe.previewing
+					return
+				}
 				preloadFinishPending = false
-				preloadFinishAtNanos = 0L
-				preloading = false
 				preloadProgress = null
 				preloadStatus = "Decoding replay data"
+				preloadWarmupStarted = false
+				preloadWarmupStartedAtNanos = 0L
 				waiting = false
-				val destination = pendingImportSeek
-				pendingImportSeek = null
-				if (destination != null) seek(destination)
 				live = Keyframe.previewing
 				return
 			}
@@ -1052,7 +1075,8 @@ object Editor {
 		preloadProgress = 1f
 		preloadStatus = "Checkpoint cache ready"
 		preloadFinishPending = true
-		preloadFinishAtNanos = System.nanoTime()
+		preloadWarmupStarted = false
+		preloadWarmupStartedAtNanos = 0L
 		preloadingClips = null
 		preloadInfos = emptyList()
 		preloadDecodeComplete = false

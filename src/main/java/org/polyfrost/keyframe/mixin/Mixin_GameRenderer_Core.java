@@ -52,7 +52,10 @@ abstract class Mixin_GameRenderer_Core {
 
 	@WrapOperation(method = "render(FJ)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;renderWorld(FJ)V"))
 	private void keyframe$noClipForFreeCamera(GameRenderer renderer, float tickDelta, long renderTimeLimit, Operation<Void> original) {
-		if (!PreviewRenderThrottle.INSTANCE.shouldRenderWorld()) return;
+		if (!PreviewRenderThrottle.INSTANCE.shouldRenderWorld()) {
+			Puppet.endFreeCamera();
+			return;
+		}
 		Entity player = Minecraft.getInstance().player;
 		if (player == null || !Keyframe.INSTANCE.getActive() || !Puppet.getFreeCameraActive()) {
 			original.call(renderer, tickDelta, renderTimeLimit);
