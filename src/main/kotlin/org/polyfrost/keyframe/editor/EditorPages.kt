@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -195,13 +196,13 @@ private fun ExportStatusPanel() {
 					val hovered by closeSource.collectIsHoveredAsState()
 					val closeBackground by animateColorAsState(if (hovered) Color(0xFFE53935) else Color.Transparent)
 					Box(
-						Modifier.padding(start = 6.dp).size(28.dp)
+						Modifier.padding(start = 8.dp).offset(x = 8.dp, y = (-8).dp).size(18.dp)
 							.clip(RoundedCornerShape(4.dp))
 							.background(closeBackground)
 							.onClick(closeSource, true) { EditorExport.dismiss() },
 						contentAlignment = Alignment.Center,
 					) {
-						Label("X", color = theme.textColor, weight = FontWeight.Medium)
+						Label("X", color = theme.textColor, size = 11.sp, weight = FontWeight.Medium)
 					}
 				}
 			}
