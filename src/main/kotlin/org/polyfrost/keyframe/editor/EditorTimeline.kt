@@ -113,7 +113,7 @@ private val ACTIVITY_STEP = 3.dp
 private val RULER_LABEL_GAP = 64.dp
 private val TICK_MARK_GAP = 4.dp
 private const val ACTIVITY_HEIGHT = 0.7f
-private const val ACTIVITY_OVER_THUMBNAILS = 0.35f
+private const val ACTIVITY_OVER_THUMBNAILS = 0.48f
 private const val SELECT_MILLIS = 150
 private const val WHEEL_ZOOM = 1.25f
 private const val WHEEL_DISTANCE = 4f
@@ -552,16 +552,14 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 					Label(if (KeyframeConfig.audio) "Game Audio · click a segment to mute" else "Game Audio · disabled in settings", Modifier.offset { IntOffset(6, layout.audioTop.toInt()) }.padding(top = 4.dp), secondary, 9.sp, FontWeight.Medium)
 					layout.clips.forEachIndexed { index, clip ->
 						val width = with(density) { (clip.duration * pixelsPerTick).toDp() }
-						if (width >= LABEL_MIN_WIDTH) {
-							val speed = if (clip.speed != 1f) "  ${formatSpeed(clip.speed)}" else ""
+						if (clip.speed != 1f && width >= LABEL_MIN_WIDTH) {
 							Label(
-								"${Editor.label(clip, index)}  ${formatTime(clip.duration)}$speed",
+								formatSpeed(clip.speed),
 								Modifier.offset { IntOffset(layout.left(index).toInt(), layout.clipTop.toInt()) }
-									.padding(start = 8.dp, top = 5.dp)
-									.width(width - 12.dp),
-								theme.textColor,
-								11.sp,
-								FontWeight.Medium,
+									.padding(start = 8.dp, top = 5.dp),
+								Color.White,
+							11.sp,
+							FontWeight.SemiBold,
 							)
 						}
 					}
@@ -953,7 +951,7 @@ private fun DrawScope.drawClip(
 	val width = maxOf(layout.right(index) - left - gap, 1f)
 	val height = layout.videoBottom - layout.clipTop
 	val outline = shape.createOutline(Size(width, height), layoutDirection, this)
-	val alpha = if (dimmed) 0.4f else 1f
+	val alpha = if (dimmed) 0.72f else 1f
 	translate(left, layout.clipTop) {
 		drawOutline(outline, background.copy(alpha = background.alpha * alpha))
 		clipPath(Path().apply { addOutline(outline) }) {
@@ -965,7 +963,7 @@ private fun DrawScope.drawClip(
 			drawRect(muted.copy(alpha = 0.12f * alpha), size = Size(width, layout.gripHeight))
 			if (info != null) {
 				val range = if (thumbnails.isNotEmpty()) ACTIVITY_OVER_THUMBNAILS else ACTIVITY_HEIGHT
-				drawActivity(info, clip, width, height, range, muted.copy(alpha = 0.55f * alpha), accent.copy(alpha = alpha), layout.pixelsPerTick, (visible.start - left)..(visible.endInclusive - left))
+				drawActivity(info, clip, width, height, range, muted.copy(alpha = 0.82f * alpha), accent.copy(alpha = alpha), layout.pixelsPerTick, (visible.start - left)..(visible.endInclusive - left))
 			}
 			drawFades(clip, width, height, layout)
 		}
@@ -1003,7 +1001,7 @@ private fun DrawScope.drawThumbnails(
 				IntSize(image.width, image.height),
 				IntOffset(x.toInt(), top.toInt()),
 				IntSize(ceil(wide).toInt(), ceil(tall).toInt()),
-				alpha = 0.9f * alpha,
+				alpha = 1f * alpha,
 			)
 		}
 		x += wide
