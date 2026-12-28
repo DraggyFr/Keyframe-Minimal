@@ -948,6 +948,7 @@ abstract class KeyframeCore {
 	fun allowsScreen(screen: Screen?): Boolean {
 		if (ScreenReplay.clicking) return false
 		val leavesReplay = screen?.javaClass?.simpleName.let { it == "MultiplayerScreen" || it == "JoinMultiplayerScreen" }
+		if (previewing && screen is TitleScreen && Editor.retainPreviewForMenu()) return true
 		if (previewing && screen != null && (screen is TitleScreen || leavesReplay)) {
 			stop(screen)
 			return false

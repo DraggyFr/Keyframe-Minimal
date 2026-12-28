@@ -94,7 +94,6 @@ private data class PlaybackSpeedAnchor(val clipIndex: Int, val timelineTime: Int
 
 private const val DEFAULT_PROJECT = "Untitled"
 private const val IMPORT_DECODE_WEIGHT = 0.5f
-private const val IMPORT_COMPLETE_HOLD_NANOS = 300_000_000L
 internal const val NAME_UNSAFE = "<>:\"/\\|?*"
 
 enum class LibraryTab(val title: String) {
@@ -475,11 +474,6 @@ object Editor {
 		if (away) return comeBack()
 		if (preloading) {
 			if (preloadFinishPending) {
-				if (System.nanoTime() - preloadFinishAtNanos < IMPORT_COMPLETE_HOLD_NANOS) {
-					waiting = false
-					live = Keyframe.previewing
-					return
-				}
 				preloadFinishPending = false
 				preloadFinishAtNanos = 0L
 				preloading = false
@@ -508,6 +502,7 @@ object Editor {
 
 	private fun comeBack() {
 		val mc = Minecraft.getInstance()
+		if (retainedPreviewOnNextOpen && mc.gui.screen() is TitleScreen) return
 		when (mc.gui.screen()) {
 			null, is TitleScreen -> mc.gui.setScreen(EditorScreen())
 			!is EditorScreen -> return
@@ -1050,6 +1045,10 @@ object Editor {
 
 	private fun finishPreload(generationId: Long) {
 		if (generationId != importGenerationId.get()) return
+		// Import is not complete until the initial editor frame has been requested.
+		// Default to the first timeline frame unless the user explicitly scrubbed
+		// while the asynchronous decode/bake was running.
+		if (clips.isNotEmpty() && pendingImportSeek == null) pendingImportSeek = 0
 		preloadProgress = 1f
 		preloadStatus = "Checkpoint cache ready"
 		preloadFinishPending = true
