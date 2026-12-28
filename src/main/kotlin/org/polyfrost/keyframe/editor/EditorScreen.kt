@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -707,6 +708,12 @@ private fun DeleteDialog(infos: List<RecordingInfo>) {
 
 @Composable
 private fun ImportStatusPanel() {
+	LaunchedEffect(Unit) {
+		while (Editor.preloading) {
+			withFrameNanos { }
+			Editor.refreshImportProgressOnRenderThread()
+		}
+	}
 	val accent = OneConfigTheme.accent
 	val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
 	val displayedProgress by animateFloatAsState(

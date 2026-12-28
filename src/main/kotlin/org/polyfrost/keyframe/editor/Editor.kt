@@ -999,6 +999,24 @@ object Editor {
 		preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, completed.coerceIn(IMPORT_DECODE_WEIGHT, 1f))
 	}
 
+	/**
+	 * Refreshes the visible import progress from the active replay session.
+	 * The import panel calls this once per rendered frame so its readout does
+	 * not depend solely on the client tick cadence.
+	 */
+	fun refreshImportProgressOnRenderThread() {
+		if (!preloading || preloadFinishPending || !preloadDecodeComplete) return
+		val infos = preloadInfos
+		if (infos.isEmpty()) return
+		val activeFile = preloadBakingFile ?: return
+		if (!Keyframe.baking || Keyframe.file != activeFile) return
+		val progress = Keyframe.bakeProgress().coerceIn(0f, 1f)
+		val perFile = (preloadBakeIndex + progress).toFloat() / infos.size
+		val nextProgress = (IMPORT_DECODE_WEIGHT + (1f - IMPORT_DECODE_WEIGHT) * perFile).coerceIn(IMPORT_DECODE_WEIGHT, 1f)
+		preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, nextProgress)
+		preloadStatus = "Baking checkpoint ${Keyframe.bakeCheckpointIndex} / ${Keyframe.bakeCheckpointTotal}"
+	}
+
 	private fun tickCheckpointBake() {
 		if (preloadFinishPending || !preloadDecodeComplete) return
 		val infos = preloadInfos
@@ -1018,10 +1036,7 @@ object Editor {
 				} else if (preloadBakeLastProgressAt != 0L && now - preloadBakeLastProgressAt >= CHECKPOINT_BAKE_IDLE_TIMEOUT_NANOS) {
 					return skipCheckpointBake(activeFile, "No replay ticks advanced for 45 seconds")
 				}
-				val perFile = (preloadBakeIndex + progress).toFloat() / infos.size
-				val nextProgress = (IMPORT_DECODE_WEIGHT + (1f - IMPORT_DECODE_WEIGHT) * perFile).coerceIn(IMPORT_DECODE_WEIGHT, 1f)
-				preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, nextProgress)
-				preloadStatus = "Baking checkpoint ${Keyframe.bakeCheckpointIndex} / ${Keyframe.bakeCheckpointTotal}"
+				refreshImportProgressOnRenderThread()
 				if (!Keyframe.bakeComplete) return
 				try {
 					val count = Keyframe.finishBaking()
