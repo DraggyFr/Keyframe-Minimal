@@ -188,6 +188,12 @@ object Export {
 	private var exportGuiWidth = 0
 	private var exportGuiHeight = 0
 
+	@JvmStatic
+	fun exportWidth(): Int = session?.settings?.width ?: 0
+
+	@JvmStatic
+	fun exportHeight(): Int = session?.settings?.height ?: 0
+
 	// Window.calculateScale must always use the actual GLFW dimensions. Export
 	// GUI scaling is applied only while drawing the encoded HUD.
 	@JvmStatic

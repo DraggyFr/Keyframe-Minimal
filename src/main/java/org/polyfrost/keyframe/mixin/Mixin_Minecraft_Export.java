@@ -19,6 +19,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Minecraft.class)
 public abstract class Mixin_Minecraft_Export {
+	@Inject(method = "resizeDisplay()V", at = @At("HEAD"), cancellable = true)
+	private void keyframe$keepExportDisplaySize(CallbackInfo ci) {
+		if (Export.getActive()) ci.cancel();
+	}
+
 	@Inject(
 		method = "runTick(Z)V",
 		//? if >=26.2 {
