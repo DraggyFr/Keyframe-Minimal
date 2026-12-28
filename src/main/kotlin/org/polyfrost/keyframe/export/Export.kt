@@ -633,15 +633,15 @@ object Export {
 		val scaleY = liveHeight.toFloat() / exportGuiHeight
 
 		graphics.pose().pushMatrix()
-		graphics.pose().scale(scaleX, scaleY, 1f)
-		//? if >=1.21.11 {
-		/*window.guiScale = scale
-		*///?} else
-		window.guiScale = scale.toDouble()
-		window.guiScaledWidth = exportGuiWidth
-		window.guiScaledHeight = exportGuiHeight
-		HudManager.viewport = HudViewport(0f, 0f, exportGuiWidth.toFloat(), exportGuiHeight.toFloat(), scale.toFloat())
 		try {
+			graphics.pose().scale(scaleX, scaleY, 1f)
+			//? if >=1.21.11 {
+			/*window.guiScale = scale
+			*///?} else
+			window.guiScale = scale.toDouble()
+			window.guiScaledWidth = exportGuiWidth
+			window.guiScaledHeight = exportGuiHeight
+			HudManager.viewport = HudViewport(0f, 0f, exportGuiWidth.toFloat(), exportGuiHeight.toFloat(), scale.toFloat())
 			extract.run()
 		} finally {
 			graphics.pose().popMatrix()
@@ -1079,7 +1079,6 @@ object Export {
 	}
 
 	private fun restoreSize() {
-		restoreWindowForUi()
 		val mc = Minecraft.getInstance()
 		val window = mc.window
 		val exportWidth = window.width
@@ -1092,6 +1091,7 @@ object Export {
 		window.width = size.width()
 		window.height = size.height()
 		*///?}
+		restoreWindowForUi()
 		//? if >=26.1 || <1.21.1 {
 		/*resizeRenderTargets(window.width, window.height)
 		mc.resizeGui()
