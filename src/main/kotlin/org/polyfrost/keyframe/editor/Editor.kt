@@ -370,6 +370,13 @@ object Editor {
 		away = true
 	}
 
+	/** Keeps the current replay preview alive while the user visits the title menu. */
+	fun retainPreviewForMenu(): Boolean {
+		if (!opened || closing || away || !Keyframe.previewing || previewFile == null) return false
+		retainedPreviewOnNextOpen = true
+		return true
+	}
+
 	fun close() {
 		if (closing) return
 		closing = true
