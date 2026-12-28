@@ -89,7 +89,7 @@ data class ContextMenu(val x: Float, val y: Float, val clip: Int?, val title: In
 
 data class KeyRef(val clip: Int, val key: Int)
 
-private data class EditorPrefs(val names: Map<String, String> = emptyMap(), val starred: List<String>? = null, val project: String? = null, val timelineHeightDp: Float = 220f)
+private data class EditorPrefs(val names: Map<String, String> = emptyMap(), val starred: List<String>? = null, val project: String? = null, val timelineHeightDp: Float = 270f)
 private data class PlaybackSpeedAnchor(val clipIndex: Int, val timelineTime: Int, val sourceTime: Int)
 
 private const val DEFAULT_PROJECT = "Untitled"
@@ -245,7 +245,7 @@ object Editor {
 	var canRedo by mutableStateOf(false)
 		private set
 	var zoom by mutableFloatStateOf(1f)
-	var timelineHeightDp by mutableFloatStateOf(220f)
+	var timelineHeightDp by mutableFloatStateOf(270f)
 		private set
 	var moreSettings by mutableStateOf(false)
 	var exportPage by mutableStateOf(false)
@@ -1617,7 +1617,7 @@ object Editor {
 	}
 
 	fun updateTimelineHeightDp(value: Float) {
-		timelineHeightDp = value.takeIf { it.isFinite() }?.coerceAtLeast(112f) ?: 220f
+		timelineHeightDp = value.takeIf { it.isFinite() }?.coerceAtLeast(112f) ?: 270f
 		savePrefs()
 	}
 
@@ -1772,7 +1772,7 @@ object Editor {
 			val prefs = GSON.fromJson(Files.readString(prefsFile), EditorPrefs::class.java) ?: return null
 			names.clear()
 			names.putAll(prefs.names)
-			timelineHeightDp = prefs.timelineHeightDp.takeIf { it.isFinite() && it >= 112f } ?: 220f
+			timelineHeightDp = prefs.timelineHeightDp.takeIf { it.isFinite() && it >= 112f } ?: 270f
 			starred = prefs.starred.orEmpty().toSet()
 			prefs.project
 		} catch (e: Exception) {
