@@ -1772,7 +1772,7 @@ object Editor {
 			val prefs = GSON.fromJson(Files.readString(prefsFile), EditorPrefs::class.java) ?: return null
 			names.clear()
 			names.putAll(prefs.names)
-			timelineHeightDp = prefs.timelineHeightDp.takeIf { it.isFinite() && it >= 112f } ?: 270f
+			timelineHeightDp = prefs.timelineHeightDp.takeIf { it.isFinite() && it >= 112f }?.let { if (it == 220f) 270f else it } ?: 270f
 			starred = prefs.starred.orEmpty().toSet()
 			prefs.project
 		} catch (e: Exception) {
