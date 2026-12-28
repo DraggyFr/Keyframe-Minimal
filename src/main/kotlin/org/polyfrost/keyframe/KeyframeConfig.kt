@@ -100,9 +100,6 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	@Switch(title = "Scale GUI with resolution", description = "Keeps the HUD the same size it is on your screen when exporting at a higher or lower resolution. Auto GUI scale already does this", category = "Export")
 	var normalizeGuiScale = true
 
-	@Switch(title = "Show preview while exporting", description = "Off shows only the status text", category = "Export")
-	var preview = true
-
 	@Text(title = "Extra ffmpeg arguments", description = "Added after the options above, so they can override them", category = "Export")
 	var extraArgs = ""
 
@@ -208,7 +205,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 		addCallback<Int>("maxFileSizeMb") { pickEncoder(); false }
 		listOf(
 			"width", "height", "fps", "keyframeInterval", "autoEncoder", "encoder", "quality", "colorFormat", "container", "sizeTarget",
-			"motionBlur", "blurSamples", "shutterAngle", "outputFolder", "maxFileSizeMb", "audio", "hud", "hand", "normalizeGuiScale", "preview",
+			"motionBlur", "blurSamples", "shutterAngle", "outputFolder", "maxFileSizeMb", "audio", "hud", "hand", "normalizeGuiScale",
 			"extraArgs", "ffmpegPath",
 			"freeCameraCollision",
 		).forEach { hideIf(it) { true } }
@@ -269,7 +266,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 		}
 		val exports = (if (requestedFolder.isAbsolute) requestedFolder else FabricLoader.getInstance().gameDir.resolve(requestedFolder)).normalize()
 		return ExportSettings(
-			width, height, frameRate, keyframeInterval, chosenEncoder(), quality, colorFormat, container, extraArgs, audio, hud, hand, preview, ffmpegPath, exports, autoEncoder,
+			width, height, frameRate, keyframeInterval, chosenEncoder(), quality, colorFormat, container, extraArgs, audio, hud, hand, ffmpegPath, exports, autoEncoder,
 			blurSamples = if (motionBlur) Math.clamp(blurSamples.toLong(), 2, 32) else 1,
 			shutter = Math.clamp(shutterAngle.toLong(), 15, 360) / 360f,
 			maxFileSizeMb = Math.clamp(maxFileSizeMb.toLong(), 0, 4096).toInt(),

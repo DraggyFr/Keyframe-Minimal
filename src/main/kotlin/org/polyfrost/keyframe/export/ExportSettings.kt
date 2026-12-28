@@ -26,7 +26,6 @@ data class ExportSettings(
 	val audio: Boolean,
 	val hud: Boolean,
 	val hand: Boolean,
-	val preview: Boolean,
 	val ffmpegPath: String,
 	val outputDir: Path,
 	val autoEncoder: Boolean = false,

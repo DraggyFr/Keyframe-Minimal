@@ -9,7 +9,6 @@ import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.GpuSurface;
 import com.mojang.blaze3d.textures.GpuTextureView;
 *///?} else
-import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Minecraft;
 import org.polyfrost.keyframe.editor.EditorScreen;
 import org.polyfrost.keyframe.export.Export;
@@ -40,38 +39,6 @@ public abstract class Mixin_Minecraft_Export {
 	private boolean keyframe$limitDisplayFps(int framerateLimit) {
 		return !Export.getActive() && !(Minecraft.getInstance().screen instanceof EditorScreen);
 	}
-
-	//? if >=26.2 {
-	/*@WrapWithCondition(
-		method = "runTick(Z)V",
-		at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/GpuSurface;acquireNextTexture()V")
-	)
-	private boolean keyframe$acquireSurface(GpuSurface surface) {
-		return surface.isAcquired() || Export.acquireSurface();
-	}
-
-	@WrapOperation(
-		method = "runTick(Z)V",
-		at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/GpuSurface;blitFromTexture(Lcom/mojang/blaze3d/systems/CommandEncoder;Lcom/mojang/blaze3d/textures/GpuTextureView;)V")
-	)
-	private void keyframe$blitPreview(GpuSurface surface, CommandEncoder encoder, GpuTextureView view, Operation<Void> original) {
-		original.call(surface, encoder, Export.surfaceView(view));
-	}
-	*///?} else {
-	@WrapWithCondition(
-		method = "runTick(Z)V",
-		//? if >=1.21.11 {
-		/*at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;blitToScreen()V")
-	)
-	private boolean keyframe$blitPreview(RenderTarget target) {
-		*///?} else {
-		at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;blitToScreen(II)V")
-	)
-	private boolean keyframe$blitPreview(RenderTarget target, int width, int height) {
-		//?}
-		return Export.presentPreview();
-	}
-	//?}
 
 	//? if >=26.1 {
 	/*@WrapWithCondition(

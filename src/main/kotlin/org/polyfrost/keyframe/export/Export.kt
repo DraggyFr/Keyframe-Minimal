@@ -607,15 +607,6 @@ object Export {
 	// legacy preview texture hid that card behind a black status screen.
 	fun acquireSurface(): Boolean = true
 
-	//? if >=26.2 {
-	/*@JvmStatic
-	fun surfaceView(view: GpuTextureView): GpuTextureView = view
-	*///?} else {
-	
-	@JvmStatic
-	fun presentPreview(): Boolean = true
-	//?}
-
 	fun titleSeconds(): Float? = session?.takeIf { it.frame >= 0 }?.let { it.frame.toFloat() / it.settings.renderFps }
 
 	val titles: List<TitleSpan> get() = session?.settings?.titles.orEmpty()
@@ -692,16 +683,6 @@ object Export {
 		session.statusTime = session.lastReady
 		session.startTime = session.lastReady
 		session.writer.start()
-		// The legacy 1.21.1 path has no GPU-surface preview replacement. Drawing
-		// this full-window status texture there covered the editor controls and
-		// did expensive CPU pixel conversion. The centered editor card is used
-		// instead; the texture preview remains for the newer surface API.
-		session.previewDue = false
-		//? if >=26.2 {
-		session.preview.draw(session.pixels, settings.width, settings.height, false, session.nv12 != null, listOfNotNull(settings.part) + "Preparing")
-		session.previewDirty = session.preview.view != null
-		session.previewDue = settings.preview
-		//?}
 		this.session = session
 	}
 
@@ -711,17 +692,6 @@ object Export {
 		if (elapsed < STATUS_INTERVAL) return
 		val frames = session.captured - session.statusFrames
 		session.recentFps = frames.coerceAtLeast(0) * NANOS_PER_SECOND.toDouble() / elapsed.coerceAtLeast(1L)
-
-		val lines = listOfNotNull(session.settings.part) + when {
-			session.frame < 0 -> listOf("Preparing: ${-session.frame} pre-roll frames left")
-			session.waiting -> listOf("Waiting for chunks at frame ${session.frame / session.settings.blurSamples}/${session.totalFrames}")
-			else -> statusLines(session)
-		}
-		//? if >=26.2 {
-		session.preview.draw(session.pixels, session.settings.width, session.settings.height, session.previewFrame, session.nv12 != null, lines)
-		session.previewDirty = session.preview.view != null
-		session.previewDue = session.settings.preview
-		//?}
 
 		session.statusTime = now
 		session.statusFrames = session.captured
@@ -867,11 +837,6 @@ object Export {
 			fence.close()
 			slot.fence = null
 			session.inFlight.removeFirst()
-			if (session.previewDue) {
-				slot.data!!.get(0, session.pixels, 0, session.frameBytes)
-				session.previewDue = false
-				session.previewFrame = true
-			}
 			session.queue.add(slot)
 			session.captured++
 			session.readbackNanos += System.nanoTime() - start
@@ -1059,7 +1024,6 @@ object Export {
 		session.endTime = System.nanoTime()
 		closeReadbacks(session)
 		session.nv12?.close()
-		session.preview.close()
 		restoreSize()
 	}
 
@@ -1211,10 +1175,6 @@ object Export {
 		var warned = false
 		var fadeIn = 0.0
 
-		val preview = ExportPreview(settings.preview)
-		var previewDirty = false
-		var previewDue = settings.preview
-		var previewFrame = false
 		var startTime = 0L
 		var endTime = 0L
 		var waiting = false

@@ -68,13 +68,13 @@ enum class VideoEncoder(
 	X265("libx265", Codec.HEVC, "-crf {q}", ALL_FORMATS),
 	SVT_AV1("libsvtav1", Codec.AV1, "-crf {q}", YUV420_8_10),
 	VP9("libvpx-vp9", Codec.VP9, "-crf {q} -b:v 0", ALL_FORMATS),
-	NVENC_H264("h264_nvenc", Codec.H264, "-rc vbr -cq {q} -b:v 0", setOf(ColorFormat.YUV420, ColorFormat.YUV444), bitrateArgs = "-rc vbr $PLAIN_BITRATE"),
-	NVENC_HEVC("hevc_nvenc", Codec.HEVC, "-rc vbr -cq {q} -b:v 0", YUV420_8_10 + ColorFormat.YUV444, bitrateArgs = "-rc vbr $PLAIN_BITRATE"),
-	NVENC_AV1("av1_nvenc", Codec.AV1, "-rc vbr -cq {q} -b:v 0", YUV420_8_10, bitrateArgs = "-rc vbr $PLAIN_BITRATE"),
-	AMF_H264("h264_amf", Codec.H264, "-rc cqp -qp_i {q} -qp_p {q} -qp_b {q}", YUV420_ONLY, bitrateArgs = "-rc vbr_peak -b:v {b} -maxrate {b}"),
-	AMF_HEVC("hevc_amf", Codec.HEVC, "-rc cqp -qp_i {q} -qp_p {q}", YUV420_8_10, bitrateArgs = "-rc vbr_peak -b:v {b} -maxrate {b}"),
-	QSV_H264("h264_qsv", Codec.H264, "-global_quality {q}", YUV420_ONLY),
-	QSV_HEVC("hevc_qsv", Codec.HEVC, "-global_quality {q}", YUV420_8_10),
+	NVENC_H264("h264_nvenc", Codec.H264, "-cq {q} -rc vbr", setOf(ColorFormat.YUV420, ColorFormat.YUV444), bitrateArgs = ""),
+	NVENC_HEVC("hevc_nvenc", Codec.HEVC, "-cq {q} -rc vbr", YUV420_8_10 + ColorFormat.YUV444, bitrateArgs = ""),
+	NVENC_AV1("av1_nvenc", Codec.AV1, "-cq {q} -rc vbr", YUV420_8_10, bitrateArgs = ""),
+	AMF_H264("h264_amf", Codec.H264, "-qp_i {q} -qp_p {q}", YUV420_ONLY, bitrateArgs = ""),
+	AMF_HEVC("hevc_amf", Codec.HEVC, "-qp_i {q} -qp_p {q}", YUV420_8_10, bitrateArgs = ""),
+	QSV_H264("h264_qsv", Codec.H264, "-global_quality {q}", YUV420_ONLY, bitrateArgs = ""),
+	QSV_HEVC("hevc_qsv", Codec.HEVC, "-global_quality {q}", YUV420_8_10, bitrateArgs = ""),
 	VAAPI_H264("h264_vaapi", Codec.H264, "-rc_mode CQP -qp {q}", YUV420_ONLY, vaapi = true, bitrateArgs = "-rc_mode VBR $PLAIN_BITRATE"),
 	VAAPI_HEVC("hevc_vaapi", Codec.HEVC, "-rc_mode CQP -qp {q}", YUV420_8_10, vaapi = true, bitrateArgs = "-rc_mode VBR $PLAIN_BITRATE"),
 	VIDEOTOOLBOX_H264("h264_videotoolbox", Codec.H264, "-q:v {vtq}", YUV420_ONLY),
@@ -265,7 +265,8 @@ object Ffmpeg {
 		// including "Best quality". Reserve 15% for audio/container overhead.
 		// Lower quality numbers mean higher quality; scale the same budget at
 		// every output resolution, including 720p.
-		val videoRateCap = sizeLimitedVideoBitrate(settings, durationSeconds)
+		val qualityControlled = settings.encoder in setOf(VideoEncoder.X264, VideoEncoder.X265, VideoEncoder.NVENC_H264, VideoEncoder.NVENC_HEVC, VideoEncoder.NVENC_AV1, VideoEncoder.AMF_H264, VideoEncoder.AMF_HEVC, VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC)
+		val videoRateCap = sizeLimitedVideoBitrate(settings, durationSeconds).takeIf { !qualityControlled && settings.encoder.bitrateArgs.isNotEmpty() }
 		val rate = if (videoRateCap != null) {
 			splitArgs(settings.encoder.bitrateArgs
 				.replace("{b2}", "${videoRateCap * 2}")
