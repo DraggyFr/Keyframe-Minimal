@@ -46,7 +46,13 @@ object PreviewFrame {
 	}
 
 	@JvmOverloads
-	fun fitGui(graphics: GuiGraphics, screenScale: Int? = null, extract: Runnable) {
+	fun fitGui(graphics: GuiGraphics, screenScale: Int? = null, extract: Runnable) =
+		fitGuiInternal(graphics, screenScale, true, extract)
+
+	fun fitScreenGui(graphics: GuiGraphics, screenScale: Int? = null, extract: Runnable) =
+		fitGuiInternal(graphics, screenScale, false, extract)
+
+	private fun fitGuiInternal(graphics: GuiGraphics, screenScale: Int?, hudViewport: Boolean, extract: Runnable) {
 		//? if >=1.21.1 <1.21.11 {
 		if (Export.active) return Export.fitHud(graphics, extract)
 		//?}
@@ -60,7 +66,17 @@ object PreviewFrame {
 		val guiHeight = window.guiScaledHeight
 		val area = hudArea(guiWidth, guiHeight, PreviewTexture.crop, exportGuiHeight(screenScale ?: mc.options.guiScale().get()))
 		val pixels = window.guiScale.toFloat()
-		if (screenScale == null) HudManager.viewport = HudViewport(area.x * pixels, 0f, area.width.toFloat(), area.height.toFloat(), area.scale * pixels)
+		val previousViewport = HudManager.viewport
+		val previousFitX = fitX
+		val previousFitScale = fitScale
+		val previousWindowGuiWidth = windowGuiWidth
+		val previousWindowGuiHeight = windowGuiHeight
+		HudManager.viewport = if (hudViewport && screenScale == null) {
+			HudViewport(area.x * pixels, 0f, area.width.toFloat(), area.height.toFloat(), area.scale * pixels)
+		} else {
+			null
+		}
+		graphics.flush()
 		graphics.pose().pushMatrix().translate(area.x, 0f).scale(area.scale)
 		window.guiScaledWidth = area.width
 		window.guiScaledHeight = area.height
@@ -68,13 +84,25 @@ object PreviewFrame {
 		fitScale = area.scale
 		windowGuiWidth = guiWidth
 		windowGuiHeight = guiHeight
+		var scissorEnabled = false
 		try {
+			graphics.enableScissor(0, 0, area.width, area.height)
+			scissorEnabled = true
 			extract.run()
+			graphics.flush()
 		} finally {
-			fitScale = 0f
+			if (scissorEnabled) {
+				graphics.disableScissor()
+				graphics.flush()
+			}
 			window.guiScaledWidth = guiWidth
 			window.guiScaledHeight = guiHeight
 			graphics.pose().popMatrix()
+			fitX = previousFitX
+			fitScale = previousFitScale
+			windowGuiWidth = previousWindowGuiWidth
+			windowGuiHeight = previousWindowGuiHeight
+			HudManager.viewport = previousViewport
 		}
 	}
 

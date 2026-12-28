@@ -739,19 +739,6 @@ object Export {
 		session.ffmpegNanos = 0
 	}
 
-	private fun statusLines(session: Session): List<String> {
-		val now = System.nanoTime()
-		val frames = session.captured - session.statusFrames
-		val fps = frames * NANOS_PER_SECOND.toDouble() / (now - session.statusTime)
-		val average = session.captured * NANOS_PER_SECOND.toDouble() / maxOf(now - session.firstCapture, 1L)
-		val perFrame = maxOf(frames, 1).toDouble() * 1_000_000
-		val readback = session.readbackNanos / perFrame
-		val ffmpeg = session.ffmpegNanos / perFrame
-		val render = maxOf((now - session.statusTime) / perFrame - readback - ffmpeg, 0.0)
-		val samples = session.settings.blurSamples
-		return statusLines(session.frame / samples, session.totalFrames, fps, average, render, readback, ffmpeg)
-	}
-
 	private fun nanosPerTick(): Long {
 		val tickRate = Minecraft.getInstance().level?.tickRateManager()
 		return if (tickRate != null && tickRate.runsNormally()) tickRate.nanosecondsPerTick() else MIN_NANOS_PER_TICK

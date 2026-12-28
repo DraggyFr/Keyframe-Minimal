@@ -68,7 +68,7 @@ object PreviewTexture {
 			blurred = false
 			return
 		}
-		if (Editor.frozen || Keyframe.rolling) {
+		if (Editor.frozen || Keyframe.rolling || Keyframe.fastSeeking || Editor.waiting) {
 			if (filled) encoder.copyTextureToTexture(texture, source, 0, 0, 0, 0, 0, width, height)
 			return
 		}
@@ -118,6 +118,11 @@ object PreviewTexture {
 		GL30.glDeleteFramebuffers(framebuffer)
 	}
 	//?}
+
+	fun clear() {
+		filled = false
+		blurred = false
+	}
 
 	fun close() {
 		view?.close()

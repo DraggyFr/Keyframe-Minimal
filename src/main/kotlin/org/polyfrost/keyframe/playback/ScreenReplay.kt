@@ -49,7 +49,9 @@ import org.polyfrost.compose.minecraft.screen.ComposeScreen
 import androidx.compose.ui.geometry.Offset
 //? if >=1.21.11
 //import com.mojang.blaze3d.platform.cursor.CursorType
+import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.gui.GuiGraphics
+import org.lwjgl.opengl.GL11
 //? if >=1.21.11 {
 /*import net.minecraft.client.gui.components.AbstractScrollArea
 *///?} else
@@ -127,6 +129,7 @@ import org.polyfrost.keyframe.editor.Editor
 import org.polyfrost.keyframe.editor.EditorScreen
 import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.export.PreviewFrame
+import org.polyfrost.keyframe.export.PreviewTexture
 import org.polyfrost.keyframe.recording.ReplayFile
 import org.polyfrost.keyframe.recording.ReplayReader
 import org.polyfrost.keyframe.recording.ReplayRecord
@@ -408,6 +411,7 @@ abstract class ScreenReplayCore {
 	}
 
 	fun begin(reader: ReplayReader) {
+		resetRecordedGuiState()
 		val mc = Minecraft.getInstance()
 		ownDebugOverlay = mc.debugEntries.isOverlayVisible
 		ownHideGui = mc.gui.hud.isHidden
@@ -417,12 +421,8 @@ abstract class ScreenReplayCore {
 		track = SampleTrack({ _, before, after, _, time -> interpolateCursor(before, after, time) }) { generateSequence(reader::next).firstNotNullOfOrNull(::decodeCursor) }
 	}
 
-	fun end() {
+	fun resetRecordedGuiState() {
 		adopt(null)
-		PolyPlusCompat.skip(STAGE_EXIT_TICKS)
-		reader?.close()
-		reader = null
-		track = null
 		pending = null
 		recorded = null
 		recordedStyle = null
@@ -430,12 +430,21 @@ abstract class ScreenReplayCore {
 		mismatchSince = -1
 		state = null
 		tabList = false
-		showOverlays(ownDebugOverlay, ownHideGui, ownProfilerChart, ownChatPeek)
-		chatScroll = 0
 		HudManager.resetVisibilityKeys()
 		clickTarget = null
 		clickTime = Double.NEGATIVE_INFINITY
 		heldButtons = 0
+		clicking = false
+	}
+
+	fun end() {
+		resetRecordedGuiState()
+		PolyPlusCompat.skip(STAGE_EXIT_TICKS)
+		reader?.close()
+		reader = null
+		track = null
+		showOverlays(ownDebugOverlay, ownHideGui, ownProfilerChart, ownChatPeek)
+		chatScroll = 0
 	}
 
 	fun onTransition(record: ReplayRecord) {
@@ -588,6 +597,37 @@ abstract class ScreenReplayCore {
 object ScreenReplay : ScreenReplayCore() {
 	var extractingPreview = false
 		private set
+
+	private var previewWorldReady: Boolean? = null
+	private var renderTailCursorScreen: Screen? = null
+	private var renderTailCursor: CursorSample? = null
+
+	fun updatePreviewReadiness() {
+		if (!Keyframe.previewing) {
+			previewWorldReady = null
+			return
+		}
+		val ready = Keyframe.loaded || Keyframe.inMenu
+		val previous = previewWorldReady
+		if (previous != null && previous != ready) {
+			resetRecordedGuiState()
+			PreviewTexture.clear()
+		}
+		previewWorldReady = ready
+	}
+
+	fun suppressPreviewGui(): Boolean {
+		if (!Keyframe.previewing) return false
+		val mc = Minecraft.getInstance()
+		return mc.gui.screen() is LevelLoadingScreen ||
+			(!Keyframe.loaded && !Keyframe.inMenu) ||
+			Keyframe.rolling || Keyframe.fastSeeking || Editor.waiting
+	}
+
+	fun drawCursorAtRenderTail(screen: Screen, graphics: GuiGraphics) {
+		if (renderTailCursorScreen !== screen) return
+		renderTailCursor?.let { drawCursor(graphics, it) }
+	}
 
 	@Volatile
 	private var renderingHudChat = false
@@ -820,9 +860,11 @@ object ScreenReplay : ScreenReplayCore() {
 	fun previewsChat(): Boolean = previewed is ChatScreen
 
 	fun extractPreview(graphics: GuiGraphics, deltaTracker: DeltaTracker) {
+		updatePreviewReadiness()
+		if (suppressPreviewGui()) return
 		val screen = previewed ?: return
 		val containerScale = if (screen is AbstractContainerScreen<*>) BetterScreensCompat.containerScale() else null
-		PreviewFrame.fitGui(graphics, containerScale) {
+		PreviewFrame.fitScreenGui(graphics, containerScale) {
 			val cursor = sample(deltaTracker, graphics)
 			extractingPreview = true
 			try {
@@ -837,11 +879,17 @@ object ScreenReplay : ScreenReplayCore() {
 					applyState()
 				}
 				if (cursor != null) aim(screen, graphics, cursor)
-				//? if >=26.4 {
-				/*withMouse(graphics, cursor?.mouseX ?: -1, cursor?.mouseY ?: -1) { screen.renderWithTooltip(graphics) }
-				*///?} else
-				screen.renderWithTooltip(graphics, cursor?.mouseX ?: -1, cursor?.mouseY ?: -1, deltaTracker.getGameTimeDeltaTicks())
-				if (cursor != null) drawCursor(graphics, cursor)
+				renderTailCursorScreen = screen
+				renderTailCursor = cursor
+				try {
+					//? if >=26.4 {
+					/*withMouse(graphics, cursor?.mouseX ?: -1, cursor?.mouseY ?: -1) { screen.renderWithTooltip(graphics) }
+					*///?} else
+					screen.renderWithTooltip(graphics, cursor?.mouseX ?: -1, cursor?.mouseY ?: -1, deltaTracker.getGameTimeDeltaTicks())
+				} finally {
+					renderTailCursorScreen = null
+					renderTailCursor = null
+				}
 			} catch (e: RuntimeException) {
 				drop(e)
 			} finally {
@@ -970,12 +1018,21 @@ object ScreenReplay : ScreenReplayCore() {
 	fun drawCursor(graphics: GuiGraphics, cursor: CursorSample) {
 		if (!showsReplayedScreen()) return
 		val image = SystemCursor.get() ?: return
-		graphics.pose().pushMatrix().translate(cursor.x, cursor.y).scale(image.scale / cursor.guiScale)
-		//? if >=1.21.11 {
-		/*graphics.blit(RenderPipelines.GUI_TEXTURED, image.texture, -image.hotX, -image.hotY, 0f, 0f, image.width, image.height, image.width, image.height)
-		*///?} else
-		graphics.blit(image.texture, -image.hotX, -image.hotY, 0f, 0f, image.width, image.height, image.width, image.height)
-		graphics.pose().popMatrix()
+		graphics.flush()
+		val depthEnabled = GL11.glIsEnabled(GL11.GL_DEPTH_TEST)
+		RenderSystem.disableDepthTest()
+		graphics.pose().pushMatrix()
+		try {
+			graphics.pose().translate(cursor.x.toDouble(), cursor.y.toDouble(), 1000.0).scale(image.scale / cursor.guiScale)
+			//? if >=1.21.11 {
+			/*graphics.blit(RenderPipelines.GUI_TEXTURED, image.texture, -image.hotX, -image.hotY, 0f, 0f, image.width, image.height, image.width, image.height)
+			*///?} else
+			graphics.blit(image.texture, -image.hotX, -image.hotY, 0f, 0f, image.width, image.height, image.width, image.height)
+		} finally {
+			graphics.pose().popMatrix()
+			graphics.flush()
+			if (depthEnabled) RenderSystem.enableDepthTest() else RenderSystem.disableDepthTest()
+		}
 	}
 }
 //?}

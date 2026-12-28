@@ -37,6 +37,7 @@ import org.polyfrost.keyframe.export.AudioCapture
 import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.export.ExportSettings
 import org.polyfrost.keyframe.export.MAX_PRE_ROLL_TICKS
+import org.polyfrost.keyframe.export.PreviewTexture
 import org.polyfrost.keyframe.export.exportFrames
 import org.polyfrost.keyframe.recording.Clip
 import org.polyfrost.keyframe.recording.ClipBoot
@@ -707,6 +708,7 @@ abstract class KeyframeCore {
 		val session = Session(file, reader, channel, connection, clip, export, preview, entries, worlds)
 		session.origin = entryBefore(entries, session.rollTo)
 		this.session = session
+		if (preview) PreviewTexture.clear()
 		FreeCamera.reset()
 		export?.let { FreeCamera.load(it.camera, it.cameraEase) }
 		Puppet.begin(sideReader(session))
@@ -731,6 +733,10 @@ abstract class KeyframeCore {
 
 	fun moveTo(tick: Int): Boolean {
 		val session = session ?: return false
+		if (tick != session.tick || tick == 0) {
+			ScreenReplay.resetRecordedGuiState()
+			PreviewTexture.clear()
+		}
 		session.fastSeeking = tick < session.tick
 		val entry = entryBefore(session.entries, tick)
 		val checkpoint = session.checkpoints.lastOrNull { it.tick <= tick }
