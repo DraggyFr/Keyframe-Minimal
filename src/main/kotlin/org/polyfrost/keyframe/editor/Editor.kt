@@ -861,6 +861,7 @@ object Editor {
 						preloadFinishPending = false
 						preloadingClips = null
 						preloadInfos = emptyList()
+						preloadPendingClips = emptyList()
 						preloadDecodeComplete = false
 						preloadBakeIndex = 0
 						preloadBakingFile = null
@@ -919,6 +920,7 @@ object Editor {
 		preloadStatus = "Decoding replay data"
 		preloadingClips = null
 		preloadInfos = emptyList()
+		preloadPendingClips = emptyList()
 		preloadDecodeComplete = false
 		preloadBakeIndex = 0
 		preloadBakingFile = null
