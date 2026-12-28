@@ -27,6 +27,12 @@ import org.polyfrost.keyframe.compat.maxTextureSize
 import org.polyfrost.keyframe.compat.realNanos
 import org.polyfrost.keyframe.compat.resizeRenderTargets
 import org.polyfrost.keyframe.compat.setTimeSource
+//? if >=1.21.1 <1.21.11 {
+import net.minecraft.client.gui.GuiGraphics
+import org.polyfrost.keyframe.compat.popMatrix
+import org.polyfrost.keyframe.compat.pushMatrix
+import org.polyfrost.oneconfig.api.hud.v1.HudViewport
+//?}
 //? if <1.21.1 {
 /*import org.polyfrost.keyframe.compat.execute
 import org.polyfrost.keyframe.compat.gameWindow
@@ -178,45 +184,31 @@ object Export {
 	var screenHeight = 0
 		private set
 
-	private var renderWindowWidth = 0
-	private var renderWindowHeight = 0
-	private var windowSizeOverridden = false
 	private var renderTargetsOverridden = false
 
+	// Window.calculateScale must always use the actual GLFW dimensions. Export
+	// GUI scaling is applied only while drawing the encoded HUD.
 	@JvmStatic
-	fun guiScale(guiScale: Int, height: Int): Int = if (session == null) guiScale else normalizedGuiScale(guiScale, height, screenHeight)
+	@Suppress("UNUSED_PARAMETER")
+	fun guiScale(guiScale: Int, height: Int): Int = guiScale
 
-	private fun updateWindowGuiScale(mc: Minecraft) {
-		//? if >=1.21.11 {
-		/*mc.window.guiScale = mc.window.calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode)
-		*///?} else
-		mc.window.guiScale = mc.window.calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode).toDouble()
+	@JvmStatic
+	fun outputGuiScale(guiScale: Int, width: Int, height: Int, referenceHeight: Int, enforceUnicode: Boolean): Int {
+		val limit = normalizedGuiScale(guiScale, height, referenceHeight)
+		var scale = 1
+		while (scale != limit && width / (scale + 1) >= 320 && height / (scale + 1) >= 240) scale++
+		if (enforceUnicode && scale != 1 && scale % 2 != 0) scale--
+		return scale.coerceAtLeast(1)
 	}
 
 	/**
-	 * Restore the live window metrics before rendering or hit-testing the editor UI.
-	 * The main render target deliberately remains at export resolution until readback.
+	 * Refresh the editor layout without changing Window.width/height. Those
+	 * fields always represent the live GLFW framebuffer, including during export.
 	 */
 	@JvmStatic
 	fun restoreWindowForUi() {
-		if (!windowSizeOverridden) return
 		val mc = Minecraft.getInstance()
 		val window = mc.window
-		// Query the live framebuffer before restoring UI metrics. The cached
-		// pre-export size can be stale after minimize/restore or maximize.
-		window.refreshFramebufferSize()
-		val liveWidth = window.width
-		val liveHeight = window.height
-		val width = liveWidth.takeIf { it > 0 } ?: renderWindowWidth
-		val height = liveHeight.takeIf { it > 0 } ?: renderWindowHeight
-		windowSizeOverridden = false
-		renderWindowWidth = 0
-		renderWindowHeight = 0
-		if (width > 0 && height > 0) {
-			window.width = width
-			window.height = height
-		}
-		updateWindowGuiScale(mc)
 		val screen = mc.screen
 		if (screen is EditorScreen && (screen.width != window.guiScaledWidth || screen.height != window.guiScaledHeight)) {
 			screen.resize(mc, window.guiScaledWidth, window.guiScaledHeight)
@@ -408,8 +400,9 @@ object Export {
 
 	@JvmStatic
 	fun beginFrame(): Int {
-		restoreWindowForUi()
 		val session = session ?: return 0
+		session.hudVisibleForFrame = session.settings.hud && FreeCamera.current == null
+		session.handVisibleForFrame = session.settings.hand && FreeCamera.current == null
 		if (!Minecraft.getInstance().isWindowActive && !session.finishingReadbacks) {
 			session.armed = false
 			session.pendingTicks = 0
@@ -434,15 +427,8 @@ object Export {
 			return 0
 		}
 
-		val window = mc.window
-		if (window.width != session.settings.width || window.height != session.settings.height) {
-			renderWindowWidth = window.width
-			renderWindowHeight = window.height
-			windowSizeOverridden = true
-			window.width = session.settings.width
-			window.height = session.settings.height
-			updateWindowGuiScale(mc)
-		}
+		// Keep Window.width/height tied to the real GLFW framebuffer. Only the
+		// offscreen render targets are resized for the encoded video.
 		val target = mc.gameRenderer.mainRenderTarget().colorTexture!!
 		if (target.getWidth(0) != session.settings.width || target.getHeight(0) != session.settings.height) {
 			renderTargetsOverridden = true
@@ -457,7 +443,6 @@ object Export {
 
 	@JvmStatic
 	fun endFrame() {
-		restoreWindowForUi()
 		val session = session ?: return
 		if (!session.armed) return
 		session.armed = false
@@ -612,10 +597,61 @@ object Export {
 	val titles: List<TitleSpan> get() = session?.settings?.titles.orEmpty()
 
 	@JvmStatic
-	fun renderHud(): Boolean = FreeCamera.current == null && (session?.settings?.hud ?: (!Keyframe.previewing || KeyframeConfig.hud))
+	fun renderHud(): Boolean {
+		val active = session
+		return active?.hudVisibleForFrame ?: (FreeCamera.current == null && (!Keyframe.previewing || KeyframeConfig.hud))
+	}
 
 	@JvmStatic
-	fun renderHand(): Boolean = FreeCamera.current == null && (session?.settings?.hand ?: (!Keyframe.previewing || KeyframeConfig.hand))
+	fun renderHand(): Boolean {
+		val active = session
+		return active?.handVisibleForFrame ?: (FreeCamera.current == null && (!Keyframe.previewing || KeyframeConfig.hand))
+	}
+
+	//? if >=1.21.1 <1.21.11 {
+	/**
+	 * Render the encoded HUD using export-space GUI coordinates. The GLFW Window
+	 * dimensions and its display projection remain untouched for the editor UI.
+	 */
+	@JvmStatic
+	fun fitHud(graphics: GuiGraphics, extract: Runnable) {
+		val active = session ?: return extract.run()
+		val mc = Minecraft.getInstance()
+		val window = mc.window
+		val liveWidth = window.guiScaledWidth
+		val liveHeight = window.guiScaledHeight
+		if (liveWidth <= 0 || liveHeight <= 0) return extract.run()
+
+		val previousScale = window.guiScale
+		val previousWidth = window.guiScaledWidth
+		val previousHeight = window.guiScaledHeight
+		val previousViewport = HudManager.viewport
+		val scale = outputGuiScale(mc.options.guiScale().get(), active.settings.width, active.settings.height, screenHeight, mc.isEnforceUnicode)
+		val exportGuiWidth = ceil(active.settings.width.toDouble() / scale).toInt().coerceAtLeast(1)
+		val exportGuiHeight = ceil(active.settings.height.toDouble() / scale).toInt().coerceAtLeast(1)
+		val scaleX = liveWidth.toFloat() / exportGuiWidth
+		val scaleY = liveHeight.toFloat() / exportGuiHeight
+
+		graphics.pose().pushMatrix()
+		graphics.pose().scale(scaleX, scaleY, 1f)
+		//? if >=1.21.11 {
+		/*window.guiScale = scale
+		*///?} else
+		window.guiScale = scale.toDouble()
+		window.guiScaledWidth = exportGuiWidth
+		window.guiScaledHeight = exportGuiHeight
+		HudManager.viewport = HudViewport(0f, 0f, exportGuiWidth.toFloat(), exportGuiHeight.toFloat(), scale.toFloat())
+		try {
+			extract.run()
+		} finally {
+			graphics.pose().popMatrix()
+			window.guiScale = previousScale
+			window.guiScaledWidth = previousWidth
+			window.guiScaledHeight = previousHeight
+			HudManager.viewport = previousViewport
+		}
+	}
+	//?}
 
 	private fun problem(settings: ExportSettings, totalFrames: Int): String? {
 		val maxSize = maxTextureSize()
@@ -1165,6 +1201,12 @@ object Export {
 
 		@Volatile
 		var now = 0L
+
+		@Volatile
+		var hudVisibleForFrame = settings.hud
+
+		@Volatile
+		var handVisibleForFrame = settings.hand
 
 		var armed = false
 		var ticking = false

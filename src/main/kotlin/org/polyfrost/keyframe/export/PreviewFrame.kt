@@ -47,6 +47,7 @@ object PreviewFrame {
 
 	@JvmOverloads
 	fun fitGui(graphics: GuiGraphics, screenScale: Int? = null, extract: Runnable) {
+		if (Export.active) return Export.fitHud(graphics, extract)
 		if (!Keyframe.previewing || Editor.away || PreviewTexture.bounds == null) {
 			HudManager.viewport = null
 			return extract.run()
@@ -92,14 +93,8 @@ object PreviewFrame {
 
 	private fun exportGuiHeight(guiScale: Int): Int {
 		val mc = Minecraft.getInstance()
-		val window = mc.window
-		val width = window.width
-		val height = window.height
-		window.width = Editor.exportWidth
-		window.height = Editor.exportHeight
-		val scale = window.calculateScale(if (Export.active) guiScale else normalizedGuiScale(guiScale, Editor.exportHeight, height), mc.isEnforceUnicode)
-		window.width = width
-		window.height = height
+		val referenceHeight = if (Export.active) Export.screenHeight else mc.window.height
+		val scale = Export.outputGuiScale(guiScale, Editor.exportWidth, Editor.exportHeight, referenceHeight, mc.isEnforceUnicode)
 		return ceil(Editor.exportHeight.toDouble() / scale).toInt()
 	}
 }

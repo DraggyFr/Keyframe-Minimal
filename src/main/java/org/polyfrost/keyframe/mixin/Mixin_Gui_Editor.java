@@ -67,7 +67,7 @@ abstract class Mixin_Gui_Editor {
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;render(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/DeltaTracker;)V")
 	)
 	private void keyframe$fitHud(Gui gui, GuiGraphics graphics, DeltaTracker deltaTracker, Operation<Void> original) {
-		PreviewFrame.INSTANCE.fitGui(graphics, () -> {
+		Runnable render = () -> {
 			if (!Editor.INSTANCE.getPreloading() && Export.renderHud() && !ScreenReplay.INSTANCE.suppressLiveHud()) {
 				if (ScreenReplay.INSTANCE.suppressChatHud()) {
 					ScreenReplay.INSTANCE.withHudChatSuppressed(() -> original.call(gui, graphics, deltaTracker));
@@ -76,7 +76,15 @@ abstract class Mixin_Gui_Editor {
 				}
 			}
 			if (!Editor.INSTANCE.getPreloading()) TitleOverlay.extract(graphics);
-		});
+		};
+		// Export coordinates are applied only around the replay HUD. The editor
+		// screen is rendered later with unchanged live Window metrics.
+		//? if >=1.21.1 <1.21.11 {
+		if (Export.getActive()) Export.fitHud(graphics, render);
+		else PreviewFrame.INSTANCE.fitGui(graphics, render);
+		//?} else {
+		PreviewFrame.INSTANCE.fitGui(graphics, render);
+		//?}
 	}
 	//?}
 
@@ -110,9 +118,15 @@ abstract class Mixin_Gui_Editor {
 			ScreenReplay.INSTANCE.setExtractedPreviewToasts(false);
 			return;
 		}
-		PreviewFrame.INSTANCE.fitGui(graphics, () -> {
+		Runnable render = () -> {
 			if (Export.renderHud()) original.call(toasts, graphics);
-		});
+		};
+		//? if >=1.21.1 <1.21.11 {
+		if (Export.getActive()) Export.fitHud(graphics, render);
+		else PreviewFrame.INSTANCE.fitGui(graphics, render);
+		//?} else {
+		PreviewFrame.INSTANCE.fitGui(graphics, render);
+		//?}
 	}
 
 	//? if <1.21.11 {

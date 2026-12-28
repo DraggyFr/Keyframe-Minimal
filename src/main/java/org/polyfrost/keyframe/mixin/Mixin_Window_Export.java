@@ -14,7 +14,7 @@ abstract class Mixin_Window_Export {
 	public abstract int getHeight();
 
 	@ModifyVariable(method = "calculateScale", at = @At("HEAD"), argsOnly = true, ordinal = 0)
-	private int keyframe$normalizeGuiScale(int guiScale) {
+	private int keyframe$keepLiveWindowGuiScale(int guiScale) {
 		return Export.guiScale(guiScale, this.getHeight());
 	}
 }
