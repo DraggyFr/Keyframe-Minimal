@@ -1130,7 +1130,9 @@ object Editor {
 
 	fun addBlur(at: Int = playhead) {
 		val start = at.coerceAtMost(maxOf(total - 1, 0))
-		val blur = TimelineBlur(start, maxOf(minOf(start + 3 * TICKS_PER_SECOND, total), start + 1))
+		val end = maxOf(minOf(start + 3 * TICKS_PER_SECOND, total), start + 1)
+		val lane = (0..15).firstOrNull { row -> blurs.none { it.lane == row && it.start < end && it.end > start } } ?: 15
+		val blur = TimelineBlur(start, end, lane = lane)
 		commit(project.copy(blurs = blurs + blur))
 		selectedBlur = blurs.lastIndex
 	}
@@ -1189,7 +1191,9 @@ object Editor {
 
 	fun addTitle(at: Int = playhead) {
 		val start = at.coerceAtMost(maxOf(total - 1, 0))
-		val title = TimelineTitle("Title", start, maxOf(minOf(start + TITLE_TICKS, total), start + 1))
+		val end = maxOf(minOf(start + TITLE_TICKS, total), start + 1)
+		val lane = (0..15).firstOrNull { row -> titles.none { it.lane == row && it.start < end && it.end > start } } ?: 15
+		val title = TimelineTitle("Title", start, end, lane = lane)
 		commit(project.copy(titles = titles + title))
 		focusNewTitle = true
 		selectedTitle = titles.lastIndex
