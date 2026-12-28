@@ -270,8 +270,8 @@ object Ffmpeg {
 			}
 		} else {
 			when (settings.encoder) {
-				VideoEncoder.X264 -> listOf("-crf", "16", "-preset", "veryfast")
-				VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC -> listOf("-global_quality", "15")
+				VideoEncoder.X264 -> listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast")
+				VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC -> listOf("-global_quality", "${settings.quality.coerceIn(1, 51)}")
 				else -> splitArgs(settings.encoder.qualityArgs
 					.replace("{q}", "${settings.quality}")
 					.replace("{qindex}", "${settings.quality * 4}")

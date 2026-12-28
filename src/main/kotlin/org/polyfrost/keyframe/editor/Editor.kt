@@ -63,6 +63,8 @@ import org.polyfrost.oneconfig.utils.v1.NetworkUtils
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.StandardCopyOption
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
@@ -1470,15 +1472,35 @@ object Editor {
 
 	private fun commit(next: Project, seekAfter: Boolean = true) {
 		if (next == project) return
-		if (next.clips.isEmpty() && clips.isNotEmpty() && Keyframe.active) {
-			Keyframe.stop(EditorScreen())
+		// Invalidate queued decode callbacks before publishing a new project
+		// snapshot. A stale preload must never restore clips from an older state.
+		importGenerationId.incrementAndGet()
+		ReplayPreloader.cancel()
+		val removedFiles = clips.mapTo(LinkedHashSet()) { it.file } - next.clips.map { it.file }.toSet()
+		if (next.clips.isEmpty() && clips.isNotEmpty()) {
+			if (Keyframe.active) Keyframe.stop(EditorScreen())
 			pendingFile = null
 			previewFile = null
+			PreviewTexture.close()
 			play(false)
 		}
 		history.push(project)
 		project = next
 		marked = emptySet()
+		removedFiles.forEach { fileName ->
+			val file = Recorder.replayFile(fileName)
+			if (previewFile == file || (Keyframe.active && Keyframe.file == file)) {
+				if (Keyframe.active && Keyframe.file == file) Keyframe.stop(EditorScreen())
+				if (previewFile == file) previewFile = null
+				if (pendingFile == file) pendingFile = null
+				PreviewTexture.close()
+			}
+			// The last timeline reference to this recording is gone: release its
+			// decoded packets/audio, baked snapshots, and thumbnail strip data.
+			ReplayPreloader.unload(listOf(file))
+			ReplayCheckpointCache.invalidate(file)
+			Thumbnails.forget(file)
+		}
 		afterEdit()
 		if (seekAfter) refreshPreviewAtPlayhead()
 	}
@@ -1492,7 +1514,17 @@ object Editor {
 	private fun save(file: Path, value: Any) {
 		try {
 			Files.createDirectories(file.parent)
-			Files.writeString(file, GSON.toJson(value))
+			val temporary = Files.createTempFile(file.parent, file.fileName.toString(), ".tmp")
+			try {
+				Files.writeString(temporary, GSON.toJson(value))
+				try {
+					Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+				} catch (_: AtomicMoveNotSupportedException) {
+					Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING)
+				}
+			} finally {
+				Files.deleteIfExists(temporary)
+			}
 		} catch (e: IOException) {
 			LOGGER.warn("Could not save {}", file, e)
 		}
