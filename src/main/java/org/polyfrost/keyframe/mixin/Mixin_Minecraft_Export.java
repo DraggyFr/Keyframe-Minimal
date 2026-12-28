@@ -21,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class Mixin_Minecraft_Export {
 	@Inject(method = "resizeDisplay()V", at = @At("HEAD"), cancellable = true)
 	private void keyframe$keepExportDisplaySize(CallbackInfo ci) {
-		if (Export.getActive()) ci.cancel();
+		if (Export.isExportRenderPassActive()) ci.cancel();
 	}
 
 	@Inject(
@@ -31,7 +31,7 @@ public abstract class Mixin_Minecraft_Export {
 		*///?} elif >=1.21.11 {
 		/*at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/Window;updateDisplay(Lcom/mojang/blaze3d/TracyFrameCapture;)V", shift = At.Shift.AFTER)
 		*///?} else
-		at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/Window;updateDisplay()V", shift = At.Shift.AFTER)
+		at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/Window;updateDisplay()V", shift = At.Shift.BEFORE)
 	)
 	private void keyframe$readback(CallbackInfo ci) {
 		Export.endFrame();

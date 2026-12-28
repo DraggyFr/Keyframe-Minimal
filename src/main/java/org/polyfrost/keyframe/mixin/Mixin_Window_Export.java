@@ -17,18 +17,18 @@ abstract class Mixin_Window_Export {
 	@ModifyReturnValue(method = "getWidth", at = @At("RETURN"))
 	private int keyframe$lockExportWidth(int width) {
 		int exportWidth = Export.exportWidth();
-		return exportWidth > 0 ? exportWidth : width;
+		return Export.isExportRenderPassActive() && exportWidth > 0 ? exportWidth : width;
 	}
 
 	@ModifyReturnValue(method = "getHeight", at = @At("RETURN"))
 	private int keyframe$lockExportHeight(int height) {
 		int exportHeight = Export.exportHeight();
-		return exportHeight > 0 ? exportHeight : height;
+		return Export.isExportRenderPassActive() && exportHeight > 0 ? exportHeight : height;
 	}
 
 	@ModifyVariable(method = "calculateScale", at = @At("HEAD"), argsOnly = true, ordinal = 0)
 	private int keyframe$keepLiveWindowGuiScale(int guiScale) {
-		return Export.guiScale(guiScale, this.getHeight());
+		return Export.guiScale(guiScale, Export.isExportRenderPassActive() ? Export.exportHeight() : this.getHeight());
 	}
 }
 //?} else {

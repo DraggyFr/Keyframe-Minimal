@@ -185,14 +185,124 @@ object Export {
 		private set
 
 	private var renderTargetsOverridden = false
+	@Volatile
+	private var exportRenderPassActive = false
+	private data class ExportRenderPassState(
+		val width: Int,
+		val height: Int,
+		val guiWidth: Int,
+		val guiHeight: Int,
+		val guiScale: Double,
+		val targetWidth: Int,
+		val targetHeight: Int,
+	)
+	private var exportRenderPassState: ExportRenderPassState? = null
+
+	@JvmStatic
+	fun isExportRenderPassActive(): Boolean = exportRenderPassActive
+
+	private fun windowInt(window: Any, name: String): Int =
+		window.javaClass.getDeclaredField(name).let { it.isAccessible = true; it.getInt(window) }
+
+	private fun windowDouble(window: Any, name: String): Double =
+		window.javaClass.getDeclaredField(name).let { it.isAccessible = true; it.getDouble(window) }
+
+	private fun setWindowInt(window: Any, name: String, value: Int) {
+		window.javaClass.getDeclaredField(name).let { it.isAccessible = true; it.setInt(window, value) }
+	}
+
+	private fun setWindowDouble(window: Any, name: String, value: Double) {
+		window.javaClass.getDeclaredField(name).let { it.isAccessible = true; it.setDouble(window, value) }
+	}
+
+	private fun calculateWindowScale(window: Any, mc: Minecraft) {
+		val method = window.javaClass.getDeclaredMethod("calculateScale", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+		method.isAccessible = true
+		method.invoke(window, mc.options.guiScale().get(), mc.isEnforceUnicode)
+	}
+
+	private fun resizeGameRenderer(mc: Minecraft, width: Int, height: Int) {
+		val method = mc.gameRenderer.javaClass.getDeclaredMethod("resize", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+		method.isAccessible = true
+		method.invoke(mc.gameRenderer, width, height)
+		RenderSystem.viewport(0, 0, width, height)
+	}
+
+	/** Switch the complete Minecraft render surface to export-space dimensions. */
+	@JvmStatic
+	fun enterExportRenderPass() {
+		val active = session ?: return
+		if (exportRenderPassActive) return
+		val mc = Minecraft.getInstance()
+		val window = mc.window
+		val target = mc.gameRenderer.mainRenderTarget().colorTexture!!
+		val state = ExportRenderPassState(
+			windowInt(window, "width"),
+			windowInt(window, "height"),
+			windowInt(window, "guiScaledWidth"),
+			windowInt(window, "guiScaledHeight"),
+			windowDouble(window, "guiScale"),
+			target.getWidth(0),
+			target.getHeight(0),
+		)
+		exportRenderPassState = state
+		exportRenderPassActive = true
+		try {
+			setWindowInt(window, "width", active.settings.width)
+			setWindowInt(window, "height", active.settings.height)
+			calculateWindowScale(window, mc)
+			resizeRenderTargets(active.settings.width, active.settings.height)
+			resizeGameRenderer(mc, active.settings.width, active.settings.height)
+		} catch (failure: Throwable) {
+			exportRenderPassActive = false
+			exportRenderPassState = null
+			setWindowInt(window, "width", state.width)
+			setWindowInt(window, "height", state.height)
+			setWindowInt(window, "guiScaledWidth", state.guiWidth)
+			setWindowInt(window, "guiScaledHeight", state.guiHeight)
+			setWindowDouble(window, "guiScale", state.guiScale)
+			throw failure
+		}
+	}
+
+	/** Restore the live GLFW surface before the backdrop and editor overlay draw. */
+	@JvmStatic
+	fun exitExportRenderPass() {
+		if (!exportRenderPassActive) return
+		val state = exportRenderPassState ?: run {
+			exportRenderPassActive = false
+			return
+		}
+		val mc = Minecraft.getInstance()
+		val window = mc.window
+		exportRenderPassActive = false
+		exportRenderPassState = null
+		// A resize callback may have arrived while export dimensions were active.
+		window.refreshFramebufferSize()
+		val liveWidth = windowInt(window, "width")
+		val liveHeight = windowInt(window, "height")
+		if (liveWidth > 0 && liveHeight > 0) {
+			resizeRenderTargets(liveWidth, liveHeight)
+			if (liveWidth == state.width && liveHeight == state.height) {
+				setWindowInt(window, "guiScaledWidth", state.guiWidth)
+				setWindowInt(window, "guiScaledHeight", state.guiHeight)
+				setWindowDouble(window, "guiScale", state.guiScale)
+			} else {
+				calculateWindowScale(window, mc)
+			}
+			resizeGameRenderer(mc, liveWidth, liveHeight)
+		}
+		HudManager.viewport = null
+		HudManager.invalidate()
+	}
 	private var exportGuiWidth = 0
 	private var exportGuiHeight = 0
 
 	@JvmStatic
-	fun exportWidth(): Int = session?.settings?.width ?: 0
+	fun exportWidth(): Int = if (exportRenderPassActive) session?.settings?.width ?: 0 else 0
 
 	@JvmStatic
-	fun exportHeight(): Int = session?.settings?.height ?: 0
+	fun exportHeight(): Int = if (exportRenderPassActive) session?.settings?.height ?: 0 else 0
 
 	// Window.calculateScale must always use the actual GLFW dimensions. Export
 	// GUI scaling is applied only while drawing the encoded HUD.
@@ -414,6 +524,7 @@ object Export {
 	@JvmStatic
 	fun beginFrame(): Int {
 		val session = session ?: return 0
+		enterExportRenderPass()
 		session.hudVisibleForFrame = session.settings.hud && FreeCamera.current == null
 		session.handVisibleForFrame = session.settings.hand && FreeCamera.current == null
 		// Offscreen export must continue while GLFW is unfocused (Alt+Tab).
@@ -451,6 +562,7 @@ object Export {
 
 	@JvmStatic
 	fun endFrame() {
+		exitExportRenderPass()
 		val session = session ?: return
 		if (!session.armed) return
 		session.armed = false
@@ -591,6 +703,8 @@ object Export {
 			active.overlayCaptureSucceeded = capture(active)
 		} catch (e: Exception) {
 			abort(active, e.message ?: e.toString())
+		} finally {
+			exitExportRenderPass()
 		}
 	}
 
