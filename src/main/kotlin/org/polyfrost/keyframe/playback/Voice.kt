@@ -1,6 +1,7 @@
 package org.polyfrost.keyframe.playback
 
 import io.github.jaredmdobson.concentus.OpusDecoder
+import org.lwjgl.openal.AL
 import org.lwjgl.openal.AL10
 import org.polyfrost.keyframe.KeyframeMod
 import org.polyfrost.keyframe.export.AUDIO_SAMPLE_RATE
@@ -115,16 +116,22 @@ private class Listener(val x: Float, val y: Float, val z: Float, val atX: Float,
 		private val position = ByteBuffer.allocateDirect(3 * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer()
 		private val orientation = ByteBuffer.allocateDirect(6 * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
-		fun read(): Listener {
-			position.clear()
-			orientation.clear()
-			AL10.alGetListenerfv(AL10.AL_POSITION, position)
-			AL10.alGetListenerfv(AL10.AL_ORIENTATION, orientation)
-			val o: FloatBuffer = orientation
-			return Listener(position[0], position[1], position[2], o[0], o[1], o[2], o[3], o[4], o[5])
+		fun read(): Listener? {
+			if (!openALReady()) return null
+			return runCatching {
+				position.clear()
+				orientation.clear()
+				AL10.alGetListenerfv(AL10.AL_POSITION, position)
+				AL10.alGetListenerfv(AL10.AL_ORIENTATION, orientation)
+				val o: FloatBuffer = orientation
+				Listener(position[0], position[1], position[2], o[0], o[1], o[2], o[3], o[4], o[5])
+			}.getOrNull()
 		}
 	}
 }
+
+private fun openALReady(): Boolean =
+	!AudioCapture.isReloading() && runCatching { AL.getCapabilities() }.isSuccess
 
 object Voice {
 	private val LOGGER = LoggerFactory.getLogger(KeyframeMod.MOD_ID)
@@ -173,7 +180,7 @@ object Voice {
 	}
 
 	fun pump(paused: Boolean) {
-		if (reader == null || offline) return
+		if (reader == null || offline || !openALReady()) return
 		val gain = AudioCapture.voiceGain()
 		val places = places()
 		val volumes = volumes
@@ -207,7 +214,7 @@ object Voice {
 	private fun onSoundThread(task: () -> Unit) {
 		if (broken) return
 		AudioCapture.onSoundThread {
-			if (broken) return@onSoundThread
+			if (broken || !openALReady()) return@onSoundThread
 			try {
 				task()
 			} catch (e: Throwable) {
@@ -234,7 +241,7 @@ private object Sources {
 	fun schedule(frames: List<QueuedVoice>, tick: Int) {
 		recycle()
 		scheduler.schedule(frames, tick)
-		val listener = Listener.read()
+		val listener = Listener.read() ?: return
 		for (run in runs) {
 			place(run, listener)
 			if (!paused && run.buffers.isNotEmpty() && state(run.source) != AL10.AL_PLAYING) AL10.alSourcePlay(run.source)
@@ -288,16 +295,19 @@ private object Sources {
 	}
 
 	fun update(paused: Boolean, gain: Float, places: Map<Int, DoubleArray>, volumes: Map<String, Float>) {
-		this.paused = paused
-		this.gain = gain
-		this.places = places
-		this.volumes = volumes
-		val listener = Listener.read()
-		for (run in runs) {
-			place(run, listener)
-			val state = state(run.source)
-			if (paused && state == AL10.AL_PLAYING) AL10.alSourcePause(run.source)
-			if (!paused && (state == AL10.AL_PAUSED || state == AL10.AL_INITIAL)) AL10.alSourcePlay(run.source)
+		if (!openALReady()) return
+		runCatching {
+			this.paused = paused
+			this.gain = gain
+			this.places = places
+			this.volumes = volumes
+			val listener = Listener.read() ?: return
+			for (run in runs) {
+				place(run, listener)
+				val state = state(run.source)
+				if (paused && state == AL10.AL_PLAYING) AL10.alSourcePause(run.source)
+				if (!paused && (state == AL10.AL_PAUSED || state == AL10.AL_INITIAL)) AL10.alSourcePlay(run.source)
+			}
 		}
 	}
 
@@ -337,7 +347,7 @@ private object Offline {
 	}
 
 	fun render(samples: Int, outputs: Map<String, FileChannel>?, places: Map<Int, DoubleArray>) {
-		val listener = Listener.read()
+		val listener = Listener.read() ?: return
 		val mixes = HashMap<String, FloatArray>()
 		for (run in runs) {
 			val mix = mixes.getOrPut(run.track) { FloatArray(samples * 2) }
