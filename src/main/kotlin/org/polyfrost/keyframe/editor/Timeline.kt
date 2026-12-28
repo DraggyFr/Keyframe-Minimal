@@ -78,6 +78,7 @@ data class TimelineTitle(
 	val color: Int = TITLE_WHITE,
 	val size: TitleSize? = null,
 	val position: TitlePosition? = null,
+	val lane: Int = 0,
 ) {
 	internal fun normalized(): TimelineTitle = copy(
 		x = if (position != null || x == 0f) 0.5f else x,
@@ -87,6 +88,7 @@ data class TimelineTitle(
 		color = if (color == 0) TITLE_WHITE else color,
 		size = null,
 		position = null,
+		lane = lane.coerceIn(0, 15),
 	)
 }
 
@@ -98,6 +100,7 @@ data class TimelineBlur(
 	val width: Float = 0.25f,
 	val height: Float = 0.2f,
 	val radius: Float = 12f,
+	val lane: Int = 0,
 ) {
 	internal fun normalized(): TimelineBlur = copy(
 		x = x.coerceIn(0f, 1f),
@@ -105,6 +108,7 @@ data class TimelineBlur(
 		width = width.coerceIn(0.01f, 1f),
 		height = height.coerceIn(0.01f, 1f),
 		radius = radius.coerceIn(1f, 64f),
+		lane = lane.coerceIn(0, 15),
 		end = maxOf(end, start + 1),
 	)
 }

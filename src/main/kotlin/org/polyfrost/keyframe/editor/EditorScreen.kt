@@ -1136,7 +1136,7 @@ internal fun Transport() {
 		) {
 			val rate = Editor.playbackRate
 			ActionButton(
-				if (rate % 1f == 0f) "${rate.toInt()}x" else "${rate}x",
+				if (rate == 1f) "1x" else if (rate % 1f == 0f) "${rate.toInt()}x" else "${rate}x",
 				null,
 				Modifier.fillMaxWidth(),
 				Editor.clips.isNotEmpty(),

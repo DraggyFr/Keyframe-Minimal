@@ -176,6 +176,8 @@ internal class Layout(
 	val rulerHeight: Float,
 	val titleHeight: Float,
 	val blurHeight: Float,
+	val titleRows: Int,
+	val blurRows: Int,
 	val cameraHeight: Float,
 	val edgeGrab: Float,
 	val gripHeight: Float,
@@ -184,8 +186,10 @@ internal class Layout(
 	val audioHeight: Float,
 ) {
 	val starts: IntArray = starts(clips)
-	val blurTop: Float get() = rulerHeight + titleHeight
-	val cameraTop: Float get() = blurTop + blurHeight
+	val blurTop: Float get() = rulerHeight + titleHeight * titleRows
+	val cameraTop: Float get() = blurTop + blurHeight * blurRows
+	fun titleLaneTop(lane: Int): Float = rulerHeight + titleHeight * lane
+	fun blurLaneTop(lane: Int): Float = blurTop + blurHeight * lane
 	val clipTop: Float get() = cameraTop + cameraHeight
 	val audioTop: Float get() = maxOf(clipTop + 8f, trackHeight - audioHeight)
 	val videoBottom: Float get() = audioTop
@@ -243,7 +247,9 @@ internal class Layout(
 			return best ?: Hit.Ruler
 		}
 		if (position.y >= blurTop && position.y < cameraTop) {
+			val lane = ((position.y - blurTop) / blurHeight).toInt()
 			for (index in blurs.indices.reversed()) {
+				if (blurs[index].lane != lane) continue
 				val left = blurs[index].start * pixelsPerTick
 				val right = blurs[index].end * pixelsPerTick
 				if (position.x !in left..right) continue
@@ -252,7 +258,9 @@ internal class Layout(
 			return Hit.Ruler
 		}
 		if (position.y < blurTop) {
+			val lane = ((position.y - rulerHeight) / titleHeight).toInt()
 			for (index in titles.indices.reversed()) {
+				if (titles[index].lane != lane) continue
 				val left = titles[index].start * pixelsPerTick
 				val right = titles[index].end * pixelsPerTick
 				if (position.x !in left..right) continue
@@ -309,7 +317,9 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 		val zoom by animateFloatAsState(Editor.zoom, panelMotion())
 		val pixelsPerTick = viewportPx / total * zoom
 		val layout = with(density) {
-			Layout(project.clips, project.titles, project.blurs, pixelsPerTick, RULER_HEIGHT.toPx(), TITLE_LANE.toPx(), BLUR_LANE.toPx(), CAMERA_LANE.toPx(), EDGE_GRAB.toPx(), GRIP_HEIGHT.toPx(), KEY_GRAB.toPx(), maxHeight.toPx(), 45.dp.toPx())
+			val titleRows = (project.titles.maxOfOrNull { it.lane } ?: 0) + 1
+			val blurRows = (project.blurs.maxOfOrNull { it.lane } ?: 0) + 1
+			Layout(project.clips, project.titles, project.blurs, pixelsPerTick, RULER_HEIGHT.toPx(), TITLE_LANE.toPx(), BLUR_LANE.toPx(), titleRows, blurRows, CAMERA_LANE.toPx(), EDGE_GRAB.toPx(), GRIP_HEIGHT.toPx(), KEY_GRAB.toPx(), maxHeight.toPx(), 45.dp.toPx())
 		}
 		val current by rememberUpdatedState(layout)
 		var dragging by remember { mutableStateOf<Int?>(null) }
@@ -511,7 +521,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 						if (width >= 24.dp) {
 							Label(
 								title.text.ifBlank { "Title" },
-								Modifier.offset { IntOffset(left.toInt(), layout.rulerHeight.toInt()) }
+								Modifier.offset { IntOffset(left.toInt(), layout.titleLaneTop(title.lane).toInt()) }
 									.padding(start = 6.dp, top = 3.dp)
 									.width(width - 10.dp),
 								Color.White,
@@ -524,7 +534,7 @@ internal fun Timeline(modifier: Modifier = Modifier) {
 						val width = with(density) { ((blur.end - blur.start) * pixelsPerTick).toDp() }
 						if (width >= 32.dp) Label(
 							"Blur",
-							Modifier.offset { IntOffset((blur.start * pixelsPerTick).toInt(), layout.blurTop.toInt()) }
+							Modifier.offset { IntOffset((blur.start * pixelsPerTick).toInt(), layout.blurLaneTop(blur.lane).toInt()) }
 								.padding(start = 7.dp, top = 3.dp).width(width - 12.dp),
 							Color.White, 10.sp, FontWeight.Medium,
 						)
@@ -661,8 +671,12 @@ private suspend fun AwaitPointerEventScope.trim(hit: Hit.Edge, x: Float, layout:
 	while (true) {
 		val change = awaitPointerEvent().changes.first()
 		if (change.changedToUp()) break
-		val snappedTimeline = layout().snapTime(layout().timeAt(change.position.x), hit.index)
-		val snappedSource = clip.sourceTick(snappedTimeline - layout().starts[hit.index])
+		val activeLayout = layout()
+		val snappedTimeline = activeLayout.snapTime(activeLayout.timeAt(change.position.x), hit.index)
+		val snappedSource = if (hit.atEnd) {
+			val delta = ((change.position.x - x) / pixelsPerTick * clip.speed).toInt()
+			(clip.end + delta).coerceIn(clip.start + 1, info?.lastTick ?: clip.end.coerceAtLeast(clip.start + 1))
+		} else clip.sourceTick(snappedTimeline - activeLayout.starts[hit.index])
 		Editor.preview(
 			if (hit.atEnd) {
 				trimEnd(before, hit.index, snappedSource, info?.lastTick ?: clip.end)
@@ -691,7 +705,7 @@ private suspend fun AwaitPointerEventScope.dragBlur(index: Int, atEnd: Boolean?,
 			null -> {
 				val length = blur.end - blur.start
 				val from = Math.clamp((blur.start + delta).toLong(), 0, maxOf(total - length, 0))
-				blur.copy(start = from, end = from + length)
+				blur.copy(start = from, end = from + length, lane = ((change.position.y - layout().blurTop) / layout().blurHeight).toInt().coerceIn(0, 15))
 			}
 			false -> blur.copy(start = Math.clamp((blur.start + delta).toLong(), 0, blur.end - 1))
 			true -> blur.copy(end = Math.clamp((blur.end + delta).toLong(), blur.start + 1, total))
@@ -726,7 +740,7 @@ private suspend fun AwaitPointerEventScope.dragTitle(index: Int, atEnd: Boolean?
 			null -> {
 				val length = title.end - title.start
 				val from = Math.clamp((title.start + delta).toLong(), 0, maxOf(total - length, 0))
-				title.copy(start = from, end = from + length)
+				title.copy(start = from, end = from + length, lane = ((change.position.y - layout().rulerHeight) / layout().titleHeight).toInt().coerceIn(0, 15))
 			}
 			false -> title.copy(start = Math.clamp((title.start + delta).toLong(), 0, title.end - 1))
 			true -> title.copy(end = Math.clamp((title.end + delta).toLong(), title.start + 1, total))
@@ -803,7 +817,7 @@ private fun DrawScope.drawBlur(layout: Layout, blur: TimelineBlur, highlight: Fl
 	val left = blur.start * layout.pixelsPerTick
 	val width = maxOf((blur.end - blur.start) * layout.pixelsPerTick - CLIP_GAP.toPx(), 1f)
 	val height = layout.blurHeight - CLIP_GAP.toPx()
-	val top = layout.blurTop
+	val top = layout.blurLaneTop(blur.lane)
 	val purple = Color(0xFF9169D8)
 	val radius = 5.dp.toPx()
 	drawRoundRect(purple.copy(alpha = 0.82f), Offset(left, top), Size(width, height), CornerRadius(radius, radius))
@@ -821,7 +835,7 @@ private fun DrawScope.drawTitle(layout: Layout, title: TimelineTitle, shape: Sha
 	val width = maxOf((title.end - title.start) * layout.pixelsPerTick - CLIP_GAP.toPx(), 1f)
 	val height = layout.titleHeight - CLIP_GAP.toPx()
 	val outline = shape.createOutline(Size(width, height), layoutDirection, this)
-	translate(left, layout.rulerHeight) {
+	translate(left, layout.titleLaneTop(title.lane)) {
 		drawOutline(outline, TITLE_COLOR.copy(alpha = 0.75f))
 		if (highlight > 0f) drawOutline(outline, accent.copy(alpha = highlight), style = Stroke(1.dp.toPx()))
 		val gripWidth = 4.dp.toPx()
