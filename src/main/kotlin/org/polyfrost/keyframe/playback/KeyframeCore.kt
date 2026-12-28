@@ -719,7 +719,11 @@ abstract class KeyframeCore {
 		val session = Session(file, reader, channel, connection, clip, export, preview, entries, worlds)
 		session.origin = entryBefore(entries, session.rollTo)
 		this.session = session
-		if (preview) PreviewTexture.clear()
+		if (preview) {
+			LocalEvents.clearLoops()
+			LocalEvents.stopWorldSounds()
+			PreviewTexture.clear()
+		}
 		FreeCamera.reset()
 		export?.let { FreeCamera.load(it.camera, it.cameraEase) }
 		Puppet.begin(sideReader(session))
@@ -1077,7 +1081,7 @@ abstract class KeyframeCore {
 		}
 
 		if (session.fastSeeking && session.tick >= session.rollTo) session.fastSeeking = false
-		if (settled && !quietLeadIn) LocalEvents.settleLoops()
+		if (settled && !quietLeadIn && (!session.preview || session.playing)) LocalEvents.settleLoops()
 
 		if (session.preview) {
 			if (session.settle > 0) session.settle--
@@ -1134,7 +1138,7 @@ abstract class KeyframeCore {
 		session.tick++
 		ticked(session.tick)
 		ConfigReplay.at(session.tick)
-		Voice.advance(session.tick, session.tick >= session.rollTo)
+		Voice.advance(session.tick, session.tick >= session.rollTo && (!session.preview || session.playing))
 		if (session.tick < session.rollTo && loaded) {
 			Minecraft.getInstance().gui.hud.tick(false)
 			Puppet.ageWhileRolling()
@@ -1157,7 +1161,7 @@ abstract class KeyframeCore {
 					feed(record, chatPlay) { skipsPlay(session, it) || skipsFrame(record.payload, it) }
 				}
 				ReplayFile.SNAPSHOT, ReplayFile.SCREEN_TRANSITION, ReplayFile.SCREEN_STATE, ReplayFile.CHANNEL, ReplayFile.CHAT_HISTORY -> carry(session, record)
-				ReplayFile.EVENT -> LocalEvents.replay(record, session.tick >= session.rollTo)
+				ReplayFile.EVENT -> LocalEvents.replay(record, session.tick >= session.rollTo && (!session.preview || session.playing))
 				ReplayFile.CHAT_LINE -> onChatLine(record.payload)
 				ReplayFile.SESSION_BREAK -> crossBreak(session)
 				ReplayFile.WORLD_STATE -> seedState(record)
