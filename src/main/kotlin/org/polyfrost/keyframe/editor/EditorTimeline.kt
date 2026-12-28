@@ -1024,7 +1024,18 @@ private fun DrawScope.drawActivity(
 	info.screens.forEach { screen ->
 		val start = clip.timelineOffset(maxOf(screen.start, clip.start)) * pixelsPerTick
 		val end = minOf(clip.timelineOffset(minOf(screen.end, clip.end)) * pixelsPerTick, width)
-		if (end > start) clipRect(start, 0f, end, height) { drawPath(graph, menuColor) }
+		if (end > start) {
+			clipRect(start, 0f, end, height) { drawPath(graph, menuColor.copy(alpha = 0.24f)) }
+			val left = start.coerceAtLeast(0f)
+			val right = end.coerceAtMost(width)
+			val markerHeight = minOf(11.dp.toPx(), height)
+			val top = height - markerHeight
+			if (right > left && markerHeight > 0f) {
+				drawRoundRect(Color(0xFF287EB8).copy(alpha = 0.96f), Offset(left, top), Size(right - left, markerHeight), CornerRadius(2.dp.toPx()))
+				drawLine(Color(0xFFB8E8FF).copy(alpha = 0.98f), Offset(left, top + 0.5f), Offset(right, top + 0.5f), 1.8.dp.toPx())
+				drawLine(Color(0xFF16486D).copy(alpha = 0.98f), Offset(left, height - 0.75f), Offset(right, height - 0.75f), 1.5.dp.toPx())
+			}
+		}
 	}
 	val tickSize = Size(HIGHLIGHT_WIDTH.toPx(), HIGHLIGHT_HEIGHT.toPx())
 	info.highlights.forEach {
