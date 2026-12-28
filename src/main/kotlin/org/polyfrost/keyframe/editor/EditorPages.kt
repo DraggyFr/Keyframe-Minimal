@@ -173,6 +173,7 @@ private fun ExportStatusPanel() {
 					weight = FontWeight.SemiBold,
 				)
 				Spacer(Modifier.weight(1f))
+				Label("ETA ${current.etaSeconds?.let { "${it}s" } ?: "—"}", color = theme.textColorSecondary, size = 11.sp)
 				if (current.complete) {
 					val closeSource = rememberInteractionSource()
 					val hovered by closeSource.collectIsHoveredAsState()
@@ -197,6 +198,7 @@ private fun ExportStatusPanel() {
 			}
 			Row(verticalAlignment = Alignment.CenterVertically) {
 				Label("${(progress * 100f).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
+				Label("${current.framesRendered} / ${current.totalFrames} frames", color = theme.textColorSecondary, size = 11.sp)
 				Spacer(Modifier.weight(1f))
 				Label("FPS ${if (current.fps > 0.0) "%.1f".format(current.fps) else "—"}", color = theme.textColorSecondary, size = 11.sp)
 			}
