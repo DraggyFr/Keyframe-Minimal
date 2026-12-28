@@ -157,6 +157,9 @@ private fun ExportStatusPanel() {
 	val density = LocalDensity.current
 	val cardWidth = with(density) { (windowSize.width.toDp() - 32.dp).coerceAtMost(420.dp).coerceAtLeast(240.dp) }
 	val progress = current.progress.coerceIn(0f, 1f)
+	val eta = current.etaSeconds?.let { seconds ->
+		if (seconds < 60) "${seconds}s" else "${seconds / 60}m ${seconds % 60}s"
+	} ?: "—"
 	Box(
 		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 1f)),
 		contentAlignment = Alignment.Center,
@@ -173,7 +176,7 @@ private fun ExportStatusPanel() {
 					weight = FontWeight.SemiBold,
 				)
 				Spacer(Modifier.weight(1f))
-				Label("ETA ${current.etaSeconds?.let { "${it}s" } ?: "—"}", color = theme.textColorSecondary, size = 11.sp)
+				Label("ETA $eta", color = theme.textColorSecondary, size = 11.sp)
 				if (current.complete) {
 					val closeSource = rememberInteractionSource()
 					val hovered by closeSource.collectIsHoveredAsState()
@@ -196,7 +199,10 @@ private fun ExportStatusPanel() {
 					drawRoundRect(accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
 				}
 			}
-			Row(verticalAlignment = Alignment.CenterVertically) {
+			Row(
+				verticalAlignment = Alignment.CenterVertically,
+				horizontalArrangement = Arrangement.spacedBy(8.dp),
+			) {
 				Label("${(progress * 100f).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
 				Label("${current.framesRendered} / ${current.totalFrames} frames", color = theme.textColorSecondary, size = 11.sp)
 				Spacer(Modifier.weight(1f))
