@@ -1023,7 +1023,8 @@ object ScreenReplay : ScreenReplayCore() {
 		RenderSystem.disableDepthTest()
 		graphics.pose().pushMatrix()
 		try {
-			graphics.pose().translate(cursor.x.toDouble(), cursor.y.toDouble(), 1000.0).scale(image.scale / cursor.guiScale)
+			graphics.pose().translate(cursor.x.toDouble(), cursor.y.toDouble(), 1000.0)
+			graphics.pose().scale(image.scale / cursor.guiScale)
 			//? if >=1.21.11 {
 			/*graphics.blit(RenderPipelines.GUI_TEXTURED, image.texture, -image.hotX, -image.hotY, 0f, 0f, image.width, image.height, image.width, image.height)
 			*///?} else
