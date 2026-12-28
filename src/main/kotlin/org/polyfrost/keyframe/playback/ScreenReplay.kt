@@ -592,7 +592,7 @@ object ScreenReplay : ScreenReplayCore() {
 	@Volatile
 	private var renderingHudChat = false
 
-	fun suppressLiveHud(): Boolean = !Export.isExporting && Keyframe.previewing && previewed is AbstractContainerScreen<*>
+	fun suppressLiveHud(): Boolean = !Export.exporting && Keyframe.previewing && previewed is AbstractContainerScreen<*>
 
 	fun suppressChatHud(): Boolean = usesDetachedReplayScreen() && previewed is ChatScreen
 
