@@ -86,6 +86,7 @@ import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.scores.DisplaySlot
+import net.minecraft.network.chat.Component
 import org.polyfrost.compose.minecraft.screen.ComposeScreen
 //?}
 import net.minecraft.client.player.LocalPlayer
@@ -577,7 +578,7 @@ abstract class ScreenReplayCore {
 		return try {
 			val type = Class.forName(name, false, javaClass.classLoader)
 			if (!Screen::class.java.isAssignableFrom(type)) return null
-			construct(type, listOfNotNull(current, pauseScreen(), mc.options, player, player?.stats, mc.level, mc, false, PolyPlusCompat.style(name, recordedStyle)), ::placeholder) as Screen?
+			construct(type, listOfNotNull(current, pauseScreen(), mc.options, player, player?.stats, mc.level, mc, false, PolyPlusCompat.style(name, recordedStyle), player?.containerMenu, player?.inventory, Component.literal("")), ::placeholder) as Screen?
 		} catch (e: ReflectiveOperationException) {
 			logger.warn("Could not rebuild screen {}", name, e)
 			null

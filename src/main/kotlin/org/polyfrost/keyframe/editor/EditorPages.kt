@@ -219,10 +219,6 @@ private fun ExportStatusPanel() {
 			}
 			if (current.complete) {
 				ActionButton("Open Folder", "folder", Modifier.fillMaxWidth(), primary = true) { Editor.openExportFolder() }
-			} else {
-				Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-					ActionButton("Cancel", null, Modifier.width(84.dp).height(24.dp)) { EditorExport.cancel() }
-				}
 			}
 		}
 	}

@@ -185,6 +185,8 @@ object Export {
 		private set
 
 	private var renderTargetsOverridden = false
+	private var exportGuiWidth = 0
+	private var exportGuiHeight = 0
 
 	// Window.calculateScale must always use the actual GLFW dimensions. Export
 	// GUI scaling is applied only while drawing the encoded HUD.
@@ -233,6 +235,8 @@ object Export {
 		val mc = Minecraft.getInstance()
 		screenWidth = mc.window.width
 		screenHeight = mc.window.height
+		exportGuiWidth = mc.window.guiScaledWidth
+		exportGuiHeight = mc.window.guiScaledHeight
 		val nv12 = if (settings.colorFormat == ColorFormat.YUV420) {
 			Nv12Converter.create(settings.width, settings.height, mc.gameRenderer.mainRenderTarget().colorTexture!!)
 		} else {
@@ -403,12 +407,7 @@ object Export {
 		val session = session ?: return 0
 		session.hudVisibleForFrame = session.settings.hud && FreeCamera.current == null
 		session.handVisibleForFrame = session.settings.hand && FreeCamera.current == null
-		if (!Minecraft.getInstance().isWindowActive && !session.finishingReadbacks) {
-			session.armed = false
-			session.pendingTicks = 0
-			session.ticking = true
-			return 0
-		}
+		// Offscreen export must continue while GLFW is unfocused (Alt+Tab).
 		if (session.finishingReadbacks) {
 			session.armed = true
 			session.ticking = true
@@ -618,8 +617,10 @@ object Export {
 		val active = session ?: return extract.run()
 		val mc = Minecraft.getInstance()
 		val window = mc.window
-		val liveWidth = window.guiScaledWidth
-		val liveHeight = window.guiScaledHeight
+		// Anchor HUD transforms to the GUI dimensions captured when export began.
+		// GLFW resize/minimize callbacks must not alter the encoded HUD layout.
+		val liveWidth = exportGuiWidth
+		val liveHeight = exportGuiHeight
 		if (liveWidth <= 0 || liveHeight <= 0) return extract.run()
 
 		val previousScale = window.guiScale
