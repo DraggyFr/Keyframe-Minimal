@@ -504,7 +504,7 @@ abstract class ScreenReplayCore {
 		tabList = state.tabList
 		showOverlays(state.debugOverlay, state.hideGui, state.profilerChart, state.chatPeek)
 		chatScroll = state.chatScroll
-		showHudKeys(state.hudsHiddenByKey, state.hudKeys)
+		if (!Keyframe.exporting) showHudKeys(state.hudsHiddenByKey, state.hudKeys)
 		val screen = (if (usesDetachedReplayScreen()) previewed else Minecraft.getInstance().gui.screen()) ?: return
 		if (screen.width == 0 || screen.javaClass.name != state.screen) return
 		try {
@@ -518,6 +518,7 @@ abstract class ScreenReplayCore {
 
 	private fun showOverlays(debugOverlay: Boolean, hideGui: Boolean, profilerChart: Boolean, chatPeek: Boolean) {
 		ChattingCompat.setPeeking(chatPeek)
+		if (Keyframe.exporting) return
 		val mc = Minecraft.getInstance()
 		mc.debugEntries.isOverlayVisible = debugOverlay
 		mc.profilerChart = profilerChart
@@ -539,7 +540,7 @@ abstract class ScreenReplayCore {
 		}
 	}
 
-	fun tabListDown(down: Boolean): Boolean = if (Keyframe.active) tabList else down
+	fun tabListDown(down: Boolean): Boolean = if (Keyframe.active && !Keyframe.exporting) tabList else down
 
 	fun adopt(screen: Screen?) {
 		if (screen === previewed) return
@@ -591,7 +592,7 @@ object ScreenReplay : ScreenReplayCore() {
 	@Volatile
 	private var renderingHudChat = false
 
-	fun suppressLiveHud(): Boolean = usesDetachedReplayScreen() && previewed is AbstractContainerScreen<*>
+	fun suppressLiveHud(): Boolean = Keyframe.previewing && previewed is AbstractContainerScreen<*>
 
 	fun suppressChatHud(): Boolean = usesDetachedReplayScreen() && previewed is ChatScreen
 

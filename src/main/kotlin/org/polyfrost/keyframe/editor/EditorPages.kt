@@ -54,8 +54,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.sp
 import net.minecraft.client.Minecraft
-import net.minecraft.client.resources.sounds.SimpleSoundInstance
-import net.minecraft.sounds.SoundEvents
 import org.polyfrost.keyframe.compat.videoOptionsScreen
 import org.polyfrost.keyframe.export.Export
 import kotlinx.coroutines.delay
@@ -200,27 +198,10 @@ private fun ExportStatusPanel() {
 			Row(verticalAlignment = Alignment.CenterVertically) {
 				Label("${(progress * 100f).toInt()}%", color = theme.textColor, weight = FontWeight.Medium)
 				Spacer(Modifier.weight(1f))
-				val eta = current.etaSeconds?.let { "%d:%02d".format(it / 60, it % 60) } ?: "—"
-				Label("ETA $eta", color = theme.textColorSecondary, size = 11.sp)
-			}
-			Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
 				Label("FPS ${if (current.fps > 0.0) "%.1f".format(current.fps) else "—"}", color = theme.textColorSecondary, size = 11.sp)
-				Label("Frames ${current.framesRendered} / ${current.totalFrames}", color = theme.textColorSecondary, size = 11.sp)
 			}
-			Label(current.message, color = theme.textColorSecondary, size = 11.sp)
 			if (current.complete) {
 				ActionButton("Open Folder", "folder", Modifier.fillMaxWidth(), primary = true) { Editor.openExportFolder() }
-			} else {
-				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					ActionButton(if (current.paused) "Resume" else "Pause", if (current.paused) "play" else "pause", Modifier.weight(1f)) {
-						Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f))
-						EditorExport.togglePause()
-					}
-					ActionButton("Cancel Export", "x", Modifier.weight(1f)) {
-						Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f))
-						EditorExport.cancel()
-					}
-				}
 			}
 		}
 	}

@@ -180,15 +180,20 @@ object Ffmpeg {
 		addAll(if (nv12) listOf("-pix_fmt", inputPixelFormat, "-color_range", "tv", "-colorspace", "bt709", "-i", "pipe:0") else listOf("-pix_fmt", inputPixelFormat, "-i", "pipe:0"))
 		addAll(listOf("-an"))
 		if (settings.blurs.isNotEmpty()) {
-			val frameFilters = motionBlur + (if (nv12) emptyList() else listOf("vflip", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709")) + fades
+			val frameFilters = motionBlur +
+				(if (nv12) emptyList() else listOf("vflip", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709")) +
+				fades + listOf("settb=1/${settings.fps}", "setpts=N")
 			addAll(listOf("-filter_complex", regionBlurGraph(settings, frameFilters), "-map", "[vout]"))
 		} else {
-			val filters = motionBlur + (if (nv12) emptyList() else listOf("vflip", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709")) + fades + outputFormat(settings)
+			val filters = motionBlur +
+				(if (nv12) emptyList() else listOf("vflip", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709")) +
+				fades + listOf("settb=1/${settings.fps}", "setpts=N") + outputFormat(settings)
 			addAll(listOf("-vf", filters.joinToString(",")))
 		}
 		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}"))
 		addAll(encodeArgs(settings, if (totalFrames > 0) totalFrames.toDouble() / settings.fps else 0.0))
 		addAll(listOf("-fps_mode", "cfr", "-r", "${settings.fps}"))
+		if (totalFrames > 0) addAll(listOf("-frames:v", "$totalFrames"))
 		addAll(listOf("-f", "matroska", output.toString()))
 	}
 
@@ -337,12 +342,6 @@ object Ffmpeg {
 	private fun audioTitleArgs(settings: ExportSettings): List<String> =
 		settings.audioTitles.withIndex().flatMap { (i, title) -> listOf("-metadata:s:a:$i", "title=$title", "-metadata:s:a:$i", "handler_name=$title") }
 
-	fun concatCommand(ffmpeg: Path, list: Path, settings: ExportSettings, output: Path): List<String> = buildList {
-		addAll(listOf(ffmpeg.toString(), "-hide_banner", "-loglevel", "warning", "-y", "-f", "concat", "-safe", "0", "-i", list.toString(), "-map", "0", "-c", "copy"))
-		addAll(audioTitleArgs(settings))
-		addAll(containerArgs(settings, output))
-	}
-
 	private fun containerArgs(settings: ExportSettings, output: Path): List<String> = buildList {
 		val container = settings.container
 		val isoBased = container == Container.MP4 || container == Container.MOV
@@ -384,7 +383,7 @@ object Ffmpeg {
 			video = "x$i"
 			sound = "y$i"
 		}
-		chains += "[$video]${outputFormat(settings).joinToString(",")}[video]"
+		chains += "[$video]settb=1/${settings.fps},setpts=N,${outputFormat(settings).joinToString(",")}[video]"
 		for (s in 0 until streams) chains += "[${label(sound, s)}]anull[${label("audio", s)}]"
 		return chains.joinToString(";")
 	}
@@ -403,9 +402,6 @@ object Ffmpeg {
 		addAll(listOf("-fps_mode", "cfr"))
 		addAll(containerArgs(settings, output))
 	}
-
-	internal fun concatList(parts: List<Path>): String =
-		parts.joinToString("\n") { "file '${it.toString().replace("'", "'\\''")}'" }
 
 	internal fun onPath(path: String, name: String): Path? = path.split(File.pathSeparatorChar)
 		.filter { it.isNotBlank() }

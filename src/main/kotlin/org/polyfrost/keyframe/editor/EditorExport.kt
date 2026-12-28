@@ -280,18 +280,14 @@ object EditorExport {
 	}
 
 	private fun join(ffmpeg: Path, job: Job, parts: List<Path>, output: Path): String? {
-		val list = job.parts.resolveSibling("${job.parts.fileName}.txt")
 		val log = job.parts.resolveSibling("${job.parts.fileName}.join.log")
 		val joined = job.parts.resolveSibling("${job.parts.fileName}.joined.tmp")
-		Files.writeString(list, Ffmpeg.concatList(parts))
 		val crossfades = job.clips.indices.map { overlap(job.clips, it).toDouble() / TICKS_PER_SECOND }
-		val command = if (crossfades.any { it > 0 }) {
-			val settings = job.settings.withBestEncoder(ffmpeg)
-			val durations = job.clips.map { exportFrames(it.length, settings.fps, it.speed).toDouble() / settings.fps }
-			Ffmpeg.transitionCommand(ffmpeg, parts, Ffmpeg.transitionGraph(durations, crossfades, settings), settings, joined, durations.sum())
-		} else {
-			Ffmpeg.concatCommand(ffmpeg, list, job.settings, joined)
-		}
+		val settings = job.settings.withBestEncoder(ffmpeg)
+		val durations = job.clips.map { exportFrames(it.length, settings.fps, it.speed).toDouble() / settings.fps }
+		val command = Ffmpeg.transitionCommand(
+			ffmpeg, parts, Ffmpeg.transitionGraph(durations, crossfades, settings), settings, joined, durations.sum(),
+		)
 		val process = synchronized(job) {
 			if (job.cancelled) return "cancelled"
 			ProcessBuilder(command)
