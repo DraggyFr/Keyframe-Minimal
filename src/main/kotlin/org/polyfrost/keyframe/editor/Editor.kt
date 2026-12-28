@@ -393,6 +393,7 @@ object Editor {
 	}
 
 	fun export() {
+		setFrame(exportWidth, exportHeight)
 		val settings = try {
 			KeyframeConfig.exportSettings()
 		} catch (e: InvalidPathException) {
