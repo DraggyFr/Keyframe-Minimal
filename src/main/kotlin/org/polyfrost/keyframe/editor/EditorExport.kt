@@ -35,6 +35,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.ceil
 import kotlin.io.path.extension
@@ -288,10 +289,19 @@ object EditorExport {
 				.also { job.process = it }
 		}
 		return try {
+			// No input is expected by the joiner. Close stdin immediately and
+			// bound final muxing so a short/muted audio stream cannot leave the
+			// editor stuck forever at 100 percent.
 			process.outputStream.close()
-			val exit = process.waitFor()
-			if (exit != 0) Files.readString(log).trim().ifEmpty { "ffmpeg exited with code $exit" }
-			else {
+			val timeoutSeconds = ((durations.sum() * 4.0).toLong() + 120L).coerceIn(120L, 1_800L)
+			val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+			if (!finished) {
+				Export.terminateProcess(process)
+				"ffmpeg timed out while joining timeline clips after $timeoutSeconds seconds"
+			} else {
+				val exit = process.exitValue()
+				if (exit != 0) Files.readString(log).trim().ifEmpty { "ffmpeg exited with code $exit" }
+				else {
 				val published = synchronized(job) {
 					if (job.cancelled) false else {
 						Files.move(joined, output, StandardCopyOption.ATOMIC_MOVE)
@@ -301,6 +311,7 @@ object EditorExport {
 				if (published) null else {
 					Files.deleteIfExists(joined)
 					"cancelled"
+				}
 				}
 			}
 		} finally {
