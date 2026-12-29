@@ -117,6 +117,7 @@ object EditorExport {
 		// transitions where the busy flag has already been cleared.
 		Export.cancel()
 		Editor.returnFromExport()
+		Export.endEditorExportFullscreen()
 		thread(name = "Keyframe Cancel Export", isDaemon = true) {
 			process?.let { running -> Export.terminateProcess(running) }
 			untrackedOutput?.let { path -> runCatching { Files.deleteIfExists(path) } }
@@ -127,8 +128,12 @@ object EditorExport {
 	}
 
 	fun start(full: Project, base: ExportSettings): String? {
+		Export.beginEditorExportFullscreen()
 		val project = cropped(full)
-		if (project.clips.isEmpty()) return "The export range is too short to render"
+		if (project.clips.isEmpty()) {
+			Export.endEditorExportFullscreen()
+			return "The export range is too short to render"
+		}
 		val seconds = totalTicks(project.clips).toDouble() / TICKS_PER_SECOND
 		val tracks = project.clips.flatMap { Editor.info(it)?.tracks.orEmpty() }.distinct()
 		val sizeCeiling = KeyframeConfig.maxFileSizeMb.takeIf { it > 0 } ?: KeyframeConfig.sizeTarget.megabytes
@@ -138,7 +143,10 @@ object EditorExport {
 		val settings = sizeSettings.copy(videoBitrate = bitrate ?: sizeSettings.videoBitrate)
 		val needed = roughExportBytes(settings, seconds)
 		val free = freeBytes(settings.outputDir)
-		if (free < needed) return "Not enough disk space: this video needs about ${needed shr 20} MB and only ${free shr 20} MB is free. Free some up or pick another output folder"
+		if (free < needed) {
+			Export.endEditorExportFullscreen()
+			return "Not enough disk space: this video needs about ${needed shr 20} MB and only ${free shr 20} MB is free. Free some up or pick another output folder"
+		}
 		val stem = Editor.projectName
 		panelVisible = true
 		finalStatus = null
@@ -214,6 +222,7 @@ object EditorExport {
 		panelVisible = true
 		if (!failedWithLog(job)) clean(job)
 		Editor.returnFromExport()
+		Export.endEditorExportFullscreen()
 	}
 
 	private fun finish(job: Job) {
@@ -233,6 +242,7 @@ object EditorExport {
 				clean(job, preserve = output)
 				mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
 				Editor.returnFromExport()
+				Export.endEditorExportFullscreen()
 			} catch (e: IOException) {
 				this.job = null
 				finishing = false
@@ -242,6 +252,7 @@ object EditorExport {
 				Notifications.error("Keyframe", hideHome("Could not finalize export: ${e.message}"))
 				clean(job, preserveLog = true)
 				Editor.returnFromExport()
+				Export.endEditorExportFullscreen()
 			}
 			return
 		}
@@ -267,6 +278,7 @@ object EditorExport {
 					Notifications.error("Keyframe", hideHome("Could not join the parts: ${failure.lines().last().take(200)}. They are in ${job.parts}"))
 				}
 				Editor.returnFromExport()
+				Export.endEditorExportFullscreen()
 			}
 		}
 	}
