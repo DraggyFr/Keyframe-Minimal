@@ -630,8 +630,7 @@ object ScreenReplay : ScreenReplayCore() {
 		if (!Keyframe.previewing) return false
 		val mc = Minecraft.getInstance()
 		return mc.gui.screen() is LevelLoadingScreen ||
-			(!Keyframe.loaded && !Keyframe.inMenu) ||
-			Keyframe.rolling || Keyframe.fastSeeking || Editor.waiting
+			!Keyframe.settled || Keyframe.rolling || Keyframe.fastSeeking || Editor.waiting
 	}
 
 	fun drawCursorAtRenderTail(screen: Screen, graphics: GuiGraphics) {

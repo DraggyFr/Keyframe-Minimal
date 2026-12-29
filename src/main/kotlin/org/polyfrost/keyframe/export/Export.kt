@@ -375,14 +375,7 @@ object Export {
 	}
 
 	fun start(settings: ExportSettings, totalFrames: Int, startTick: Int) {
-		// Skylake QSV ICQ is unreliable on the target Intel HD 520 system.
-		// Force software quality encoding so the Quality slider maps directly to CRF.
-		val exportSettings = settings.copy(
-			encoder = VideoEncoder.X264,
-			autoEncoder = false,
-			videoBitrate = 0L,
-			maxFileSizeMb = 0,
-		)
+		val exportSettings = settings
 		val problem = if (busy) "an export is already running" else problem(exportSettings, totalFrames)
 		if (problem != null) {
 			report("Export failed: $problem")
@@ -419,16 +412,16 @@ object Export {
 		thread(name = "Keyframe Export", isDaemon = true) {
 			try {
 				val ffmpeg = Ffmpeg.resolve(exportSettings.ffmpegPath, ffmpegInstallRoot)
-				Files.createDirectories(exportSettings.outputDir)
+				val resolvedSettings = exportSettings.withBestEncoder(ffmpeg)
+				Files.createDirectories(resolvedSettings.outputDir)
 				val gpuMotionBlur =
 					//? if <1.21.11 {
 					true
 					//?} else {
 					false
 					//?}
-				LOGGER.info("[Keyframe Export] using {} with CRF {} and preset veryfast",
-					exportSettings.encoder.ffmpegName, exportSettings.quality)
-				val session = Session(exportSettings, totalFrames, startTick, ffmpeg, nv12, gpuMotionBlur)
+				LOGGER.info("[Keyframe Export] using {} at {} FPS", resolvedSettings.encoder.ffmpegName, resolvedSettings.fps)
+				val session = Session(resolvedSettings, totalFrames, startTick, ffmpeg, nv12, gpuMotionBlur)
 				mc.execute {
 					if (generationId == startGeneration && busy) begin(session)
 					else discard(session)
@@ -1200,7 +1193,6 @@ object Export {
 			lastOutput = session.output
 			val duration = ((System.nanoTime() - session.firstCapture).coerceAtLeast(1L)).toDouble() / NANOS_PER_SECOND
 			lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.totalFrames, session.totalFrames / duration, 0, "Export Complete", false, true)
-			deleteTemps(session)
 			val seconds = (session.endTime - session.startTime) / NANOS_PER_SECOND.toDouble()
 			LOGGER.info(
 				"Rendered {} frames in {} s, {} fps: readback {} ms, ffmpeg wait {} ms per frame",
@@ -1214,6 +1206,10 @@ object Export {
 			finalizingSession = null
 			child = null
 			closeControls()
+			thread(name = "Keyframe Export Cleanup", isDaemon = true) {
+				runCatching { deleteTemps(session) }
+					.onFailure { LOGGER.debug("Could not clean export temporary files", it) }
+			}
 			LOGGER.info("Exported {}", session.output.fileName)
 		} catch (e: IOException) {
 			failed(session, e.message ?: e.toString())

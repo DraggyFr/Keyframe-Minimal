@@ -159,6 +159,9 @@ object Ffmpeg {
 		addAll(listOf("-f", "lavfi", "-i", "color=black:s=${width}x$height:r=$fps", "-frames:v", "1"))
 		val pixelFormat = pixelFormat(encoder, format)
 		if (encoder.vaapi) addAll(listOf("-vf", "format=$pixelFormat,hwupload")) else addAll(listOf("-pix_fmt", pixelFormat))
+		if (encoder == VideoEncoder.QSV_H264 || encoder == VideoEncoder.QSV_HEVC) {
+			addAll(listOf("-global_quality", "23", "-look_ahead", "0", "-preset", "veryfast", "-async_depth", "1", "-bf", "0"))
+		}
 		addAll(listOf("-c:v", encoder.ffmpegName, "-f", "null", "-"))
 	}
 
@@ -248,27 +251,33 @@ object Ffmpeg {
 		listOfNotNull("format=${pixelFormat(settings.encoder, settings.colorFormat)}", "hwupload".takeIf { settings.encoder.vaapi })
 
 	internal fun sizeLimitedVideoBitrate(settings: ExportSettings, durationSeconds: Double): Long? {
-		if (settings.maxFileSizeMb <= 0 || !durationSeconds.isFinite() || durationSeconds <= 0.0) return null
-		// Reserve space for audio and container overhead, then budget the full
-		// timeline duration. This is a bitrate target, never a file truncation.
-		val audioBitrateKbps = if (settings.audio) settings.audioKbps.toDouble() * settings.audioStreams else 0.0
-		val targetKbps = ((settings.maxFileSizeMb * 8192.0 / durationSeconds) - audioBitrateKbps) * 0.90
-		return (targetKbps.coerceAtLeast(64.0) * 1000.0).toLong()
+		// Multipart editor exports store one bitrate budget for the entire final
+		// timeline and reuse it for each independently encoded part.
+		if (settings.maxFileSizeMb <= 0) return settings.videoBitrate.takeIf { it > 0L }
+		if (!durationSeconds.isFinite() || durationSeconds <= 0.0) return null
+
+		// Allocate 90% of the byte ceiling to audio+video, then reserve the
+		// configured audio streams before assigning the remainder to video.
+		// This budgets the complete duration; it never truncates the output.
+		val maximumFileSizeBytes = settings.maxFileSizeMb.toLong() * 1_000_000L
+		val audioBitrateBps = if (settings.audio) settings.audioKbps.toLong() * 1_000L * settings.audioStreams else 0L
+		val targetVideoBitrate = (
+			maximumFileSizeBytes.toDouble() * 8.0 * 0.90 / durationSeconds - audioBitrateBps.toDouble()
+		).toLong()
+		return targetVideoBitrate.coerceAtLeast(300_000L)
 	}
 
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
 		val qsv = settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC
 		val targetBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
-		val targetKbps = targetBitrate?.div(1000L)
-		// Target-size mode uses an average bitrate for the complete duration.
-		// Quality mode deliberately has no bitrate/VBV flags that could mask CRF.
-		if (targetKbps == null) {
+
+		if (targetBitrate == null) {
+			// Quality mode has no bitrate/VBV options that could override quality control.
 			when (settings.encoder) {
 				VideoEncoder.X264 -> addAll(listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast"))
 				VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC -> addAll(listOf(
 					"-global_quality", "${settings.quality.coerceIn(1, 51)}",
-					"-q:v", "${settings.quality.coerceIn(1, 51)}",
 				))
 				else -> addAll(splitArgs(settings.encoder.qualityArgs
 					.replace("{q}", "${settings.quality}")
@@ -276,14 +285,19 @@ object Ffmpeg {
 					.replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}")))
 			}
 		} else {
-			addAll(listOf("-b:v", "${targetKbps}k", "-maxrate", "${(targetKbps * 1.15).toInt()}k", "-bufsize", "${(targetKbps * 2).toInt()}k"))
+			// The identical average/peak/VBV values keep the encoder inside the
+			// full-timeline budget instead of allowing high-bitrate scene peaks.
+			val bitrate = targetBitrate.toString()
+			addAll(listOf("-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bitrate))
 			when (settings.encoder) {
 				VideoEncoder.NVENC_H264, VideoEncoder.NVENC_HEVC, VideoEncoder.NVENC_AV1 -> addAll(listOf("-rc", "vbr"))
 				VideoEncoder.AMF_H264, VideoEncoder.AMF_HEVC -> addAll(listOf("-rc", "vbr_peak"))
 				else -> Unit
 			}
 			if (settings.encoder.vaapi) addAll(listOf("-rc_mode", "VBR"))
+			if (settings.encoder == VideoEncoder.X264) addAll(listOf("-preset", "veryfast"))
 		}
+		// Skylake HD 520 QSV supports global-quality CQP; never select ICQ.
 		if (qsv) addAll(listOf("-preset", "veryfast", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
 		// H.264 uses High; HEVC's corresponding widely-supported profile is Main.
 		val profile = when (settings.encoder) {

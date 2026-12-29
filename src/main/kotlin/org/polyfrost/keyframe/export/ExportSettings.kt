@@ -110,17 +110,28 @@ internal fun formatProblem(encoder: VideoEncoder, container: Container, colorFor
 }
 
 private val FASTEST_FIRST = listOf(
-	VideoEncoder.NVENC_H264, VideoEncoder.AMF_H264, VideoEncoder.QSV_H264, VideoEncoder.VAAPI_H264, VideoEncoder.VIDEOTOOLBOX_H264,
+	VideoEncoder.QSV_H264, VideoEncoder.NVENC_H264, VideoEncoder.AMF_H264, VideoEncoder.VAAPI_H264, VideoEncoder.VIDEOTOOLBOX_H264,
 	VideoEncoder.NVENC_HEVC, VideoEncoder.AMF_HEVC, VideoEncoder.QSV_HEVC, VideoEncoder.VAAPI_HEVC, VideoEncoder.VIDEOTOOLBOX_HEVC,
 	VideoEncoder.NVENC_AV1, VideoEncoder.VAAPI_AV1,
 	VideoEncoder.X264, VideoEncoder.SVT_AV1, VideoEncoder.X265, VideoEncoder.VP9, VideoEncoder.PRORES, VideoEncoder.FFV1,
 )
 
-@Suppress("UNUSED_PARAMETER")
-internal fun ExportSettings.withBestEncoder(ffmpeg: Path): ExportSettings =
-	// Use one predictable software encoder for every export stage, including
-	// the editor's final multi-clip join. Never select Skylake QSV ICQ.
-	copy(encoder = VideoEncoder.X264, autoEncoder = false, videoBitrate = 0L, maxFileSizeMb = 0)
+internal fun ExportSettings.withBestEncoder(ffmpeg: Path): ExportSettings {
+	val qsvEncoder = when {
+		autoEncoder -> VideoEncoder.QSV_H264
+		encoder == VideoEncoder.QSV_H264 || encoder == VideoEncoder.QSV_HEVC -> encoder
+		else -> return this
+	}
+	val targetsSize = maxFileSizeMb > 0 || videoBitrate > 0L
+	val qsvCompatible = formatProblem(qsvEncoder, container, colorFormat, targetsSize) == null
+	val qsvAvailable = qsvCompatible && Ffmpeg.encodes(ffmpeg, qsvEncoder, this)
+	if (qsvAvailable) return copy(encoder = qsvEncoder, autoEncoder = false)
+
+	// The bundled FFmpeg build always includes libx264. Keep every quality or
+	// maximum-size setting intact when Quick Sync cannot initialize.
+	val x264Compatible = formatProblem(VideoEncoder.X264, container, colorFormat, targetsSize) == null
+	return if (x264Compatible) copy(encoder = VideoEncoder.X264, autoEncoder = false) else this
+}
 
 internal fun bestEncoder(supported: List<VideoEncoder>, container: Container, colorFormat: ColorFormat, targetsSize: Boolean = false, encodes: (VideoEncoder) -> Boolean = { true }): VideoEncoder? =
 	FASTEST_FIRST.firstOrNull { it in supported && formatProblem(it, container, colorFormat, targetsSize) == null && encodes(it) }

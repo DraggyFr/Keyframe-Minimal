@@ -75,6 +75,7 @@ private const val BAKE_ROLL_BUDGET_NANOS = 12_000_000L
 private const val BAKE_WORLD_TIMEOUT_NANOS = 30_000_000_000L
 private const val CATCH_UP_GAP_NANOS = 500_000L
 private const val SETTLE_TICKS = 5
+private const val INITIAL_WORLD_SETTLE_TICKS = 20
 private const val BAKED_CHECKPOINT_TICKS = 150
 private const val EXPORT_PRUNE_INTERVAL_TICKS = 200
 private const val EXPORT_HISTORY_TAIL_TICKS = 40
@@ -649,7 +650,7 @@ abstract class KeyframeCore {
 		get() = session?.worldChanged == true && Minecraft.getInstance().level == null
 
 	val settled: Boolean
-		get() = session?.let { (loaded || inMenu) && it.tick >= it.rollTo } == true
+		get() = session?.let { (loaded || inMenu) && it.tick >= it.rollTo && it.settle == 0 } == true
 
 	val rolling: Boolean
 		get() = session?.let { it.preview && it.tick < it.rollTo } == true
@@ -779,18 +780,19 @@ abstract class KeyframeCore {
 		session.settle = SETTLE_TICKS
 	}
 
-	private fun rewind(tick: Int): Boolean {
+	private fun rewind(tick: Int, initialLoad: Boolean = false): Boolean {
 		val session = session ?: return false
 		val mc = Minecraft.getInstance()
 		val level = mc.level ?: return false
 		val player = mc.player ?: return false
-		if (!session.preview || !loaded || session.worldChanged) return false
+		if ((!session.preview && session.export == null) || !loaded || session.worldChanged) return false
 		val readers = openReaders(session, 0, session.origin) ?: return false
 		swapReaders(session, readers)
 		session.tick = 0
 		session.pending = null
 		session.rollTo = tick
-		session.settle = SETTLE_TICKS
+		session.settle = if (initialLoad) INITIAL_WORLD_SETTLE_TICKS else SETTLE_TICKS
+		session.initialWorldPrimed = true
 		session.rewound = true
 		session.latest.clear()
 		session.carried.clear()
@@ -1087,7 +1089,15 @@ abstract class KeyframeCore {
 		if (settled && !quietLeadIn && (!session.preview || session.playing)) LocalEvents.settleLoops()
 
 		if (session.preview) {
-			if (session.settle > 0) session.settle--
+			// Keep applying startup packets until the replay world and nearby chunks
+			// exist. If this ran past the requested start while loading, replay the
+			// already-primed world from the true clip start before showing frame zero.
+			if (!loaded && !inMenu) return advance(session)
+			if (!session.baking && !session.initialWorldPrimed) {
+				session.initialWorldPrimed = true
+				if (loaded && session.tick > session.clip.start && rewind(session.clip.start, initialLoad = true)) return
+			}
+			if (session.settle > 0 && (loaded || inMenu)) session.settle--
 			val rate = session.clipSpeed * if (session.playing) session.speed * session.playbackRate else 0f
 			scaleTicks(session, if (session.playing) rate else 1f)
 			if (session.playing) {
@@ -1107,6 +1117,16 @@ abstract class KeyframeCore {
 
 		if (session.export != null) {
 			if (!loaded && !inMenu && !session.exporting) return advance(session)
+			if (!session.exporting && !session.initialWorldPrimed) {
+				session.initialWorldPrimed = true
+				if (loaded && session.tick > session.clip.start && rewind(session.clip.start, initialLoad = true)) return
+			}
+			// Let the first chunk batch and world renderer settle before Export starts
+			// capturing; the 20-tick wait occurs before the first output frame.
+			if (!session.exporting && session.settle > 0) {
+				if (loaded || inMenu) session.settle--
+				return
+			}
 			if (!holdForExport(session)) return stop(EditorScreen())
 			if (!session.exporting) return
 		}
@@ -1254,7 +1274,8 @@ abstract class KeyframeCore {
 		var halted = false
 		var fastSeeking = false
 		var scaled = false
-		var settle = SETTLE_TICKS
+		var settle = if (preview || export != null) INITIAL_WORLD_SETTLE_TICKS else SETTLE_TICKS
+		var initialWorldPrimed = false
 		var tick = 0
 		var pending: ReplayRecord? = null
 		var handedOff = false

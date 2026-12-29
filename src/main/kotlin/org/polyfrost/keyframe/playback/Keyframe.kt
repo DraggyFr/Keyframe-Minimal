@@ -181,6 +181,19 @@ object Keyframe : KeyframeCore() {
 
 	override fun started() = WorldCapture.reset()
 
+	//? if >=1.21.1 <1.21.11 {
+	override val levelReady: Boolean
+		get() {
+			val mc = Minecraft.getInstance()
+			val level = mc.level ?: return false
+			val player = mc.player ?: return false
+			val position = player.blockPosition()
+			return (-1..1).all { chunkX ->
+				(-1..1).all { chunkZ -> level.hasChunkAt(position.offset(chunkX * 16, 0, chunkZ * 16)) }
+			}
+		}
+	//?}
+
 	//? if >=1.21.11 {
 	/*override val hidesLoadingScreen = true
 
