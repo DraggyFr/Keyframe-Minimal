@@ -254,7 +254,7 @@ object Ffmpeg {
 	internal fun sizeLimitedVideoBitrate(settings: ExportSettings, durationSeconds: Double): Long? {
 		if (settings.maxFileSizeMb <= 0 || !durationSeconds.isFinite() || durationSeconds <= 0.0) return null
 
-		// Allocate 90% of the byte ceiling to audio+video, then reserve the
+		// Allocate 95% of the byte ceiling to audio+video, then reserve the
 		// configured audio streams before assigning the remainder to video.
 		// This budgets the complete duration; it never truncates the output.
 		val maximumFileSizeBytes = settings.maxFileSizeMb.toLong() * 1_000_000L
