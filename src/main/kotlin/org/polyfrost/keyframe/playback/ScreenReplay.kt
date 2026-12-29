@@ -1077,6 +1077,29 @@ object ScreenReplay : ScreenReplayCore() {
 		}
 	}
 }
+	/**
+	 * A server/dimension transfer temporarily removes the client level while
+	 * the editor remains the live Minecraft screen. Paint the vanilla loading
+	 * screen into the export target before readback so editor progress UI can
+	 * never become part of those transition frames.
+	 */
+	private fun renderExportLoadingTransition(graphics: GuiGraphics, deltaTracker: DeltaTracker): Boolean {
+		val mc = Minecraft.getInstance()
+		val loadingScreen = mc.gui.screen() as? LevelLoadingScreen
+		if (loadingScreen == null && (mc.level != null || Keyframe.inMenu)) return false
+
+		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), 0xFF000000.toInt())
+		if (loadingScreen != null) {
+			loadingScreen.renderWithTooltip(
+				graphics,
+				-1,
+				-1,
+				deltaTracker.getGameTimeDeltaTicks(),
+			)
+		}
+		return true
+	}
+
 //?}
 
 //? if 1.8.9 {
@@ -1424,26 +1447,3 @@ object ScreenReplay : ScreenReplayCore() {
 	}
 }
 *///?}
-	/**
-	 * A server/dimension transfer temporarily removes the client level while
-	 * the editor remains the live Minecraft screen. Paint the vanilla loading
-	 * screen into the export target before readback so editor progress UI can
-	 * never become part of those transition frames.
-	 */
-	private fun renderExportLoadingTransition(graphics: GuiGraphics, deltaTracker: DeltaTracker): Boolean {
-		val mc = Minecraft.getInstance()
-		val loadingScreen = mc.gui.screen() as? LevelLoadingScreen
-		if (loadingScreen == null && (mc.level != null || Keyframe.inMenu)) return false
-
-		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), 0xFF000000.toInt())
-		if (loadingScreen != null) {
-			loadingScreen.renderWithTooltip(
-				graphics,
-				-1,
-				-1,
-				deltaTracker.getGameTimeDeltaTicks(),
-			)
-		}
-		return true
-	}
-
