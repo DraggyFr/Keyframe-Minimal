@@ -206,10 +206,6 @@ object Export {
 		window.calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode)
 	}
 
-	private fun resizeGameRenderer(mc: Minecraft, width: Int, height: Int) {
-		mc.gameRenderer.resize(width, height)
-		RenderSystem.viewport(0, 0, width, height)
-	}
 
 	/** Switch the complete Minecraft render surface to export-space dimensions. */
 	@JvmStatic
@@ -234,8 +230,10 @@ object Export {
 			window.width = active.settings.width
 			window.height = active.settings.height
 			calculateWindowScale(window, mc)
-			resizeRenderTargets(active.settings.width, active.settings.height)
-			resizeGameRenderer(mc, active.settings.width, active.settings.height)
+			if (state.targetWidth != active.settings.width || state.targetHeight != active.settings.height) {
+				resizeRenderTargets(active.settings.width, active.settings.height)
+			}
+			RenderSystem.viewport(0, 0, active.settings.width, active.settings.height)
 		} catch (failure: Throwable) {
 			exportRenderPassActive = false
 			exportRenderPassState = null
@@ -265,7 +263,10 @@ object Export {
 		val liveWidth = window.width
 		val liveHeight = window.height
 		if (liveWidth > 0 && liveHeight > 0) {
-			resizeRenderTargets(liveWidth, liveHeight)
+			val target = mc.gameRenderer.mainRenderTarget().colorTexture!!
+			if (target.getWidth(0) != liveWidth || target.getHeight(0) != liveHeight) {
+				resizeRenderTargets(liveWidth, liveHeight)
+			}
 			if (liveWidth == state.width && liveHeight == state.height) {
 				window.guiScaledWidth = state.guiWidth
 				window.guiScaledHeight = state.guiHeight
@@ -273,7 +274,7 @@ object Export {
 			} else {
 				calculateWindowScale(window, mc)
 			}
-			resizeGameRenderer(mc, liveWidth, liveHeight)
+			RenderSystem.viewport(0, 0, liveWidth, liveHeight)
 		}
 		HudManager.viewport = null
 		HudManager.invalidate()

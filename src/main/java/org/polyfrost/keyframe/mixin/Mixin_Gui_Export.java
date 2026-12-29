@@ -15,6 +15,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import org.polyfrost.keyframe.export.Export;
 import org.polyfrost.keyframe.editor.Editor;
 import org.polyfrost.keyframe.editor.EditorScreen;
+import org.polyfrost.keyframe.editor.EditorExport;
 import net.minecraft.client.gui.screens.Screen;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.polyfrost.keyframe.playback.ScreenReplay;
@@ -52,7 +53,7 @@ public abstract class Mixin_Gui_Export {
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;pauseGame(Z)V")
 	)
 	private boolean keyframe$pauseGame(Minecraft minecraft, boolean suppressPauseMenu) {
-		return !Export.getActive();
+		return !Export.getActive() && !EditorExport.INSTANCE.overlayVisible();
 	}
 	//?}
 

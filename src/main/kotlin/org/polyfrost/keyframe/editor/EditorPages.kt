@@ -201,7 +201,7 @@ private fun ExportStatusPanel() {
 					val hovered by closeSource.collectIsHoveredAsState()
 					val closeBackground by animateColorAsState(if (hovered) Color(0xFFE53935) else Color.Transparent)
 					Box(
-						Modifier.padding(start = 8.dp).offset(x = 8.dp, y = (-8).dp).size(18.dp)
+						Modifier.padding(start = 8.dp).size(18.dp)
 							.clip(RoundedCornerShape(4.dp))
 							.background(closeBackground)
 							.onClick(closeSource, true) { EditorExport.dismiss() },
