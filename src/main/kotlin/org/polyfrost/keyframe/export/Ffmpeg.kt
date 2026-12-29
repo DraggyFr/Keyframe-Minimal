@@ -20,6 +20,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
+import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 enum class Container(val extension: String, val muxer: String, val audioCodec: String) {
@@ -269,7 +270,7 @@ object Ffmpeg {
 
 	internal fun sizeFitVideoBitrate(maximumFileSizeBytes: Long, actualAudioBytes: Long, durationSeconds: Double): Long {
 		if (!durationSeconds.isFinite() || durationSeconds <= 0.0) return 300_000L
-		return (((maximumFileSizeBytes.toDouble() * 0.97 - actualAudioBytes.coerceAtLeast(0).toDouble()) * 8.0) / durationSeconds)
+		return (((maximumFileSizeBytes.toDouble() * 0.985 - actualAudioBytes.coerceAtLeast(0).toDouble()) * 8.0) / durationSeconds)
 			.toLong().coerceAtLeast(300_000L)
 	}
 
@@ -285,16 +286,45 @@ object Ffmpeg {
 				probe.toString(), "-v", "error", "-select_streams", "a",
 				"-show_packets", "-show_entries", "packet=size", "-of", "csv=p=0", input.toString(),
 			).redirectErrorStream(true).start()
-			val packetBytes = process.inputStream.bufferedReader().useLines { lines ->
-				lines.mapNotNull { it.trim().toLongOrNull() }.fold(0L) { total, size ->
-					if (Long.MAX_VALUE - total < size) Long.MAX_VALUE else total + size
+			var packetBytes = 0L
+			val outputReader = thread(name = "Keyframe ffprobe output", isDaemon = true) {
+				try {
+					process.inputStream.bufferedReader().useLines { lines ->
+						lines.forEach { line ->
+							val size = line.trim().toLongOrNull() ?: return@forEach
+							packetBytes = if (Long.MAX_VALUE - packetBytes < size) Long.MAX_VALUE else packetBytes + size
+						}
+					}
+				} catch (_: IOException) {
+					// Closing the stream after a timeout is an expected drain exit.
 				}
 			}
-			if (!process.waitFor(30, TimeUnit.SECONDS)) {
-				process.destroyForcibly()
-				return null
+			try {
+				process.outputStream.close()
+				if (!process.waitFor(3, TimeUnit.SECONDS)) {
+					process.destroyForcibly()
+					runCatching { process.waitFor(1, TimeUnit.SECONDS) }
+					null
+				} else {
+					outputReader.join(1_000)
+					if (outputReader.isAlive) null else if (process.exitValue() == 0) packetBytes else null
+				}
+			} finally {
+				runCatching { process.outputStream.close() }
+				runCatching { process.inputStream.close() }
+				runCatching { process.errorStream.close() }
+				if (process.isAlive) {
+					process.destroyForcibly()
+					runCatching { process.waitFor(1, TimeUnit.SECONDS) }
+				}
+				if (outputReader.isAlive) {
+					outputReader.interrupt()
+					runCatching { outputReader.join(250) }
+				}
 			}
-			if (process.exitValue() == 0) packetBytes else null
+		} catch (e: InterruptedException) {
+			Thread.currentThread().interrupt()
+			null
 		} catch (_: Exception) {
 			null
 		}

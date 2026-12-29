@@ -251,7 +251,7 @@ class EditorScreen(internal val importRendering: Boolean = false) : ComposeScree
 	override fun compose() {
 		ProvideOneConfigTheme {
 			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible() || Editor.preloading || Export.active) 1f else BACKDROP_ALPHA)
-			Box(Modifier.fillMaxSize().background(OneConfigTheme.current.pageBackground.copy(alpha = 1f))) {
+			Box(Modifier.fillMaxSize()) {
 				if (Editor.preloading && !EditorExport.overlayVisible()) {
 					ImportStatusPanel()
 				} else {

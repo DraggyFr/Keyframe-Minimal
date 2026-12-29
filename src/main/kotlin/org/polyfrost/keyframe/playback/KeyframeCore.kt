@@ -689,7 +689,9 @@ abstract class KeyframeCore {
 		}
 
 	var gameAudioMuted: Boolean
-		get() = session?.takeIf { it.preview }?.gameAudioMuted == true
+		get() = session?.takeIf { it.preview }?.let { replay ->
+			replay.gameAudioMuted || !replay.playing || !replay.initialWorldPrimed || replay.settle > 0
+		} == true
 		set(value) {
 			session?.takeIf { it.preview }?.gameAudioMuted = value
 		}
