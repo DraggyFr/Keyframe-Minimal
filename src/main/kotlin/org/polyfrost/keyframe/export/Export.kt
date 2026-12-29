@@ -468,9 +468,13 @@ object Export {
 		// not a reliable output-frame progress cursor.
 		val displayFrames = active.captured.coerceIn(0, active.totalFrames)
 		val now = System.nanoTime()
-		val elapsed = (now - active.firstCapture).coerceAtLeast(1L)
+		// Freeze both the elapsed-time basis and FPS as soon as the final output
+		// frame has been read back. FFmpeg may still need time to encode and mux.
+		val captureFinished = active.captureFinishedNanos
+		val elapsedEnd = if (captureFinished > 0L) captureFinished else now
+		val elapsed = (elapsedEnd - active.firstCapture).coerceAtLeast(1L)
 		val averageFps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed else 0.0
-		val fps = if (active.finishingReadbacks) active.frozenFps else active.recentFps.takeIf { it > 0.0 } ?: averageFps
+		val fps = if (captureFinished > 0L || active.finishingReadbacks) active.frozenFps else active.recentFps.takeIf { it > 0.0 } ?: averageFps
 		val eta = if (active.finishingReadbacks) 0 else if (fps > 0.0) ceil((active.totalFrames - displayFrames).coerceAtLeast(0) / fps).toInt() else null
 		val message = when {
 			active.frame < 0 -> "Preparing..."
@@ -1060,6 +1064,13 @@ object Export {
 			session.queue.add(slot)
 			session.captured++
 			if (session.captured >= session.outputFrames) {
+				if (session.captureFinishedNanos == 0L) {
+					session.captureFinishedNanos = System.nanoTime()
+					session.frozenFps = if (session.firstCapture > 0L) {
+						session.captured * NANOS_PER_SECOND.toDouble() /
+							(session.captureFinishedNanos - session.firstCapture).coerceAtLeast(1L)
+					} else 0.0
+				}
 				// Release the window lock as soon as the last rendered frame is
 				// read back, not after FFmpeg's video encode/mux finalization.
 				if (editorFullscreenHold) EditorExport.onFinalFrameRendered()
@@ -1113,6 +1124,8 @@ object Export {
 				}
 				session.written.put(slot)
 			}
+			// Flush the final raw frame bytes before closing stdin to signal EOF.
+			stdin.flush()
 		} catch (_: InterruptedException) {
 			Thread.currentThread().interrupt()
 		} catch (e: IOException) {
@@ -1180,6 +1193,9 @@ object Export {
 				return
 			}
 
+			if (!Files.isRegularFile(session.muxed) || Files.size(session.muxed) <= 0L) {
+				throw IOException("ffmpeg completed muxing but produced an empty or missing output file")
+			}
 			val published = synchronized(session) {
 				if (session.cancelled) false else {
 					try {
@@ -1192,9 +1208,14 @@ object Export {
 				}
 			}
 			if (!published) return cancelFinalizing(session)
+			if (!Files.isRegularFile(session.output) || Files.size(session.output) <= 0L) {
+				runCatching { Files.deleteIfExists(session.output) }
+				throw IOException("the finalized output file is missing or empty")
+			}
 			lastOutput = session.output
-			val duration = ((System.nanoTime() - session.firstCapture).coerceAtLeast(1L)).toDouble() / NANOS_PER_SECOND
-			lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.totalFrames, session.totalFrames / duration, 0, "Export Complete", false, true)
+			val durationEnd = if (session.captureFinishedNanos > 0L) session.captureFinishedNanos else System.nanoTime()
+			val duration = ((durationEnd - session.firstCapture).coerceAtLeast(1L)).toDouble() / NANOS_PER_SECOND
+			lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.totalFrames, session.frozenFps.takeIf { it > 0.0 } ?: session.totalFrames / duration, 0, "Export Complete", false, true)
 			deleteTemps(session)
 			val seconds = (session.endTime - session.startTime) / NANOS_PER_SECOND.toDouble()
 			LOGGER.info(
@@ -1471,6 +1492,8 @@ object Export {
 		var waiting = false
 		var captured = 0
 		var firstCapture = 0L
+		@Volatile
+		var captureFinishedNanos = 0L
 		var recentFps = 0.0
 		var statusTime = 0L
 		var statusFrames = 0

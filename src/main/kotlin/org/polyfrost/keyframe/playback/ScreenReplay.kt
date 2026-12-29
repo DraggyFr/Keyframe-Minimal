@@ -643,12 +643,10 @@ object ScreenReplay : ScreenReplayCore() {
 	private var renderingHudChat = false
 
 	fun suppressLiveHud(): Boolean {
-		if (!Keyframe.active && !Keyframe.previewing && !Keyframe.exporting) return false
-		// Keep the live vanilla HUD visible during replay preview and export.
-		// Only suppress it while a container is being replayed, where the
-		// detached container already draws its own inventory/equipment overlay.
-		val screen = if (usesDetachedReplayScreen()) previewed else Minecraft.getInstance().gui.screen()
-		return screen is AbstractContainerScreen<*>
+		// Vanilla renders the HUD before the active Screen, including container
+		// screens. Keep that ordering during replay so ChatHud remains visible
+		// behind inventories and chests just as it does in normal gameplay.
+		return false
 	}
 
 	fun suppressContainerBackground(screen: Screen): Boolean {
