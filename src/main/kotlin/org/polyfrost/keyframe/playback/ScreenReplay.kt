@@ -619,8 +619,8 @@ object ScreenReplay : ScreenReplayCore() {
 		}
 		val ready = Keyframe.loaded || Keyframe.inMenu
 		val previous = previewWorldReady
-		if (previous != null && previous != ready) {
-			resetRecordedGuiState()
+		if (previous == null || previous != ready) {
+			if (previous != null) resetRecordedGuiState()
 			PreviewTexture.clear()
 		}
 		previewWorldReady = ready
