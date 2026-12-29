@@ -485,7 +485,10 @@ object Editor {
 	private fun syncImportRenderMode() {
 		val client = Minecraft.getInstance()
 		val screen = client.gui.screen() as? EditorScreen ?: return
-		val shouldRenderContinuously = preloading || preloadFinishPending || bakingCheckpoints
+		// ComposeScreen's render mode is fixed at construction. Keep its render loop
+		// alive for every frame that advances preview playback or an active timeline
+		// scrub; ON_DEMAND is only appropriate while the editor is idle.
+		val shouldRenderContinuously = preloading || preloadFinishPending || bakingCheckpoints || playing || reversing || scrubbing
 		if (screen.importRendering != shouldRenderContinuously) {
 			client.gui.setScreen(EditorScreen(importRendering = shouldRenderContinuously))
 		}
