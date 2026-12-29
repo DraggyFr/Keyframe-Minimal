@@ -169,7 +169,6 @@ object Ffmpeg {
 	private val VAAPI_DEVICE = listOf("-init_hw_device", "vaapi=va", "-filter_hw_device", "va")
 
 	private fun pixelFormat(encoder: VideoEncoder, format: ColorFormat): String = when {
-		encoder == VideoEncoder.QSV_H264 && format == ColorFormat.YUV420 -> "nv12"
 		!encoder.vaapi -> format.pixelFormat
 		format == ColorFormat.YUV420_10 -> "p010le"
 		else -> "nv12"
@@ -194,7 +193,7 @@ object Ffmpeg {
 			val filters = motionBlur +
 				(if (nv12) emptyList() else listOf("vflip")) +
 				fades + listOf("settb=1/${settings.fps}", "setpts=N") +
-				(if (nv12 && settings.encoder == VideoEncoder.QSV_H264) emptyList() else outputFormat(settings))
+				outputFormat(settings)
 			addAll(listOf("-vf", filters.joinToString(",")))
 		}
 		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}"))
