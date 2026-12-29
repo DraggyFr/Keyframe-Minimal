@@ -186,12 +186,12 @@ object Ffmpeg {
 		addAll(listOf("-an"))
 		if (settings.blurs.isNotEmpty()) {
 			val frameFilters = motionBlur +
-				(if (nv12) emptyList() else listOf("vflip", "scale=w=iw:h=ih:flags=neighbor+full_chroma_inp+full_chroma_int:in_range=pc:out_range=tv:in_color_matrix=rgb:out_color_matrix=bt709")) +
+				(if (nv12) emptyList() else listOf("vflip", "scale=w=iw:h=ih:flags=neighbor+full_chroma_inp+full_chroma_int:in_range=pc:out_range=tv:out_color_matrix=bt709")) +
 				fades + listOf("settb=1/${settings.fps}", "setpts=N")
 			addAll(listOf("-filter_complex", regionBlurGraph(settings, frameFilters), "-map", "[vout]"))
 		} else {
 			val filters = motionBlur +
-				(if (nv12) emptyList() else listOf("vflip", "scale=w=iw:h=ih:flags=neighbor+full_chroma_inp+full_chroma_int:in_range=pc:out_range=tv:in_color_matrix=rgb:out_color_matrix=bt709")) +
+				(if (nv12) emptyList() else listOf("vflip", "scale=w=iw:h=ih:flags=neighbor+full_chroma_inp+full_chroma_int:in_range=pc:out_range=tv:out_color_matrix=bt709")) +
 				fades + listOf("settb=1/${settings.fps}", "setpts=N") + outputFormat(settings)
 			addAll(listOf("-vf", filters.joinToString(",")))
 		}
