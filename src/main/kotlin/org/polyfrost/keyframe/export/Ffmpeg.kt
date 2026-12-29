@@ -267,6 +267,7 @@ object Ffmpeg {
 			when (settings.encoder) {
 				VideoEncoder.X264 -> addAll(listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast"))
 				VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC -> addAll(listOf(
+					"-rc_mode", "ICQ",
 					"-global_quality", "${settings.quality.coerceIn(1, 51)}",
 					"-q:v", "${settings.quality.coerceIn(1, 51)}",
 				))
