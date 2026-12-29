@@ -559,10 +559,9 @@ object Export {
 		session.overlayCaptureAttempted = false
 		session.overlayCaptureSucceeded = false
 		val mc = Minecraft.getInstance()
-		if (mc.level == null && !Keyframe.inMenu) {
-			abort(session, "the world was unloaded")
-			return 0
-		}
+		// Server transfers temporarily unload the client level. Keep the export
+		// alive so ScreenReplay can capture the vanilla loading transition (or
+		// a black loading frame) instead of aborting the export.
 
 		// Keep Window.width/height tied to the real GLFW framebuffer. Only the
 		// offscreen render targets are resized for the encoded video.
