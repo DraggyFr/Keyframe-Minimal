@@ -219,7 +219,6 @@ object Export {
 		wasWindowed = !window.isFullscreen
 		if (wasWindowed) {
 			window.toggleFullScreen()
-			window.changeFullscreen()
 		}
 		fullscreenLocked = true
 	}
