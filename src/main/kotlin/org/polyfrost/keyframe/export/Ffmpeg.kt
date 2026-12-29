@@ -20,6 +20,8 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
+import kotlin.math.ceil
+import kotlin.math.log2
 import kotlin.math.roundToInt
 
 enum class Container(val extension: String, val muxer: String, val audioCodec: String) {
@@ -160,7 +162,8 @@ object Ffmpeg {
 		val pixelFormat = pixelFormat(encoder, format)
 		if (encoder.vaapi) addAll(listOf("-vf", "format=$pixelFormat,hwupload")) else addAll(listOf("-pix_fmt", pixelFormat))
 		if (encoder == VideoEncoder.QSV_H264 || encoder == VideoEncoder.QSV_HEVC) {
-			addAll(listOf("-global_quality", "23", "-look_ahead", "0", "-preset", "veryfast", "-async_depth", "1", "-bf", "0"))
+			val qsvProfile = if (encoder == VideoEncoder.QSV_H264) "high" else "main"
+			addAll(listOf("-global_quality", "23", "-look_ahead", "0", "-preset", "faster", "-async_depth", "1", "-bf", "0", "-profile:v", qsvProfile))
 		}
 		addAll(listOf("-c:v", encoder.ffmpegName, "-f", "null", "-"))
 	}
@@ -265,31 +268,52 @@ object Ffmpeg {
 		return targetVideoBitrate.coerceAtLeast(2L)
 	}
 
+	internal fun minimumQsvQuality(settings: ExportSettings, durationSeconds: Double): Int? {
+		if (settings.maxFileSizeMb <= 0 || !durationSeconds.isFinite() || durationSeconds <= 0.0) return null
+
+		val targetVideoBitrate = sizeLimitedVideoBitrate(settings, durationSeconds) ?: return null
+		val pixelsPerSecond = settings.width.toDouble() * settings.height.toDouble() * settings.fps.toDouble()
+		if (!pixelsPerSecond.isFinite() || pixelsPerSecond <= 0.0) return null
+
+		// Use the existing rough-export estimate (0.1 bits/pixel/frame at QP 23)
+		// as the reference point. H.264's quantizer step doubles about every 6 QP;
+		// raise the floor when the size budget allows fewer bits per pixel.
+		val availableBitsPerPixel = targetVideoBitrate.toDouble() / pixelsPerSecond
+		if (!availableBitsPerPixel.isFinite() || availableBitsPerPixel <= 0.0) return 51
+		val minAllowedQuality = ceil(23.0 + 6.0 * log2(0.1 / availableBitsPerPixel)).toInt()
+		return minAllowedQuality.coerceIn(1, 51)
+	}
+
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
 		val qsv = settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC
+		val qsvH264 = settings.encoder == VideoEncoder.QSV_H264
 		val targetBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
 
 		if (settings.encoder == VideoEncoder.X264) {
 			// CRF remains the active quality mode; VBV only limits peaks.
-			addAll(listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast"))
+			addAll(listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast", "-tune", "zerolatency"))
 			if (targetBitrate != null) {
 				val maximum = targetBitrate.toString()
 				val buffer = (targetBitrate.coerceAtMost(Long.MAX_VALUE / 2) * 2).toString()
 				addAll(listOf("-maxrate", maximum, "-bufsize", buffer))
 			}
-		} else if (qsv) {
+		} else if (qsvH264) {
+			// Skylake's H.264 QSV encoder uses CQP only when global_quality is
+			// not combined with bitrate/VBV options. Estimate a conservative QP
+			// floor from the size budget without switching away from CQP.
+			val userQuality = settings.quality.coerceIn(1, 51)
+			val minAllowedQuality = minimumQsvQuality(settings, durationSeconds) ?: userQuality
+			val effectiveQuality = if (settings.maxFileSizeMb > 0) maxOf(userQuality, minAllowedQuality) else userQuality
+			addAll(listOf("-global_quality", "$effectiveQuality", "-look_ahead", "0"))
+		} else if (qsv && targetBitrate != null) {
+			// Preserve the existing size-limited QVBR behaviour for QSV HEVC.
 			addAll(listOf("-global_quality", "${settings.quality.coerceIn(1, 51)}"))
-			if (targetBitrate != null) {
-				// With FFmpeg 9.0.2, QSV needs a distinct average bitrate to
-				// select QVBR instead of falling back to CQP. It is deliberately
-				// below the full-duration maxrate ceiling, never equal to it.
-				val averageTarget = (targetBitrate.toDouble() * 0.90).toLong()
-					.coerceIn(1L, targetBitrate - 1L)
-				val maximum = targetBitrate.toString()
-				val buffer = (targetBitrate.coerceAtMost(Long.MAX_VALUE / 2) * 2).toString()
-				addAll(listOf("-b:v", averageTarget.toString(), "-maxrate", maximum, "-bufsize", buffer))
-			}
+			val averageTarget = (targetBitrate.toDouble() * 0.90).toLong()
+				.coerceIn(1L, targetBitrate - 1L)
+			val maximum = targetBitrate.toString()
+			val buffer = (targetBitrate.coerceAtMost(Long.MAX_VALUE / 2) * 2).toString()
+			addAll(listOf("-b:v", averageTarget.toString(), "-maxrate", maximum, "-bufsize", buffer))
 		} else if (targetBitrate == null) {
 			// Quality mode has no bitrate/VBV options that could override quality control.
 			addAll(splitArgs(settings.encoder.qualityArgs
@@ -308,7 +332,7 @@ object Ffmpeg {
 			if (settings.encoder.vaapi) addAll(listOf("-rc_mode", "VBR"))
 		}
 		// Skylake HD 520 QSV supports global-quality CQP; never select ICQ.
-		if (qsv) addAll(listOf("-preset", "veryfast", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
+		if (qsv) addAll(listOf("-preset", "faster", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
 		// H.264 uses High; HEVC's corresponding widely-supported profile is Main.
 		val profile = when (settings.encoder) {
 			VideoEncoder.X264, VideoEncoder.QSV_H264, VideoEncoder.NVENC_H264, VideoEncoder.AMF_H264, VideoEncoder.VAAPI_H264, VideoEncoder.VIDEOTOOLBOX_H264 -> "high"
