@@ -122,7 +122,7 @@ internal fun ExportSettings.withBestEncoder(ffmpeg: Path): ExportSettings {
 		encoder == VideoEncoder.QSV_H264 || encoder == VideoEncoder.QSV_HEVC -> encoder
 		else -> return this
 	}
-	val targetsSize = maxFileSizeMb > 0 || videoBitrate > 0L
+	val targetsSize = maxFileSizeMb > 0
 	val qsvCompatible = formatProblem(qsvEncoder, container, colorFormat, targetsSize) == null
 	val qsvAvailable = qsvCompatible && Ffmpeg.encodes(ffmpeg, qsvEncoder, this)
 	if (qsvAvailable) return copy(encoder = qsvEncoder, autoEncoder = false)

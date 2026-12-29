@@ -251,10 +251,7 @@ object Ffmpeg {
 		listOfNotNull("format=${pixelFormat(settings.encoder, settings.colorFormat)}", "hwupload".takeIf { settings.encoder.vaapi })
 
 	internal fun sizeLimitedVideoBitrate(settings: ExportSettings, durationSeconds: Double): Long? {
-		// Multipart editor exports store one bitrate budget for the entire final
-		// timeline and reuse it for each independently encoded part.
-		if (settings.maxFileSizeMb <= 0) return settings.videoBitrate.takeIf { it > 0L }
-		if (!durationSeconds.isFinite() || durationSeconds <= 0.0) return null
+		if (settings.maxFileSizeMb <= 0 || !durationSeconds.isFinite() || durationSeconds <= 0.0) return null
 
 		// Allocate 90% of the byte ceiling to audio+video, then reserve the
 		// configured audio streams before assigning the remainder to video.
