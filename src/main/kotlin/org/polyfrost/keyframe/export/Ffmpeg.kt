@@ -265,12 +265,10 @@ object Ffmpeg {
 		// Quality mode deliberately has no bitrate/VBV flags that could mask CRF.
 		if (targetKbps == null) {
 			when (settings.encoder) {
-				VideoEncoder.X264 -> addAll(listOf(
-					"-crf", "${settings.quality}",
-					"-preset", "veryfast",
-				))
+				VideoEncoder.X264 -> addAll(listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast"))
 				VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC -> addAll(listOf(
-					"-q:v", "${settings.quality}",
+					"-global_quality", "${settings.quality.coerceIn(1, 51)}",
+					"-q:v", "${settings.quality.coerceIn(1, 51)}",
 				))
 				else -> addAll(splitArgs(settings.encoder.qualityArgs
 					.replace("{q}", "${settings.quality}")
@@ -293,9 +291,9 @@ object Ffmpeg {
 			VideoEncoder.X265, VideoEncoder.QSV_HEVC, VideoEncoder.NVENC_HEVC, VideoEncoder.AMF_HEVC, VideoEncoder.VAAPI_HEVC, VideoEncoder.VIDEOTOOLBOX_HEVC -> "main"
 			else -> null
 		}
+		if (profile != null) addAll(listOf("-profile:v", profile))
 		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
 		addAll(splitArgs(settings.extraArgs))
-		// Keep the codec profile authoritative after any optional custom arguments.
 		if (profile != null) addAll(listOf("-profile:v", profile))
 	}
 	internal fun videoFades(settings: ExportSettings, totalFrames: Int): List<String> {

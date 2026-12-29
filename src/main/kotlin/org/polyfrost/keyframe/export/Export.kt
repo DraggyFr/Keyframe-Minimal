@@ -76,7 +76,6 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.ceil
@@ -157,9 +156,6 @@ object Export {
 
 	@Volatile
 	private var capturingFrame = false
-
-	@Volatile
-	private var worldTransferInProgress = false
 
 	@Volatile
 	private var finalizingSession: Session? = null
@@ -250,10 +246,10 @@ object Export {
 		wasWindowed = false
 		fullscreenLocked = false
 		if (restoreWindowed) {
-			runCatching {
-				val window = Minecraft.getInstance().window
-				if (window.isFullscreen) window.toggleFullScreen()
-			}.onFailure { LOGGER.warn("Could not restore the Minecraft window after export", it) }
+			val window = Minecraft.getInstance().window
+			if (window.isFullscreen) {
+				window.toggleFullScreen()
+			}
 		}
 	}
 
@@ -379,7 +375,15 @@ object Export {
 	}
 
 	fun start(settings: ExportSettings, totalFrames: Int, startTick: Int) {
-		val problem = if (busy) "an export is already running" else problem(settings, totalFrames)
+		// Skylake QSV ICQ is unreliable on the target Intel HD 520 system.
+		// Force software quality encoding so the Quality slider maps directly to CRF.
+		val exportSettings = settings.copy(
+			encoder = VideoEncoder.X264,
+			autoEncoder = false,
+			videoBitrate = 0L,
+			maxFileSizeMb = 0,
+		)
+		val problem = if (busy) "an export is already running" else problem(exportSettings, totalFrames)
 		if (problem != null) {
 			report("Export failed: $problem")
 			return
@@ -389,7 +393,6 @@ object Export {
 		paused = false
 		pausedProgress = null
 		capturingFrame = false
-		worldTransferInProgress = false
 		finalizingSession = null
 		val generationId = ++startGeneration
 		lastOutput = null
@@ -401,8 +404,8 @@ object Export {
 		exportGuiWidth = mc.window.guiScaledWidth
 		exportGuiHeight = mc.window.guiScaledHeight
 		val nv12 = try {
-			if (settings.colorFormat == ColorFormat.YUV420) {
-				Nv12Converter.create(settings.width, settings.height, mc.gameRenderer.mainRenderTarget().colorTexture!!)
+			if (exportSettings.colorFormat == ColorFormat.YUV420) {
+				Nv12Converter.create(exportSettings.width, exportSettings.height, mc.gameRenderer.mainRenderTarget().colorTexture!!)
 			} else null
 		} catch (e: Exception) {
 			restoreFullscreenAfterExport()
@@ -415,17 +418,16 @@ object Export {
 		}
 		thread(name = "Keyframe Export", isDaemon = true) {
 			try {
-				val ffmpeg = Ffmpeg.resolve(settings.ffmpegPath, ffmpegInstallRoot)
-				Files.createDirectories(settings.outputDir)
+				val ffmpeg = Ffmpeg.resolve(exportSettings.ffmpegPath, ffmpegInstallRoot)
+				Files.createDirectories(exportSettings.outputDir)
 				val gpuMotionBlur =
 					//? if <1.21.11 {
 					true
 					//?} else {
 					false
 					//?}
-				// A stale/custom videoBitrate must not cap Quality mode or alter its audio preset.
-				val exportSettings = settings.copy(videoBitrate = settings.videoBitrate.takeIf { settings.maxFileSizeMb > 0 } ?: 0L)
-					.withBestEncoder(ffmpeg)
+				LOGGER.info("[Keyframe Export] using {} with CRF {} and preset veryfast",
+					exportSettings.encoder.ffmpegName, exportSettings.quality)
 				val session = Session(exportSettings, totalFrames, startTick, ffmpeg, nv12, gpuMotionBlur)
 				mc.execute {
 					if (generationId == startGeneration && busy) begin(session)
@@ -475,14 +477,13 @@ object Export {
 		// not a reliable output-frame progress cursor.
 		val displayFrames = active.captured.coerceIn(0, active.totalFrames)
 		val now = System.nanoTime()
-		// Freeze both the elapsed-time basis and FPS as soon as the final output
-		// frame has been read back. FFmpeg may still need time to encode and mux.
-		val captureFinished = active.captureFinishedNanos
-		val elapsedEnd = if (captureFinished > 0L) captureFinished else now
-		val elapsed = (elapsedEnd - active.firstCapture).coerceAtLeast(1L)
+		val elapsed = (now - active.firstCapture).coerceAtLeast(1L)
 		val averageFps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed else 0.0
-		val fps = if (captureFinished > 0L || active.finishingReadbacks) 0.0 else active.recentFps.takeIf { it > 0.0 } ?: averageFps
-		val eta = if (active.finishingReadbacks) 0 else if (fps > 0.0) ceil((active.totalFrames - displayFrames).coerceAtLeast(0) / fps).toInt() else null
+		// Freeze the live FPS indicator once all output frames have been captured;
+		// FFmpeg may still be encoding and muxing while the export shows 100%.
+		val captureComplete = displayFrames >= active.totalFrames
+		val fps = if (captureComplete || active.finishingReadbacks) 0.0 else active.recentFps.takeIf { it > 0.0 } ?: averageFps
+		val eta = if (captureComplete || active.finishingReadbacks) 0 else if (fps > 0.0) ceil((active.totalFrames - displayFrames).coerceAtLeast(0) / fps).toInt() else null
 		val message = when {
 			active.frame < 0 -> "Preparing..."
 			paused -> "Paused"
@@ -507,15 +508,6 @@ object Export {
 	@JvmStatic
 	fun endCaptureFrame() {
 		capturingFrame = false
-	}
-
-	/**
-	 * Pause export-time video and audio progression while Minecraft changes worlds.
-	 * The next replay frame remains pending until ScreenReplay reports a settled world.
-	 */
-	@JvmStatic
-	fun setWorldTransferInProgress(transferring: Boolean) {
-		worldTransferInProgress = transferring
 	}
 
 	fun cancel() {
@@ -639,9 +631,7 @@ object Export {
 			if (this.session === session) refreshStatus(session)
 			return
 		}
-		// A transfer still consumes the replay timeline. Reuse the current
-		// render surface as a valid frame and write silence for its audio span.
-		advance(session, transferring = worldTransferInProgress)
+		advance(session)
 		if (this.session === session) refreshStatus(session)
 	}
 
@@ -657,13 +647,12 @@ object Export {
 		}
 	}
 
-	private fun advance(session: Session, transferring: Boolean = false) {
+	private fun advance(session: Session) {
 		session.waiting = false
 		if (session.frame < 0) {
 			session.lastReady = System.nanoTime()
 		} else {
-			// Never wait for chunks while the client is intentionally between worlds.
-			val ready = transferring || (session.readyBefore && ready())
+			val ready = session.readyBefore && ready()
 			if (!ready && !waitedOut(session)) {
 				session.waiting = true
 				return
@@ -671,7 +660,6 @@ object Export {
 
 			try {
 				val captured = when {
-					transferring -> capture(session)
 					session.overlayCaptureAttempted -> session.overlayCaptureSucceeded
 					// The editor is rendered after this hook. Never fall back to a
 					// post-screen framebuffer that may contain ExportStatusPanel.
@@ -701,15 +689,9 @@ object Export {
 		if (session.settings.audio) {
 			try {
 				val samples = audioSamples(session.frame.toLong(), session.settings.renderFps)
-				if (transferring && session.frame >= 0) {
-					// Keep audio streams aligned without sampling stale world audio.
-					writeSilence(session.pcmOut, samples)
-					session.trackOut.values.forEach { writeSilence(it, samples) }
-				} else {
-					AudioCapture.render(samples, session.pcmOut.takeIf { session.frame >= 0 && !session.settings.muteGameAudio })
-					if (session.frame >= 0 && session.settings.muteGameAudio) writeSilence(session.pcmOut, samples)
-					Voice.render(samples, session.trackOut.takeIf { session.frame >= 0 })
-				}
+				AudioCapture.render(samples, session.pcmOut.takeIf { session.frame >= 0 && !session.settings.muteGameAudio })
+				if (session.frame >= 0 && session.settings.muteGameAudio) writeSilence(session.pcmOut, samples)
+				Voice.render(samples, session.trackOut.takeIf { session.frame >= 0 })
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
 				return
@@ -724,10 +706,8 @@ object Export {
 				GlDevice.createCommandEncoder().submit()
 				session.finishingReadbacks = true
 				session.ticking = true
-				// Finalize immediately from this last render callback. Waiting for
-				// another beginFrame/endFrame leaves exports stranded at 100% when
-				// the window is minimized or loses focus.
-				finishReadbacks(session)
+				LOGGER.info("[Keyframe Export] render loop reached its end: {}/{} render samples; {}/{} output frames captured",
+					session.frame, session.renderFrames, session.captured, session.outputFrames)
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
 			}
@@ -1075,22 +1055,10 @@ object Export {
 			session.queue.add(slot)
 			session.captured++
 			if (session.captured >= session.outputFrames) {
-				if (session.captureFinishedNanos == 0L) {
-					session.captureFinishedNanos = System.nanoTime()
-					session.frozenFps = if (session.firstCapture > 0L) {
-						session.captured * NANOS_PER_SECOND.toDouble() /
-							(session.captureFinishedNanos - session.firstCapture).coerceAtLeast(1L)
-					} else 0.0
-				}
 				// Release the window lock as soon as the last rendered frame is
 				// read back, not after FFmpeg's video encode/mux finalization.
-				runCatching {
-					if (editorFullscreenHold) EditorExport.onFinalFrameRendered()
-					else restoreFullscreenAfterExport()
-				}.onFailure {
-					LOGGER.warn("Could not release fullscreen after the final export frame", it)
-					restoreFullscreenAfterExport()
-				}
+				if (editorFullscreenHold) EditorExport.onFinalFrameRendered()
+				else restoreFullscreenAfterExport()
 			}
 			session.readbackNanos += System.nanoTime() - start
 		}
@@ -1101,17 +1069,16 @@ object Export {
 		try {
 			session.writeFailure?.let { throw it }
 			reclaim(session)
-			// The final frame is the last opportunity to collect these GL readbacks:
-			// do the bounded-to-the-slot-count fence waits now, rather than relying
-			// on another render tick (which may be throttled after Alt+Tab/minimize).
-			collect(session, READBACK_SLOTS)
-			if (session.captured < session.outputFrames) return
+			collect(session, 0)
+			// Do not block Minecraft's render thread waiting for GPU fences or
+			// FFmpeg stdin. Poll until every frame has reached the writer thread.
+			if (session.captured < session.outputFrames || session.writer.isAlive) return
+			LOGGER.info("[Keyframe Export] capture/readback loop exited: {}/{} output frames; writer drained",
+				session.captured, session.outputFrames)
 			session.waiting = false
 			session.backpressured = false
 			finalizingSession = session
-			// The writer may still be draining the bounded frame queue. Keep its
-			// mapped buffers alive and let the worker join it before GL cleanup.
-			restore(session, deferReadbackCleanup = true)
+			restore(session)
 			thread(name = "Keyframe Export", isDaemon = true) { encode(session) }
 		} catch (e: Exception) {
 			abort(session, e.message ?: e.toString())
@@ -1135,17 +1102,14 @@ object Export {
 			val chunk = ByteArray(WRITE_CHUNK)
 			repeat(session.outputFrames) {
 				val slot = session.queue.take()
-				// The mapped view is exclusively owned by this writer until it is queued for reclaim.
-				val data = slot.data!!.clear()
+				val data = slot.data!!.duplicate().clear()
 				while (data.hasRemaining()) {
 					val length = minOf(chunk.size, data.remaining())
 					data.get(chunk, 0, length)
 					stdin.write(chunk, 0, length)
 				}
-				session.written.add(slot)
+				session.written.put(slot)
 			}
-			// Flush the final raw frame bytes before closing stdin to signal EOF.
-			stdin.flush()
 		} catch (_: InterruptedException) {
 			Thread.currentThread().interrupt()
 		} catch (e: IOException) {
@@ -1175,28 +1139,24 @@ object Export {
 			val timeoutSeconds = encodeTimeoutSeconds(session)
 			// The writer closes stdin in its finally block immediately after the
 			// final frame. Bound the join as well as both FFmpeg finalization waits.
-			LOGGER.info("[Keyframe Export] closing video pipe")
+			LOGGER.info("[Keyframe Export] waiting for frame writer to finish")
 			session.writer.join(TimeUnit.SECONDS.toMillis(timeoutSeconds))
 			if (session.writer.isAlive) {
 				terminateProcess(session.process)
 				session.writer.interrupt()
 				throw IOException("the video frame writer did not finish after $timeoutSeconds seconds")
 			}
-			// Do not clear the frame queue until the writer has consumed every
-			// frame. Scheduling closeReadbacks before this join can erase queued
-			// slots and leave the writer blocked forever in queue.take().
 			if (session.cancelled) return cancelFinalizing(session)
-			Minecraft.getInstance().execute { closeReadbacks(session) }
+			LOGGER.info("[Keyframe Export] frame writer finished; waiting for video FFmpeg process exit")
 			session.writeFailure?.let { failure ->
 				terminateProcess(session.process)
 				throw failure
 			}
 			// The writer owns stdin and closes it after the final frame.
-			LOGGER.info("[Keyframe Export] waiting for video ffmpeg")
 			val videoExit = awaitProcess(session.process, timeoutSeconds, "encoding video")
+			LOGGER.info("[Keyframe Export] video FFmpeg process exited with code {}", videoExit)
 			if (session.cancelled) return cancelFinalizing(session)
 			if (videoExit != 0) {
-				logFfmpegFailure(session, "video encoding", videoExit)
 				failed(session, "ffmpeg exited with code $videoExit")
 				return
 			}
@@ -1205,25 +1165,22 @@ object Export {
 			session.trackOut.values.forEach(FileChannel::close)
 			val pcm = session.pcm.takeIf { session.settings.audio }
 			val tracks = session.settings.tracks.mapNotNull { session.trackPcm[it] }
-			LOGGER.info("[Keyframe Export] muxing audio")
+			LOGGER.info("[Keyframe Export] starting audio/video mux: audio={}, tracks={}", pcm != null, tracks.size)
 			val mux = synchronized(session) {
 				if (session.cancelled) null else launch(Ffmpeg.muxCommand(session.ffmpeg, session.video, pcm, session.settings, session.muxed, session.totalFrames, tracks), session.log)
 					.also { session.muxProcess = it }
 			} ?: return cancelFinalizing(session)
 			mux.outputStream.close()
+			LOGGER.info("[Keyframe Export] waiting for audio/video mux FFmpeg process exit")
 			val muxExit = awaitProcess(mux, timeoutSeconds, "muxing the final output")
+			LOGGER.info("[Keyframe Export] audio/video mux FFmpeg process exited with code {}", muxExit)
 			session.muxProcess = null
 			if (session.cancelled) return cancelFinalizing(session)
 			if (muxExit != 0) {
-				logFfmpegFailure(session, "MP4 muxing", muxExit)
 				failed(session, "ffmpeg exited with code $muxExit")
 				return
 			}
 
-			if (!Files.isRegularFile(session.muxed) || Files.size(session.muxed) <= 0L) {
-				throw IOException("ffmpeg completed muxing but produced an empty or missing output file")
-			}
-			LOGGER.info("[Keyframe Export] moving output file")
 			val published = synchronized(session) {
 				if (session.cancelled) false else {
 					try {
@@ -1237,22 +1194,13 @@ object Export {
 			}
 			if (!published) return cancelFinalizing(session)
 			if (!Files.isRegularFile(session.output) || Files.size(session.output) <= 0L) {
-				runCatching { Files.deleteIfExists(session.output) }
-				throw IOException("the finalized output file is missing or empty")
+				throw IOException("finalized output file is missing or empty")
 			}
+			LOGGER.info("[Keyframe Export] output saved: {} ({} bytes)", session.output, Files.size(session.output))
 			lastOutput = session.output
-			LOGGER.info("[Keyframe Export] export complete: {}", session.output)
-			val durationEnd = if (session.captureFinishedNanos > 0L) session.captureFinishedNanos else System.nanoTime()
-			val duration = ((durationEnd - session.firstCapture).coerceAtLeast(1L)).toDouble() / NANOS_PER_SECOND
-			lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.totalFrames, session.frozenFps.takeIf { it > 0.0 } ?: session.totalFrames / duration, 0, "Export Complete", false, true)
-			// Publish completion as soon as the final MP4 is in place. Temporary
-			// audio/video/log cleanup remains on this worker and cannot delay the UI.
-			busy = false
-			finalizingSession = null
-			child = null
-			closeControls()
-			runCatching { deleteTemps(session) }
-				.onFailure { LOGGER.warn("Could not remove all temporary export files", it) }
+			val duration = ((System.nanoTime() - session.firstCapture).coerceAtLeast(1L)).toDouble() / NANOS_PER_SECOND
+			lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.totalFrames, session.totalFrames / duration, 0, "Export Complete", false, true)
+			deleteTemps(session)
 			val seconds = (session.endTime - session.startTime) / NANOS_PER_SECOND.toDouble()
 			LOGGER.info(
 				"Rendered {} frames in {} s, {} fps: readback {} ms, ffmpeg wait {} ms per frame",
@@ -1262,11 +1210,12 @@ object Export {
 				"%.1f".format(session.totalReadbackNanos / 1e6 / session.totalFrames),
 				"%.1f".format(session.totalFfmpegNanos / 1e6 / session.totalFrames),
 			)
+			busy = false
+			finalizingSession = null
+			child = null
+			closeControls()
 			LOGGER.info("Exported {}", session.output.fileName)
 		} catch (e: IOException) {
-			val process = session.muxProcess ?: session.process
-			val exitCode = if (process.isAlive) -1 else process.exitValue()
-			logFfmpegFailure(session, "export finalization", exitCode)
 			failed(session, e.message ?: e.toString())
 		}
 	}
@@ -1279,12 +1228,6 @@ object Export {
 			if (session.writer.isAlive) runCatching { session.writer.join(2_000) }
 			failed(session, reason)
 		}
-	}
-
-	private fun logFfmpegFailure(session: Session, stage: String, exitCode: Int) {
-		val output = runCatching { Files.readString(session.log, StandardCharsets.ISO_8859_1) }
-			.getOrDefault("<FFmpeg log could not be read>")
-		LOGGER.error("FFmpeg failed during {} (exit code {}). Full stderr/output follows:\n{}", stage, exitCode, output)
 	}
 
 	private fun failed(session: Session, reason: String) {
@@ -1339,7 +1282,7 @@ object Export {
 		Files.deleteIfExists(session.tempDirectory)
 	}
 
-	private fun restore(session: Session, deferReadbackCleanup: Boolean = false) {
+	private fun restore(session: Session) {
 		capturingFrame = false
 		closeControls()
 		lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.captured.coerceAtMost(session.totalFrames), 0.0, null, "Finalizing MP4...", false, false)
@@ -1354,15 +1297,10 @@ object Export {
 		//? if >=1.21.11
 		//Minecraft.getInstance().options.chunkSectionFadeInTime().set(session.fadeIn)
 		session.endTime = System.nanoTime()
-		if (!deferReadbackCleanup) closeReadbacks(session)
-		runCatching { session.nv12?.close() }
-			.onFailure { LOGGER.warn("Could not release the export color converter", it) }
+		closeReadbacks(session)
+		session.nv12?.close()
 		try {
 			restoreSize()
-		} catch (failure: Throwable) {
-			// A focus/fullscreen/framebuffer transition must not prevent the
-			// already captured frames from being encoded and muxed.
-			LOGGER.warn("Could not fully restore the Minecraft framebuffer after export", failure)
 		} finally {
 			restoreFullscreenAfterExport()
 		}
@@ -1422,7 +1360,6 @@ object Export {
 	private fun done(message: String, notify: Boolean = true) {
 		busy = false
 		capturingFrame = false
-		worldTransferInProgress = false
 		closeControls()
 		if (notify) {
 			lastOutput = null
@@ -1480,7 +1417,7 @@ object Export {
 		val inFlight = ArrayDeque<Readback>()
 		val slots = mutableListOf<Readback>()
 		val queue = ArrayBlockingQueue<Readback>(READBACK_SLOTS)
-		val written = ConcurrentLinkedQueue<Readback>()
+		val written = ArrayBlockingQueue<Readback>(READBACK_SLOTS)
 		val writer = thread(start = false, name = "Keyframe Encoder", isDaemon = true) { writeFrames(this) }
 
 		@Volatile
@@ -1529,8 +1466,6 @@ object Export {
 		var waiting = false
 		var captured = 0
 		var firstCapture = 0L
-		@Volatile
-		var captureFinishedNanos = 0L
 		var recentFps = 0.0
 		var statusTime = 0L
 		var statusFrames = 0

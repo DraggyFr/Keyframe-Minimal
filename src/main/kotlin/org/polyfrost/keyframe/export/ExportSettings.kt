@@ -116,8 +116,11 @@ private val FASTEST_FIRST = listOf(
 	VideoEncoder.X264, VideoEncoder.SVT_AV1, VideoEncoder.X265, VideoEncoder.VP9, VideoEncoder.PRORES, VideoEncoder.FFV1,
 )
 
+@Suppress("UNUSED_PARAMETER")
 internal fun ExportSettings.withBestEncoder(ffmpeg: Path): ExportSettings =
-	if (autoEncoder) copy(encoder = bestEncoder(Ffmpeg.supportedEncoders(ffmpeg), container, colorFormat, videoBitrate > 0 || maxFileSizeMb > 0) { Ffmpeg.encodes(ffmpeg, it, this) } ?: encoder) else this
+	// Use one predictable software encoder for every export stage, including
+	// the editor's final multi-clip join. Never select Skylake QSV ICQ.
+	copy(encoder = VideoEncoder.X264, autoEncoder = false, videoBitrate = 0L, maxFileSizeMb = 0)
 
 internal fun bestEncoder(supported: List<VideoEncoder>, container: Container, colorFormat: ColorFormat, targetsSize: Boolean = false, encodes: (VideoEncoder) -> Boolean = { true }): VideoEncoder? =
 	FASTEST_FIRST.firstOrNull { it in supported && formatProblem(it, container, colorFormat, targetsSize) == null && encodes(it) }
