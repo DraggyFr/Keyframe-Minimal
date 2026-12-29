@@ -752,7 +752,7 @@ private fun ImportStatusPanel() {
 				if (displayedProgress > 0f) drawRoundRect(accent, size = Size(size.width * displayedProgress, size.height), cornerRadius = radius)
 			}
 			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-				Label("${(displayedProgress * 100).toInt()}%", color = Color(0xFFF1F3F8), weight = FontWeight.Medium)
+				Label("${(displayedProgress * 100).roundToInt()}%", color = Color(0xFFF1F3F8), weight = FontWeight.Medium)
 				Spacer(Modifier.weight(1f))
 				Label(Editor.preloadStatus, color = Color(0xFFA8AFBD), size = 10.sp)
 			}

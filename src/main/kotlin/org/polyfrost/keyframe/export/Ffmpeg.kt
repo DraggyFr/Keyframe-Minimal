@@ -181,6 +181,7 @@ object Ffmpeg {
 		val motionBlur = blurFilters(settings)
 		val inputPixelFormat = if (nv12) "nv12" else "rgb0"
 		addAll(if (nv12) listOf("-pix_fmt", inputPixelFormat, "-color_range", "tv", "-colorspace", "bt709", "-i", "pipe:0") else listOf("-pix_fmt", inputPixelFormat, "-i", "pipe:0"))
+		addAll(listOf("-sws_flags", "lanczos+accurate_rnd+full_chroma_int"))
 		addAll(listOf("-an"))
 		if (settings.blurs.isNotEmpty()) {
 			val frameFilters = motionBlur +
@@ -259,9 +260,9 @@ object Ffmpeg {
 		val maximumFileSizeBytes = settings.maxFileSizeMb.toLong() * 1_000_000L
 		val audioBitrateBps = if (settings.audio) settings.audioKbps.toLong() * 1_000L * settings.audioStreams else 0L
 		val targetVideoBitrate = (
-			maximumFileSizeBytes.toDouble() * 8.0 * 0.90 / durationSeconds - audioBitrateBps.toDouble()
+			maximumFileSizeBytes.toDouble() * 8.0 * 0.95 / durationSeconds - audioBitrateBps.toDouble()
 		).toLong()
-		return targetVideoBitrate.coerceAtLeast(300_000L)
+		return targetVideoBitrate.coerceAtLeast(2L)
 	}
 
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
@@ -269,21 +270,34 @@ object Ffmpeg {
 		val qsv = settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC
 		val targetBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
 
-		if (targetBitrate == null) {
-			// Quality mode has no bitrate/VBV options that could override quality control.
-			when (settings.encoder) {
-				VideoEncoder.X264 -> addAll(listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast"))
-				VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC -> addAll(listOf(
-					"-global_quality", "${settings.quality.coerceIn(1, 51)}",
-				))
-				else -> addAll(splitArgs(settings.encoder.qualityArgs
-					.replace("{q}", "${settings.quality}")
-					.replace("{qindex}", "${settings.quality * 4}")
-					.replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}")))
+		if (settings.encoder == VideoEncoder.X264) {
+			// CRF remains the active quality mode; VBV only limits peaks.
+			addAll(listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast"))
+			if (targetBitrate != null) {
+				val maximum = targetBitrate.toString()
+				val buffer = (targetBitrate.coerceAtMost(Long.MAX_VALUE / 2) * 2).toString()
+				addAll(listOf("-maxrate", maximum, "-bufsize", buffer))
 			}
+		} else if (qsv) {
+			addAll(listOf("-global_quality", "${settings.quality.coerceIn(1, 51)}"))
+			if (targetBitrate != null) {
+				// With FFmpeg 9.0.2, QSV needs a distinct average bitrate to
+				// select QVBR instead of falling back to CQP. It is deliberately
+				// below the full-duration maxrate ceiling, never equal to it.
+				val averageTarget = (targetBitrate.toDouble() * 0.90).toLong()
+					.coerceIn(1L, targetBitrate - 1L)
+				val maximum = targetBitrate.toString()
+				val buffer = (targetBitrate.coerceAtMost(Long.MAX_VALUE / 2) * 2).toString()
+				addAll(listOf("-b:v", averageTarget.toString(), "-maxrate", maximum, "-bufsize", buffer))
+			}
+		} else if (targetBitrate == null) {
+			// Quality mode has no bitrate/VBV options that could override quality control.
+			addAll(splitArgs(settings.encoder.qualityArgs
+				.replace("{q}", "${settings.quality}")
+				.replace("{qindex}", "${settings.quality * 4}")
+				.replace("{vtq}", "${Math.clamp(100L - settings.quality * 2, 1, 100)}")))
 		} else {
-			// The identical average/peak/VBV values keep the encoder inside the
-			// full-timeline budget instead of allowing high-bitrate scene peaks.
+			// Retain the existing capped bitrate behaviour for other hardware encoders.
 			val bitrate = targetBitrate.toString()
 			addAll(listOf("-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bitrate))
 			when (settings.encoder) {
@@ -292,7 +306,6 @@ object Ffmpeg {
 				else -> Unit
 			}
 			if (settings.encoder.vaapi) addAll(listOf("-rc_mode", "VBR"))
-			if (settings.encoder == VideoEncoder.X264) addAll(listOf("-preset", "veryfast"))
 		}
 		// Skylake HD 520 QSV supports global-quality CQP; never select ICQ.
 		if (qsv) addAll(listOf("-preset", "veryfast", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
