@@ -280,7 +280,6 @@ object Ffmpeg {
 			}
 		} else {
 			addAll(listOf("-b:v", "${targetKbps}k", "-maxrate", "${(targetKbps * 1.15).toInt()}k", "-bufsize", "${(targetKbps * 2).toInt()}k"))
-			if (settings.encoder == VideoEncoder.X264) addAll(listOf("-pix_fmt", "yuv420p"))
 			when (settings.encoder) {
 				VideoEncoder.NVENC_H264, VideoEncoder.NVENC_HEVC, VideoEncoder.NVENC_AV1 -> addAll(listOf("-rc", "vbr"))
 				VideoEncoder.AMF_H264, VideoEncoder.AMF_HEVC -> addAll(listOf("-rc", "vbr_peak"))
@@ -295,10 +294,9 @@ object Ffmpeg {
 			VideoEncoder.X265, VideoEncoder.QSV_HEVC, VideoEncoder.NVENC_HEVC, VideoEncoder.AMF_HEVC, VideoEncoder.VAAPI_HEVC, VideoEncoder.VIDEOTOOLBOX_HEVC -> "main"
 			else -> null
 		}
+		if (profile != null) addAll(listOf("-profile:v", profile))
 		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
 		addAll(splitArgs(settings.extraArgs))
-		// Apply the selected encoder's profile last so custom arguments cannot
-		// accidentally leave libx264 or QSV with a mismatched profile.
 		if (profile != null) addAll(listOf("-profile:v", profile))
 	}
 	internal fun videoFades(settings: ExportSettings, totalFrames: Int): List<String> {

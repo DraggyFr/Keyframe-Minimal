@@ -382,6 +382,7 @@ object Export {
 		paused = false
 		pausedProgress = null
 		capturingFrame = false
+		worldTransferInProgress = false
 		finalizingSession = null
 		val generationId = ++startGeneration
 		lastOutput = null
@@ -627,10 +628,11 @@ object Export {
 			if (this.session === session) refreshStatus(session)
 			return
 		}
-		// Transfers still consume replay time. Capture the last valid render
-		// surface and write silence for this interval instead of pausing the
-		// timeline (which can strand the writer short of outputFrames at EOF).
-		advance(session, transferring = worldTransferInProgress)
+		if (worldTransferInProgress) {
+			session.waiting = true
+			return
+		}
+		advance(session)
 		if (this.session === session) refreshStatus(session)
 	}
 
@@ -646,14 +648,12 @@ object Export {
 		}
 	}
 
-	private fun advance(session: Session, transferring: Boolean = false) {
+	private fun advance(session: Session) {
 		session.waiting = false
 		if (session.frame < 0) {
 			session.lastReady = System.nanoTime()
 		} else {
-			// Chunk readiness is irrelevant while the world is intentionally
-			// absent/loading; a transfer frame must never wait on the old world.
-			val ready = transferring || (session.readyBefore && ready())
+			val ready = session.readyBefore && ready()
 			if (!ready && !waitedOut(session)) {
 				session.waiting = true
 				return
@@ -661,7 +661,6 @@ object Export {
 
 			try {
 				val captured = when {
-					transferring -> capture(session)
 					session.overlayCaptureAttempted -> session.overlayCaptureSucceeded
 					// The editor is rendered after this hook. Never fall back to a
 					// post-screen framebuffer that may contain ExportStatusPanel.
@@ -691,16 +690,9 @@ object Export {
 		if (session.settings.audio) {
 			try {
 				val samples = audioSamples(session.frame.toLong(), session.settings.renderFps)
-				if (transferring && session.frame >= 0) {
-					// Preserve exact audio duration without sampling stale audio
-					// from the previous world or waiting for transfer-time events.
-					writeSilence(session.pcmOut, samples)
-					session.trackOut.values.forEach { writeSilence(it, samples) }
-				} else {
-					AudioCapture.render(samples, session.pcmOut.takeIf { session.frame >= 0 && !session.settings.muteGameAudio })
-					if (session.frame >= 0 && session.settings.muteGameAudio) writeSilence(session.pcmOut, samples)
-					Voice.render(samples, session.trackOut.takeIf { session.frame >= 0 })
-				}
+				AudioCapture.render(samples, session.pcmOut.takeIf { session.frame >= 0 && !session.settings.muteGameAudio })
+				if (session.frame >= 0 && session.settings.muteGameAudio) writeSilence(session.pcmOut, samples)
+				Voice.render(samples, session.trackOut.takeIf { session.frame >= 0 })
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
 				return
@@ -1159,7 +1151,6 @@ object Export {
 			val videoExit = awaitProcess(session.process, timeoutSeconds, "encoding video")
 			if (session.cancelled) return cancelFinalizing(session)
 			if (videoExit != 0) {
-				logFfmpegFailure(session, "video encoding", videoExit)
 				failed(session, "ffmpeg exited with code $videoExit")
 				return
 			}
@@ -1177,7 +1168,6 @@ object Export {
 			session.muxProcess = null
 			if (session.cancelled) return cancelFinalizing(session)
 			if (muxExit != 0) {
-				logFfmpegFailure(session, "MP4 muxing", muxExit)
 				failed(session, "ffmpeg exited with code $muxExit")
 				return
 			}
@@ -1213,6 +1203,9 @@ object Export {
 			closeControls()
 			LOGGER.info("Exported {}", session.output.fileName)
 		} catch (e: IOException) {
+			val process = session.muxProcess ?: session.process
+			val exitCode = if (process.isAlive) -1 else process.exitValue()
+			logFfmpegFailure(session, "export finalization", exitCode)
 			failed(session, e.message ?: e.toString())
 		}
 	}
@@ -1225,12 +1218,6 @@ object Export {
 			if (session.writer.isAlive) runCatching { session.writer.join(2_000) }
 			failed(session, reason)
 		}
-	}
-
-	private fun logFfmpegFailure(session: Session, stage: String, exitCode: Int) {
-		val output = runCatching { Files.readString(session.log, StandardCharsets.ISO_8859_1) }
-			.getOrDefault("<FFmpeg log could not be read>")
-		LOGGER.error("FFmpeg failed during {} (exit code {}). Full stderr/output follows:\n{}", stage, exitCode, output)
 	}
 
 	private fun failed(session: Session, reason: String) {
@@ -1363,6 +1350,7 @@ object Export {
 	private fun done(message: String, notify: Boolean = true) {
 		busy = false
 		capturingFrame = false
+		worldTransferInProgress = false
 		closeControls()
 		if (notify) {
 			lastOutput = null
