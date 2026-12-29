@@ -1128,6 +1128,11 @@ object Export {
 	}
 
 	private fun fitOversizedOutput(session: Session, targetVideoBps: Long, timeoutSeconds: Long): Boolean {
+		val maximumFileSizeMb = session.settings.maxFileSizeMb
+		if (maximumFileSizeMb <= 0) return true
+		val maximumFileSizeBytes = maximumFileSizeMb.toLong() * 1_000_000L
+		if (Files.size(session.muxed) <= maximumFileSizeBytes) return true
+
 		try {
 			runSizeFitPass(
 				session,

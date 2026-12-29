@@ -340,11 +340,16 @@ object Ffmpeg {
 	): List<String> = buildList {
 		addAll(listOf(ffmpeg.toString(), "-nostdin", "-hide_banner", "-loglevel", "warning", "-y", "-i", input.toString()))
 		addAll(listOf("-map", "0", "-map_metadata", "0", "-map_chapters", "0"))
-		addAll(listOf("-c:v", if (quickSync) "h264_qsv" else "libx264", "-profile:v", "high"))
+		addAll(listOf("-c:v", if (quickSync) "h264_qsv" else "libx264"))
 		if (quickSync) {
-			addAll(listOf("-preset", "faster", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
+			// Keep the HD 520 size-fit pass on the same simple Quick Sync path
+			// that the initial encode supports; avoid profile/async flags that
+			// can make QSV reject an otherwise decodable muxed input.
+			addAll(listOf("-preset", "veryfast", "-look_ahead", "0"))
 		} else {
-			addAll(listOf("-preset", "veryfast"))
+			// This is only a last-resort size-fit path: finish quickly rather
+			// than spending minutes re-encoding the whole replay on the CPU.
+			addAll(listOf("-profile:v", "high", "-preset", "ultrafast"))
 		}
 		val bitrate = targetVideoBps.coerceAtLeast(300_000L).toString()
 		addAll(listOf("-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bitrate, "-c:a", "copy"))

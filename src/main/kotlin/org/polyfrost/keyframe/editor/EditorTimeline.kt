@@ -1054,8 +1054,9 @@ private fun DrawScope.drawActivity(
 	}
 	drawPath(graph, color)
 	info.screens.forEach { screen ->
-		val start = clip.timelineOffset(maxOf(screen.start, clip.start)) * pixelsPerTick
-		val end = minOf(clip.timelineOffset(minOf(screen.end, clip.end)) * pixelsPerTick, width)
+		val (startTick, endTick) = screenMarkerTimelineSpan(clip, screen.start, screen.end) ?: return@forEach
+		val start = startTick * pixelsPerTick
+		val end = minOf(endTick * pixelsPerTick, width)
 		if (end > start) {
 			clipRect(start, 0f, end, height) { drawPath(graph, menuColor.copy(alpha = 0.24f)) }
 			val left = start.coerceAtLeast(0f)

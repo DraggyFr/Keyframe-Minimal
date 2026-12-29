@@ -1221,6 +1221,18 @@ internal fun ViewTools() {
 	}
 }
 
+internal fun screenMarkerTimelineSpan(clip: TimelineClip, screenStart: Int, screenEnd: Int): Pair<Int, Int>? {
+	val clippedStart = maxOf(screenStart, clip.start)
+	val clippedEnd = minOf(screenEnd, clip.end)
+	if (clippedEnd <= clippedStart) return null
+
+	val markerStartTick = maxOf(clip.start, ScreenReplay.timelineMarkerTick(clippedStart))
+	val markerEndTick = minOf(clip.end, ScreenReplay.timelineMarkerTick(clippedEnd))
+	val start = clip.timelineOffset(markerStartTick)
+	val end = maxOf(start + 1, clip.timelineOffset(maxOf(markerStartTick + 1, markerEndTick)))
+	return start to end
+}
+
 @Composable
 internal fun TimelineTrack(modifier: Modifier = Modifier) {
 	Crossfade(Editor.clips.isNotEmpty(), modifier, tween(FADE_MILLIS)) {

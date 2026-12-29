@@ -453,7 +453,7 @@ abstract class ScreenReplayCore {
 		pending = screen
 		recorded = screen
 		recordedStyle = style
-		recordedAt = record.tick
+		recordedAt = record.tick // Keep screen age on the absolute replay clock; only the filmstrip projection is shifted.
 		mismatchSince = -1
 		flush()
 	}
@@ -601,6 +601,10 @@ abstract class ScreenReplayCore {
 
 //? if >=1.21.1 {
 object ScreenReplay : ScreenReplayCore() {
+	// Minecraft records setScreen at RETURN, after the tick's visible screen
+	// change. Filmstrip edges belong to the preceding rendered replay tick.
+	internal fun timelineMarkerTick(recordTick: Int): Int = (recordTick - 1).coerceAtLeast(0)
+
 	var extractingPreview = false
 		private set
 
