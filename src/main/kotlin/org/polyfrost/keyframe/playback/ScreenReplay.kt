@@ -935,8 +935,9 @@ object ScreenReplay : ScreenReplayCore() {
 
 	private fun captureExportFrame(graphics: GuiGraphics, deltaTracker: DeltaTracker, loadingOnly: Boolean) {
 		val loadingTransition = renderExportLoadingTransition(graphics, deltaTracker)
-		// Do not submit a placeholder/loading image: Export.endFrame also pauses
-		// the frame clock and audio while this flag is set.
+		// During a transfer, the loading screen is not submitted as an export
+		// frame. Export.endFrame advances the replay clock using the last valid
+		// render surface and writes matching silence for the skipped interval.
 		if (loadingTransition || loadingOnly) return
 		graphics.flush()
 		Export.beginCaptureFrame()
