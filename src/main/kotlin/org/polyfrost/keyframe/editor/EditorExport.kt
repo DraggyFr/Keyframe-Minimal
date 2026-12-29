@@ -136,11 +136,15 @@ object EditorExport {
 		}
 		val seconds = totalTicks(project.clips).toDouble() / TICKS_PER_SECOND
 		val tracks = project.clips.flatMap { Editor.info(it)?.tracks.orEmpty() }.distinct()
-		val sizeCeiling = KeyframeConfig.maxFileSizeMb.takeIf { it > 0 } ?: KeyframeConfig.sizeTarget.megabytes
-		val sizeSettings = base.copy(tracks = tracks, maxFileSizeMb = sizeCeiling)
+		// A zero ceiling is an explicit request for quality-based rate control.
+		// Keep the live quality selected by the export UI and do not revive a size preset.
+		val sizeCeiling = KeyframeConfig.maxFileSizeMb.coerceAtLeast(0)
+		val sizeSettings = base.copy(tracks = tracks, quality = base.quality, maxFileSizeMb = sizeCeiling)
 		val canStreamCopy = project.clips.size > 1 && project.clips.indices.none { overlap(project.clips, it) > 0 }
 		val bitrate = if (canStreamCopy) Ffmpeg.sizeLimitedVideoBitrate(sizeSettings, seconds) else null
-		val settings = sizeSettings.copy(videoBitrate = bitrate ?: sizeSettings.videoBitrate)
+		val settings = sizeSettings.copy(
+			videoBitrate = bitrate ?: sizeSettings.videoBitrate.takeIf { sizeCeiling > 0 } ?: 0L,
+		)
 		val needed = roughExportBytes(settings, seconds)
 		val free = freeBytes(settings.outputDir)
 		if (free < needed) {
@@ -228,6 +232,9 @@ object EditorExport {
 	private fun finish(job: Job) {
 		if (finishing) return
 		finishing = true
+		// Rendering has reached 100%; do not keep F11/fullscreen locked while
+		// the remaining MP4 mux/finalization work runs in the background.
+		Export.endEditorExportFullscreen()
 		val settings = job.settings
 		val mc = Minecraft.getInstance()
 		val parts = job.clips.indices.map { partFile(job, it) ?: return abort(job) }
