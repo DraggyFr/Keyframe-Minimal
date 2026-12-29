@@ -417,7 +417,7 @@ object EditorExport {
 				val exit = process.exitValue()
 				if (exit != 0) Files.readString(log).trim().ifEmpty { "ffmpeg exited with code $exit" }
 				else {
-				val fitFailure = fitJoinedOutput(ffmpeg, joined, fitted, log, settings, job, durations.sum(), timeoutSeconds)
+				val fitFailure = fitJoinedOutput(ffmpeg, joined, fitted, log, settings, job, durations.sum() - crossfades.sum(), timeoutSeconds)
 				if (fitFailure != null) {
 					Files.deleteIfExists(fitted)
 					Files.deleteIfExists(joined)
