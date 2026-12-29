@@ -257,13 +257,14 @@ object Ffmpeg {
 	internal fun sizeLimitedVideoBitrate(settings: ExportSettings, durationSeconds: Double): Long? {
 		if (settings.maxFileSizeMb <= 0 || !durationSeconds.isFinite() || durationSeconds <= 0.0) return null
 
-		// Keep ten percent of the ceiling for container overhead and short VBV
-		// bursts. Reserve every configured audio stream before video budgeting.
+		// Reserve ten percent for container overhead and audio/video mux variance.
+		// The encoder VBV buffer is two seconds, so budget its peak-rate window
+		// as well as the clip duration instead of spending the full average-rate
+		// allowance on maxrate alone.
 		val maximumFileSizeBytes = settings.maxFileSizeMb.toLong() * 1_000_000L
 		val audioBitrateBps = if (settings.audio) settings.audioKbps.toLong() * 1_000L * settings.audioStreams else 0L
-		val targetVideoBitrate = (
-			maximumFileSizeBytes.toDouble() * 8.0 * 0.90 / durationSeconds - audioBitrateBps.toDouble()
-		).toLong()
+		val videoBudgetBits = maximumFileSizeBytes.toDouble() * 8.0 * 0.90 - audioBitrateBps.toDouble() * durationSeconds
+		val targetVideoBitrate = (videoBudgetBits / (durationSeconds + 2.0)).toLong()
 		return targetVideoBitrate.coerceAtLeast(2L)
 	}
 
@@ -288,10 +289,9 @@ object Ffmpeg {
 
 
 	/**
-	 * Approximate the QP floor needed to fit the configured size budget in one CQP pass.
-	 * QP rises by roughly six for each halving of the target bitrate. The 0.08
-	 * bits-per-pixel-per-frame reference is deliberately conservative; complex
-	 * footage can still exceed the cap because CQP has no hard bitrate ceiling.
+	 * Estimate the QP floor needed to fit the configured size budget. The
+	 * quality estimate is paired with the VBV ceiling above, which bounds peak
+	 * bitrate and its two-second buffer while leaving mux/container headroom.
 	 */
 	internal fun minAllowedQuality(settings: ExportSettings, durationSeconds: Double): Int {
 		val targetBitrate = sizeLimitedVideoBitrate(settings, durationSeconds) ?: return 1
