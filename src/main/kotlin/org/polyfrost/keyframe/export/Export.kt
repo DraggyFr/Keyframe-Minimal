@@ -1064,13 +1064,6 @@ object Export {
 			session.queue.add(slot)
 			session.captured++
 			if (session.captured >= session.outputFrames) {
-				if (session.captureFinishedNanos == 0L) {
-					session.captureFinishedNanos = System.nanoTime()
-					session.frozenFps = if (session.firstCapture > 0L) {
-						session.captured * NANOS_PER_SECOND.toDouble() /
-							(session.captureFinishedNanos - session.firstCapture).coerceAtLeast(1L)
-					} else 0.0
-				}
 				// Release the window lock as soon as the last rendered frame is
 				// read back, not after FFmpeg's video encode/mux finalization.
 				if (editorFullscreenHold) EditorExport.onFinalFrameRendered()
@@ -1124,6 +1117,13 @@ object Export {
 				}
 				session.written.put(slot)
 			}
+			// The final frame is now fully written to FFmpeg stdin. Freeze the
+			// capture metrics before flush/EOF and the potentially lengthy encode.
+			session.captureFinishedNanos = System.nanoTime()
+			session.frozenFps = if (session.firstCapture > 0L) {
+				session.outputFrames * NANOS_PER_SECOND.toDouble() /
+					(session.captureFinishedNanos - session.firstCapture).coerceAtLeast(1L)
+			} else 0.0
 			// Flush the final raw frame bytes before closing stdin to signal EOF.
 			stdin.flush()
 		} catch (_: InterruptedException) {
