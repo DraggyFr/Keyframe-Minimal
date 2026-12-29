@@ -19,6 +19,7 @@ import org.polyfrost.keyframe.compat.tick
 import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.export.ExportSettings
 import org.polyfrost.keyframe.export.Ffmpeg
+import org.polyfrost.keyframe.export.VideoEncoder
 import org.polyfrost.keyframe.export.TitleSpan
 import org.polyfrost.keyframe.export.BlurSpan
 import org.polyfrost.keyframe.export.ffmpegInstallRoot
@@ -298,9 +299,96 @@ object EditorExport {
 		}
 	}
 
+	private fun fitJoinedOutput(
+		ffmpeg: Path,
+		input: Path,
+		fitted: Path,
+		log: Path,
+		settings: ExportSettings,
+		job: Job,
+		durationSeconds: Double,
+		timeoutSeconds: Long,
+	): String? {
+		val maximumFileSizeMb = settings.maxFileSizeMb
+		if (maximumFileSizeMb <= 0) return null
+		val maximumBytes = maximumFileSizeMb.toLong() * 1_000_000L
+		var outputBytes = Files.size(input)
+		if (outputBytes <= maximumBytes) return null
+		if (!durationSeconds.isFinite() || durationSeconds <= 0.0) {
+			return "cannot fit the joined export with an invalid duration"
+		}
+
+		val audioBitrate = if (settings.audio) {
+			settings.audioKbps.toLong() * 1_000L * settings.audioStreams
+		} else 0L
+		var targetVideoBitrate = (
+			maximumBytes.toDouble() * 0.94 * 8.0 / durationSeconds - audioBitrate.toDouble()
+		).toLong().coerceAtLeast(64_000L)
+		val qsv = settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC
+		var useQsv = qsv
+		var triedSoftwareFallback = false
+
+		for (attempt in 0 until 5) {
+			if (job.cancelled) return "cancelled"
+			Files.deleteIfExists(fitted)
+			val command = Ffmpeg.sizeFitCommand(ffmpeg, input, fitted, targetVideoBitrate, settings, useQsv)
+			val process = synchronized(job) {
+				if (job.cancelled) null else ProcessBuilder(command)
+					.redirectErrorStream(true)
+					.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()))
+					.start()
+					.also { job.process = it }
+			} ?: return "cancelled"
+			try {
+				process.outputStream.close()
+				if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+					Export.terminateProcess(process)
+					return "ffmpeg timed out while fitting joined clips to the maximum file size"
+				}
+				if (job.cancelled) return "cancelled"
+				val exit = process.exitValue()
+				if (exit != 0) {
+					if (useQsv && !triedSoftwareFallback) {
+						LOGGER.warn("[Keyframe Export] Quick Sync join size-fit failed; retrying with libx264")
+						useQsv = false
+						triedSoftwareFallback = true
+						targetVideoBitrate = (targetVideoBitrate * 0.85).toLong().coerceAtLeast(64_000L)
+						continue
+					}
+					return Files.readString(log).trim().ifEmpty {
+						"ffmpeg exited with code $exit while fitting the joined export"
+					}
+				}
+				if (!Files.isRegularFile(fitted) || Files.size(fitted) <= 0L) {
+					return "ffmpeg did not create a valid size-fitted joined export"
+				}
+				Files.move(fitted, input, StandardCopyOption.REPLACE_EXISTING)
+				outputBytes = Files.size(input)
+				if (outputBytes <= maximumBytes) {
+					LOGGER.info("[Keyframe Export] joined size-fit completed: {} bytes (limit {} bytes)", outputBytes, maximumBytes)
+					return null
+				}
+				targetVideoBitrate = (
+					targetVideoBitrate.toDouble() * maximumBytes / outputBytes * 0.88
+				).toLong().coerceAtLeast(64_000L)
+				LOGGER.warn(
+					"[Keyframe Export] joined size-fit pass {} produced {} bytes above {}; retrying at {} bps",
+					attempt + 1, outputBytes, maximumBytes, targetVideoBitrate,
+				)
+			} finally {
+				synchronized(job) {
+					if (job.process === process) job.process = null
+				}
+			}
+		}
+		return if (outputBytes <= maximumBytes) null
+		else "could not fit the joined export under the configured $maximumFileSizeMb MB maximum after five size-fit passes"
+	}
+
 	private fun join(ffmpeg: Path, job: Job, parts: List<Path>, output: Path): String? {
 		val log = job.parts.resolveSibling("${job.parts.fileName}.join.log")
 		val joined = job.parts.resolveSibling("${job.parts.fileName}.joined.tmp")
+		val fitted = job.parts.resolveSibling("${job.parts.fileName}.joined.fit.tmp")
 		val crossfades = job.clips.indices.map { overlap(job.clips, it).toDouble() / TICKS_PER_SECOND }
 		val settings = job.settings.withBestEncoder(ffmpeg)
 		val durations = job.clips.map { exportFrames(it.length, settings.fps, it.speed).toDouble() / settings.fps }
@@ -329,15 +417,22 @@ object EditorExport {
 				val exit = process.exitValue()
 				if (exit != 0) Files.readString(log).trim().ifEmpty { "ffmpeg exited with code $exit" }
 				else {
-				val published = synchronized(job) {
-					if (job.cancelled) false else {
-						Files.move(joined, output, StandardCopyOption.ATOMIC_MOVE)
-						true
-					}
-				}
-				if (published) null else {
+				val fitFailure = fitJoinedOutput(ffmpeg, joined, fitted, log, settings, job, durations.sum(), timeoutSeconds)
+				if (fitFailure != null) {
+					Files.deleteIfExists(fitted)
 					Files.deleteIfExists(joined)
-					"cancelled"
+					fitFailure
+				} else {
+					val published = synchronized(job) {
+						if (job.cancelled) false else {
+							Files.move(joined, output, StandardCopyOption.ATOMIC_MOVE)
+							true
+						}
+					}
+					if (published) null else {
+						Files.deleteIfExists(joined)
+						"cancelled"
+					}
 				}
 				}
 			}
@@ -368,6 +463,7 @@ object EditorExport {
 		listOf(
 			job.parts.resolveSibling("${job.parts.fileName}.txt"),
 			job.parts.resolveSibling("${job.parts.fileName}.joined.tmp"),
+			job.parts.resolveSibling("${job.parts.fileName}.joined.fit.tmp"),
 		).forEach { runCatching { Files.deleteIfExists(it) } }
 		if (!preserveLog) runCatching { Files.deleteIfExists(job.parts.resolveSibling("${job.parts.fileName}.join.log")) }
 	}
