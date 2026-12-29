@@ -139,7 +139,7 @@ object EditorExport {
 		// A zero ceiling is an explicit request for quality-based rate control.
 		// Keep the live quality selected by the export UI and do not revive a size preset.
 		val sizeCeiling = KeyframeConfig.maxFileSizeMb.coerceAtLeast(0)
-		val sizeSettings = base.copy(tracks = tracks, quality = base.quality, maxFileSizeMb = sizeCeiling)
+		val sizeSettings = base.copy(tracks = tracks, quality = KeyframeConfig.quality, maxFileSizeMb = sizeCeiling)
 		val canStreamCopy = project.clips.size > 1 && project.clips.indices.none { overlap(project.clips, it) > 0 }
 		val bitrate = if (canStreamCopy) Ffmpeg.sizeLimitedVideoBitrate(sizeSettings, seconds) else null
 		val settings = sizeSettings.copy(
