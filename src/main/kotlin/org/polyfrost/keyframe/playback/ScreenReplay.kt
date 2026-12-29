@@ -879,8 +879,14 @@ object ScreenReplay : ScreenReplayCore() {
 
 	fun extractPreview(graphics: GuiGraphics, deltaTracker: DeltaTracker) {
 		updatePreviewReadiness()
-		if (suppressPreviewGui()) return
-		val screen = previewed ?: return
+		if (suppressPreviewGui()) {
+			if (Export.active) captureExportFrame(graphics, deltaTracker, loadingOnly = true)
+			return
+		}
+		val screen = previewed ?: run {
+			if (Export.active) captureExportFrame(graphics, deltaTracker, loadingOnly = true)
+			return
+		}
 		val containerScale = if (screen is AbstractContainerScreen<*>) BetterScreensCompat.containerScale() else null
 		PreviewFrame.fitScreenGui(graphics, containerScale) {
 			val cursor = sample(deltaTracker, graphics)
@@ -920,15 +926,18 @@ object ScreenReplay : ScreenReplayCore() {
 		// Read back only after the detached replay screen has submitted its
 		// slots, tooltips, and replay cursor. The editor/progress screen is drawn
 		// by Minecraft after this extraction returns.
-		if (Export.active) {
-			if (renderExportLoadingTransition(graphics, deltaTracker)) graphics.flush()
-			graphics.flush()
-			Export.beginCaptureFrame()
-			try {
-				Export.captureBeforeEditorOverlay()
-			} finally {
-				Export.endCaptureFrame()
-			}
+		if (Export.active) captureExportFrame(graphics, deltaTracker, loadingOnly = false)
+	}
+
+	private fun captureExportFrame(graphics: GuiGraphics, deltaTracker: DeltaTracker, loadingOnly: Boolean) {
+		val loadingTransition = renderExportLoadingTransition(graphics, deltaTracker)
+		if (loadingOnly && !loadingTransition) return
+		graphics.flush()
+		Export.beginCaptureFrame()
+		try {
+			Export.captureBeforeEditorOverlay()
+		} finally {
+			Export.endCaptureFrame()
 		}
 	}
 
