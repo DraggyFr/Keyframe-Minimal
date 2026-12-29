@@ -1169,21 +1169,24 @@ object Export {
 			val timeoutSeconds = encodeTimeoutSeconds(session)
 			// The writer closes stdin in its finally block immediately after the
 			// final frame. Bound the join as well as both FFmpeg finalization waits.
+			LOGGER.info("[Keyframe Export] closing video pipe")
 			session.writer.join(TimeUnit.SECONDS.toMillis(timeoutSeconds))
 			if (session.writer.isAlive) {
 				terminateProcess(session.process)
 				session.writer.interrupt()
 				throw IOException("the video frame writer did not finish after $timeoutSeconds seconds")
 			}
-			// All mapped frame data has now been consumed. GL resources can be
-			// released on the client thread without delaying FFmpeg finalization.
-			Minecraft.getInstance().execute { closeReadbacks(session) }
+			// Do not clear the frame queue until the writer has consumed every
+			// frame. Scheduling closeReadbacks before this join can erase queued
+			// slots and leave the writer blocked forever in queue.take().
 			if (session.cancelled) return cancelFinalizing(session)
+			Minecraft.getInstance().execute { closeReadbacks(session) }
 			session.writeFailure?.let { failure ->
 				terminateProcess(session.process)
 				throw failure
 			}
 			// The writer owns stdin and closes it after the final frame.
+			LOGGER.info("[Keyframe Export] waiting for video ffmpeg")
 			val videoExit = awaitProcess(session.process, timeoutSeconds, "encoding video")
 			if (session.cancelled) return cancelFinalizing(session)
 			if (videoExit != 0) {
@@ -1196,6 +1199,7 @@ object Export {
 			session.trackOut.values.forEach(FileChannel::close)
 			val pcm = session.pcm.takeIf { session.settings.audio }
 			val tracks = session.settings.tracks.mapNotNull { session.trackPcm[it] }
+			LOGGER.info("[Keyframe Export] muxing audio")
 			val mux = synchronized(session) {
 				if (session.cancelled) null else launch(Ffmpeg.muxCommand(session.ffmpeg, session.video, pcm, session.settings, session.muxed, session.totalFrames, tracks), session.log)
 					.also { session.muxProcess = it }
@@ -1213,6 +1217,7 @@ object Export {
 			if (!Files.isRegularFile(session.muxed) || Files.size(session.muxed) <= 0L) {
 				throw IOException("ffmpeg completed muxing but produced an empty or missing output file")
 			}
+			LOGGER.info("[Keyframe Export] moving output file")
 			val published = synchronized(session) {
 				if (session.cancelled) false else {
 					try {
@@ -1230,6 +1235,7 @@ object Export {
 				throw IOException("the finalized output file is missing or empty")
 			}
 			lastOutput = session.output
+			LOGGER.info("[Keyframe Export] export complete: {}", session.output)
 			val durationEnd = if (session.captureFinishedNanos > 0L) session.captureFinishedNanos else System.nanoTime()
 			val duration = ((durationEnd - session.firstCapture).coerceAtLeast(1L)).toDouble() / NANOS_PER_SECOND
 			lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.totalFrames, session.frozenFps.takeIf { it > 0.0 } ?: session.totalFrames / duration, 0, "Export Complete", false, true)
