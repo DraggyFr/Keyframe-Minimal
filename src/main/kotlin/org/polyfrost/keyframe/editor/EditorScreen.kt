@@ -709,8 +709,8 @@ private fun DeleteDialog(infos: List<RecordingInfo>) {
 
 @Composable
 private fun ImportStatusPanel() {
-	LaunchedEffect(Unit) {
-		while (Editor.preloading) {
+	LaunchedEffect(Editor.preloading, Editor.bakingCheckpoints) {
+		while (Editor.preloading || Editor.bakingCheckpoints) {
 			withFrameNanos { }
 			Editor.refreshImportProgressOnRenderThread()
 		}

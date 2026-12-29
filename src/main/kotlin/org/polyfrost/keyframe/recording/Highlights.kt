@@ -116,51 +116,14 @@ internal class HighlightDetector(
 	}
 }
 
-internal fun record(kind: HighlightKind, now: Int) {
-	Recorder.writeHighlight(kind.colour, kind.label)
-	val wanted = when (kind) {
-		HighlightKind.COMBO -> KeyframeConfig.clipCombos
-		HighlightKind.BED -> KeyframeConfig.clipBeds
-		HighlightKind.KILL, HighlightKind.FINAL_KILL -> KeyframeConfig.clipKills
-	}
-	if (!ShadowReplay.keepsClips || !wanted) return
-	val clip = highlightClip(now, KeyframeConfig.afterHighlight, KeyframeConfig.clipLength)
-	ShadowReplay.offer(kind, Clip(maxOf(clip.start, ShadowReplay.resumedAt), clip.end))
-}
+internal fun record(kind: HighlightKind, now: Int) = Unit
 
 //? if >=1.21.1 {
 object Highlights {
 	private var detector = HighlightDetector(::record)
 
-	fun register() {
-		ClientTickEvents.END_CLIENT_TICK.register { minecraft ->
-			val level = minecraft.level
-			if (level != null && !Keyframe.active) {
-				detector.tick(
-					Recorder.currentTick,
-					{ (level.getEntity(it) as? Player)?.isDeadOrDying == true },
-					{ level.getBlockState(BlockPos.of(it)).`is`(BlockTags.BEDS) },
-				)
-			}
-		}
-		AttackEntityCallback.EVENT.register { _, level, _, entity, _ ->
-			if (level.isClientSide && entity is Player && !Keyframe.active) detector.attacked(entity.id, Recorder.currentTick)
-			InteractionResult.PASS
-		}
-		ClientPlayerBlockBreakEvents.AFTER.register { _, _, pos, state ->
-			if (state.`is`(BlockTags.BEDS) && !Keyframe.active) detector.bedBroken(pos.asLong(), Recorder.currentTick)
-		}
-		ClientReceiveMessageEvents.GAME.register { message, overlay ->
-			val name = Minecraft.getInstance().player?.name?.string
-			if (!overlay && name != null && !Keyframe.active) detector.message(message.string, name, Recorder.currentTick)
-		}
-	}
-
-	fun onDamage(entity: Int) {
-		val self = Minecraft.getInstance().player ?: return
-		if (!Keyframe.active) detector.damaged(entity, self.id, Recorder.currentTick)
-	}
-
+	fun register() = Unit
+	fun onDamage(entity: Int) = Unit
 	fun reset() {
 		detector = HighlightDetector(::record)
 	}

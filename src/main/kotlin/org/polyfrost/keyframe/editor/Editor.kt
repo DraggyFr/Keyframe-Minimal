@@ -485,7 +485,7 @@ object Editor {
 	private fun syncImportRenderMode() {
 		val client = Minecraft.getInstance()
 		val screen = client.gui.screen() as? EditorScreen ?: return
-		val shouldRenderContinuously = preloading || preloadFinishPending
+		val shouldRenderContinuously = preloading || preloadFinishPending || bakingCheckpoints
 		if (screen.importRendering != shouldRenderContinuously) {
 			client.gui.setScreen(EditorScreen(importRendering = shouldRenderContinuously))
 		}
@@ -867,6 +867,10 @@ object Editor {
 		} else emptyList()
 		if (files.isNotEmpty()) {
 			val client = Minecraft.getInstance()
+			// The import panel needs a continuous render loop before checkpoint baking starts.
+			(client.gui.screen() as? EditorScreen)?.let { screen ->
+				if (!screen.importRendering) client.gui.setScreen(EditorScreen(importRendering = true))
+			}
 			ReplayPreloader.preload(
 				files,
 				onProgress = { value ->

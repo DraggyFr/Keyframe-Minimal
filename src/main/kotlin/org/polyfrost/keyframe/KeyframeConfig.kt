@@ -177,13 +177,13 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	var afterHighlight = 3
 
 	@Switch(title = "Clip combos", category = "Shadow Replay", subcategory = "Highlights")
-	var clipCombos = true
+	var clipCombos = false
 
 	@Slider(title = "Combo hits", description = "Hits in a row that count as a combo", min = 3f, max = 20f, step = 1f, category = "Shadow Replay", subcategory = "Highlights")
 	var comboHits = 5
 
 	@Switch(title = "Clip kills", category = "Shadow Replay", subcategory = "Highlights")
-	var clipKills = true
+	var clipKills = false
 
 	@Switch(title = "Clip bed breaks", category = "Shadow Replay", subcategory = "Highlights")
 	var clipBeds = false
@@ -208,6 +208,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 			"motionBlur", "blurSamples", "shutterAngle", "outputFolder", "maxFileSizeMb", "audio", "hud", "hand", "normalizeGuiScale",
 			"extraArgs", "ffmpegPath",
 			"freeCameraCollision",
+			"acceptHighlightKey", "declineHighlightKey", "afterHighlight", "clipCombos", "comboHits", "clipKills", "clipBeds",
 		).forEach { hideIf(it) { true } }
 	}
 
