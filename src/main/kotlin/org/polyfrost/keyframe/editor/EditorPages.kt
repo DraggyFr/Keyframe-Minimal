@@ -71,7 +71,7 @@ import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 
 private val BAR_HEIGHT = 48.dp
 private val TIMELINE_HEIGHT = 332.dp
-private val TRACK_HEIGHT = 260.dp
+private val TRACK_HEIGHT = 205.dp
 private val TRACK_HEIGHT_EXTRA = TRACK_HEIGHT - 148.dp
 private val TIMELINE_DIVIDER_HEIGHT = 6.dp
 private val MIN_PREVIEW_HEIGHT = 100.dp

@@ -179,6 +179,7 @@ import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import org.polyfrost.oneconfig.api.ui.v1.theme.ProvideOneConfigTheme
 import org.polyfrost.oneconfig.api.ui.v1.theme.concentric
 import org.polyfrost.compose.minecraft.screen.ComposeScreen
+import org.polyfrost.compose.minecraft.screen.ComposeScreen.RenderMode
 
 private const val PLAY_ICON = "/assets/keyframe/ico/play.svg"
 private const val PAUSE_ICON = "/assets/keyframe/ico/pause.svg"
@@ -235,7 +236,7 @@ private var focusedInput: () -> Rect = { Rect.Zero }
 internal fun <T> panelMotion(threshold: T? = null): FiniteAnimationSpec<T> =
 	if (!Motion.reduced) spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, threshold) else snap()
 
-class EditorScreen : ComposeScreen(RenderMode.ON_DEMAND) {
+class EditorScreen(internal val importRendering: Boolean = false) : ComposeScreen(if (importRendering) RenderMode.CONTINUOUS else RenderMode.ON_DEMAND) {
 	private var backdrop = Color.Transparent
 
 	@Composable

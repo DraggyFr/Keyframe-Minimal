@@ -482,9 +482,19 @@ object Editor {
 		KeyframeConfig.save()
 	}
 
+	private fun syncImportRenderMode() {
+		val client = Minecraft.getInstance()
+		val screen = client.gui.screen() as? EditorScreen ?: return
+		val shouldRenderContinuously = preloading || preloadFinishPending
+		if (screen.importRendering != shouldRenderContinuously) {
+			client.gui.setScreen(EditorScreen(importRendering = shouldRenderContinuously))
+		}
+	}
+
 	fun tick() {
 		if (!opened) return
 		if (away) return comeBack()
+		syncImportRenderMode()
 		if (preloading || preloadFinishPending) {
 			if (preloadFinishPending) {
 				if (!preloadWarmupStarted) {

@@ -202,7 +202,7 @@ object Export {
 	@JvmStatic
 	fun isExportRenderPassActive(): Boolean = exportRenderPassActive
 
-	private fun calculateWindowScale(window: Any, mc: Minecraft) {
+	private fun calculateWindowScale(window: Window, mc: Minecraft) {
 		val method = window.javaClass.getDeclaredMethod("calculateScale", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
 		method.isAccessible = true
 		method.invoke(window, mc.options.guiScale().get(), mc.isEnforceUnicode)

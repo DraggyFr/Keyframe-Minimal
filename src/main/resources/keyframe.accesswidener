@@ -34,12 +34,19 @@ accessible field net/minecraft/client/gui/components/EditBox responder Ljava/uti
 accessible field net/minecraft/world/entity/LivingEntity useItemRemaining I
 accessible field net/minecraft/network/PacketDecoder protocolInfo Lnet/minecraft/network/ProtocolInfo;
 accessible field com/mojang/blaze3d/platform/Window width I
+mutable field com/mojang/blaze3d/platform/Window width I
 accessible field com/mojang/blaze3d/platform/Window height I
+mutable field com/mojang/blaze3d/platform/Window height I
 accessible field com/mojang/blaze3d/platform/Window framebufferWidth I
+mutable field com/mojang/blaze3d/platform/Window framebufferWidth I
 accessible field com/mojang/blaze3d/platform/Window framebufferHeight I
+mutable field com/mojang/blaze3d/platform/Window framebufferHeight I
 accessible field com/mojang/blaze3d/platform/Window guiScale D
+mutable field com/mojang/blaze3d/platform/Window guiScale D
 accessible field com/mojang/blaze3d/platform/Window guiScaledWidth I
+mutable field com/mojang/blaze3d/platform/Window guiScaledWidth I
 accessible field com/mojang/blaze3d/platform/Window guiScaledHeight I
+mutable field com/mojang/blaze3d/platform/Window guiScaledHeight I
 accessible method com/mojang/blaze3d/platform/Window refreshFramebufferSize ()V
 accessible class net/minecraft/client/multiplayer/ClientChunkCache$Storage
 accessible field net/minecraft/client/multiplayer/ClientChunkCache storage Lnet/minecraft/client/multiplayer/ClientChunkCache$Storage;
