@@ -258,7 +258,12 @@ object Ffmpeg {
 
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
+		// Quick Sync's global-quality mode can inflate output when a VBV
+		// maxrate is also supplied. Keep QSV purely quality-based for normal
+		// exports; honor only explicitly tight size ceilings (below 65 MB).
+		val qsv = settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC
 		val maximumVideoBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
+			.takeUnless { qsv && settings.maxFileSizeMb >= 65 }
 		// Keep the selected quality mode in control even when a maximum file size
 		// is configured. VBV constrains peaks instead of forcing a constant bitrate.
 		val quality = when (settings.encoder) {
