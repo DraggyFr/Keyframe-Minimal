@@ -400,7 +400,7 @@ object Ffmpeg {
 	}
 
 	fun transitionCommand(ffmpeg: Path, parts: List<Path>, graph: String, settings: ExportSettings, output: Path, durationSeconds: Double = 0.0): List<String> = buildList {
-		addAll(listOf(ffmpeg.toString(), "-hide_banner", "-loglevel", "warning", "-y"))
+		addAll(listOf(ffmpeg.toString(), "-nostdin", "-hide_banner", "-loglevel", "warning", "-y"))
 		if (settings.encoder.vaapi) addAll(VAAPI_DEVICE)
 		for (part in parts) addAll(listOf("-i", part.toString()))
 		addAll(listOf("-filter_complex", graph, "-map", "[video]"))
