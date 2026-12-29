@@ -409,23 +409,30 @@ object Ffmpeg {
 		addAll(listOf("-map", "0", "-map_metadata", "0", "-map_chapters", "0"))
 		val codec = if (quickSync) settings.encoder.ffmpegName else "libx264"
 		addAll(listOf("-c:v", codec))
-		if (quickSync) {
-			// Equal average/peak rates select CBR; no ICQ or raw NV12 input path.
-			addAll(listOf("-preset", "faster", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
-			val profile = if (settings.encoder == VideoEncoder.QSV_H264) "high" else "main"
-			addAll(listOf("-profile:v", profile))
-		} else {
-			addAll(listOf("-profile:v", "high", "-preset", "ultrafast"))
-		}
-		addAll(listOf("-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
 		val safeBitrate = targetVideoBps.coerceAtLeast(64_000L)
-		val bitrate = safeBitrate.toString()
+		val maximum = safeBitrate.toString()
 		val buffer = (safeBitrate.coerceAtMost(Long.MAX_VALUE / 2) * 2).toString()
-		addAll(listOf("-b:v", bitrate, "-maxrate", bitrate, "-bufsize", buffer, "-c:a", "copy"))
+		if (quickSync) {
+			// Quality plus a lower average target and a higher peak target selects
+			// QVBR, preserving the user's quantizer instead of collapsing to CBR/ICQ.
+			val quality = settings.qsvQuality()
+			val average = (safeBitrate.toDouble() * 0.97).toLong().coerceIn(1L, safeBitrate - 1L)
+			addAll(listOf("-global_quality", "$quality", "-look_ahead", "0", "-preset", "faster", "-async_depth", "1", "-bf", "0"))
+			val profile = if (settings.encoder == VideoEncoder.QSV_H264) "high" else "main"
+			addAll(listOf("-profile:v", profile, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
+			addAll(listOf("-b:v", average.toString(), "-maxrate", maximum, "-bufsize", buffer))
+		} else {
+			// Keep the selected x264 CRF while using VBV only as a hard rate ceiling.
+			addAll(listOf("-profile:v", "high", "-preset", "ultrafast", "-crf", "${settings.quality.coerceIn(0, 51)}"))
+			addAll(listOf("-maxrate", maximum, "-bufsize", buffer))
+		}
+		addAll(listOf("-c:a", "copy"))
 		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
 		if (settings.container == Container.MP4 || settings.container == Container.MOV) addAll(listOf("-movflags", "+faststart"))
 		addAll(listOf("-f", settings.container.muxer, output.toString()))
 	}
+
+
 
 	fun muxCommand(ffmpeg: Path, video: Path, pcm: Path?, settings: ExportSettings, output: Path, totalFrames: Int = 0, tracks: List<Path> = emptyList()): List<String> = buildList {
 		addAll(listOf(ffmpeg.toString(), "-hide_banner", "-loglevel", "warning", "-y", "-i", video.toString()))
