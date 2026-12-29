@@ -76,6 +76,7 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.ceil
@@ -474,7 +475,7 @@ object Export {
 		val elapsedEnd = if (captureFinished > 0L) captureFinished else now
 		val elapsed = (elapsedEnd - active.firstCapture).coerceAtLeast(1L)
 		val averageFps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed else 0.0
-		val fps = if (captureFinished > 0L || active.finishingReadbacks) active.frozenFps else active.recentFps.takeIf { it > 0.0 } ?: averageFps
+		val fps = if (captureFinished > 0L || active.finishingReadbacks) 0.0 else active.recentFps.takeIf { it > 0.0 } ?: averageFps
 		val eta = if (active.finishingReadbacks) 0 else if (fps > 0.0) ceil((active.totalFrames - displayFrames).coerceAtLeast(0) / fps).toInt() else null
 		val message = when {
 			active.frame < 0 -> "Preparing..."
@@ -1064,6 +1065,13 @@ object Export {
 			session.queue.add(slot)
 			session.captured++
 			if (session.captured >= session.outputFrames) {
+				if (session.captureFinishedNanos == 0L) {
+					session.captureFinishedNanos = System.nanoTime()
+					session.frozenFps = if (session.firstCapture > 0L) {
+						session.captured * NANOS_PER_SECOND.toDouble() /
+							(session.captureFinishedNanos - session.firstCapture).coerceAtLeast(1L)
+					} else 0.0
+				}
 				// Release the window lock as soon as the last rendered frame is
 				// read back, not after FFmpeg's video encode/mux finalization.
 				if (editorFullscreenHold) EditorExport.onFinalFrameRendered()
@@ -1115,15 +1123,8 @@ object Export {
 					data.get(chunk, 0, length)
 					stdin.write(chunk, 0, length)
 				}
-				session.written.put(slot)
+				session.written.add(slot)
 			}
-			// The final frame is now fully written to FFmpeg stdin. Freeze the
-			// capture metrics before flush/EOF and the potentially lengthy encode.
-			session.captureFinishedNanos = System.nanoTime()
-			session.frozenFps = if (session.firstCapture > 0L) {
-				session.outputFrames * NANOS_PER_SECOND.toDouble() /
-					(session.captureFinishedNanos - session.firstCapture).coerceAtLeast(1L)
-			} else 0.0
 			// Flush the final raw frame bytes before closing stdin to signal EOF.
 			stdin.flush()
 		} catch (_: InterruptedException) {
@@ -1443,7 +1444,7 @@ object Export {
 		val inFlight = ArrayDeque<Readback>()
 		val slots = mutableListOf<Readback>()
 		val queue = ArrayBlockingQueue<Readback>(READBACK_SLOTS)
-		val written = ArrayBlockingQueue<Readback>(READBACK_SLOTS)
+		val written = ConcurrentLinkedQueue<Readback>()
 		val writer = thread(start = false, name = "Keyframe Encoder", isDaemon = true) { writeFrames(this) }
 
 		@Volatile
