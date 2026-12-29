@@ -161,7 +161,8 @@ object Ffmpeg {
 		if (encoder.vaapi) addAll(listOf("-vf", "format=$pixelFormat,hwupload")) else addAll(listOf("-pix_fmt", pixelFormat))
 		if (encoder == VideoEncoder.QSV_H264 || encoder == VideoEncoder.QSV_HEVC) {
 			val qsvProfile = if (encoder == VideoEncoder.QSV_H264) "high" else "main"
-			addAll(listOf("-global_quality", "23", "-look_ahead", "0", "-preset", if (encoder == VideoEncoder.QSV_H264) "veryfast" else "faster", "-async_depth", "1", "-bf", "0", "-profile:v", qsvProfile))
+			val bFrames = if (encoder == VideoEncoder.QSV_H264) "2" else "0"
+			addAll(listOf("-global_quality", "23", "-look_ahead", "0", "-preset", if (encoder == VideoEncoder.QSV_H264) "veryfast" else "faster", "-async_depth", "1", "-bf", bFrames, "-profile:v", qsvProfile))
 		}
 		addAll(listOf("-c:v", encoder.ffmpegName, "-f", "null", "-"))
 	}
@@ -256,15 +257,32 @@ object Ffmpeg {
 	internal fun sizeLimitedVideoBitrate(settings: ExportSettings, durationSeconds: Double): Long? {
 		if (settings.maxFileSizeMb <= 0 || !durationSeconds.isFinite() || durationSeconds <= 0.0) return null
 
-		// Allocate 95% of the byte ceiling to audio+video, then reserve the
-		// configured audio streams before assigning the remainder to video.
-		// This budgets the complete duration; it never truncates the output.
+		// Keep ten percent of the ceiling for container overhead and short VBV
+		// bursts. Reserve every configured audio stream before video budgeting.
 		val maximumFileSizeBytes = settings.maxFileSizeMb.toLong() * 1_000_000L
 		val audioBitrateBps = if (settings.audio) settings.audioKbps.toLong() * 1_000L * settings.audioStreams else 0L
 		val targetVideoBitrate = (
-			maximumFileSizeBytes.toDouble() * 8.0 * 0.95 / durationSeconds - audioBitrateBps.toDouble()
+			maximumFileSizeBytes.toDouble() * 8.0 * 0.90 / durationSeconds - audioBitrateBps.toDouble()
 		).toLong()
 		return targetVideoBitrate.coerceAtLeast(2L)
+	}
+
+	internal fun estimatedFileSizeBytes(
+		width: Int,
+		height: Int,
+		fps: Int,
+		quality: Int,
+		durationSeconds: Double,
+		audioKbps: Int = 192,
+		audioStreams: Int = 1,
+	): Long {
+		if (width <= 0 || height <= 0 || fps <= 0 || !durationSeconds.isFinite() || durationSeconds <= 0.0) return 0L
+		val pixelRate = width.toDouble() * height * fps
+		val qualityScale = Math.pow(2.0, (23 - quality.coerceIn(1, 51)) / 6.0)
+		val videoBitrate = pixelRate * 0.08 * qualityScale
+		val audioBitrate = audioKbps.coerceAtLeast(0).toDouble() * 1_000.0 * audioStreams.coerceAtLeast(0)
+		val bytes = (videoBitrate + audioBitrate) * durationSeconds / 8.0 * 1.05
+		return bytes.coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
 	}
 
 
@@ -285,26 +303,39 @@ object Ffmpeg {
 		return (23 + qpSteps).coerceIn(1, 51)
 	}
 
+	internal fun effectiveQuality(settings: ExportSettings, durationSeconds: Double): Int =
+		maxOf(settings.quality.coerceIn(1, 51), minAllowedQuality(settings, durationSeconds)).coerceIn(1, 51)
+
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
-		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
 		val qsv = settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC
 		val qsvH264 = settings.encoder == VideoEncoder.QSV_H264
+		val h264QualityEncoder = settings.encoder == VideoEncoder.X264 || qsvH264
+		val gop = if (h264QualityEncoder) settings.fps else keyframeGap(settings.keyframeInterval, settings.fps)
+		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "$gop"))
+		if (h264QualityEncoder) addAll(listOf("-bf", "2"))
 		val targetBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
 
 		if (settings.encoder == VideoEncoder.X264) {
-			// CRF remains the active quality mode; VBV only limits peaks.
-			addAll(listOf("-crf", "${settings.quality.coerceIn(1, 51)}", "-preset", "veryfast", "-tune", "zerolatency"))
+			// CRF plus VBV is a quality-driven ceiling: quiet scenes remain small
+			// while difficult camera pans cannot consume unlimited bitrate.
+			val effectiveQuality = effectiveQuality(settings, durationSeconds)
+			addAll(listOf("-crf", "$effectiveQuality", "-preset", "veryfast"))
 			if (targetBitrate != null) {
 				val maximum = targetBitrate.toString()
 				val buffer = (targetBitrate.coerceAtMost(Long.MAX_VALUE / 2) * 2).toString()
 				addAll(listOf("-maxrate", maximum, "-bufsize", buffer))
 			}
 		} else if (qsvH264) {
-			// Keep the initial Skylake encode in pure CQP. The custom file-size
-			// limit is enforced only after muxing, if the completed file is too large.
-			val userQuality = settings.quality.coerceIn(1, 51)
-			val effectiveQuality = maxOf(userQuality, minAllowedQuality(settings, durationSeconds)).coerceIn(1, 51)
-			addAll(listOf("-global_quality", "$effectiveQuality", "-look_ahead", "0", "-preset", "veryfast"))
+			// Preserve Quick Sync global-quality control and apply an average /
+			// peak bitrate ceiling only when a maximum file size is configured.
+			val effectiveQuality = effectiveQuality(settings, durationSeconds)
+			addAll(listOf("-global_quality", "$effectiveQuality", "-look_ahead", "0", "-preset", "veryfast", "-async_depth", "1"))
+			if (targetBitrate != null) {
+				val averageTarget = (targetBitrate.toDouble() * 0.90).toLong().coerceIn(1L, targetBitrate - 1L)
+				val maximum = targetBitrate.toString()
+				val buffer = (targetBitrate.coerceAtMost(Long.MAX_VALUE / 2) * 2).toString()
+				addAll(listOf("-b:v", averageTarget.toString(), "-maxrate", maximum, "-bufsize", buffer))
+			}
 		} else if (qsv && targetBitrate != null) {
 			// Preserve the existing size-limited QVBR behaviour for QSV HEVC.
 			addAll(listOf("-global_quality", "${settings.quality.coerceIn(1, 51)}"))

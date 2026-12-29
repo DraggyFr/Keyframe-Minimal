@@ -242,19 +242,43 @@ object Export {
 
 	private fun restoreFullscreenAfterExport() {
 		if (editorFullscreenHold) return
+		val mc = Minecraft.getInstance()
+		if (!RenderSystem.isOnRenderThread()) {
+			mc.execute { restoreFullscreenAfterExport() }
+			return
+		}
 		val restoreWindowed = wasWindowed
 		wasWindowed = false
 		fullscreenLocked = false
 		if (restoreWindowed) {
-			val window = Minecraft.getInstance().window
-			if (window.isFullscreen) {
-				window.toggleFullScreen()
-			}
+			val window = mc.window
+			if (window.isFullscreen) window.toggleFullScreen()
+			synchronizeWindowForUi(resizeDisplay = true)
 		}
 	}
 
 	private fun calculateWindowScale(window: Window, mc: Minecraft) {
 		window.calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode)
+	}
+
+	private fun synchronizeWindowForUi(resizeDisplay: Boolean) {
+		val mc = Minecraft.getInstance()
+		val synchronize = Runnable {
+			val window = mc.window
+			window.refreshFramebufferSize()
+			if (window.width <= 0 || window.height <= 0) return@Runnable
+			calculateWindowScale(window, mc)
+			if (resizeDisplay) mc.resizeDisplay()
+			val screen = mc.screen
+			val scaledWidth = window.guiScaledWidth
+			val scaledHeight = window.guiScaledHeight
+			if (scaledWidth > 0 && scaledHeight > 0 && screen is EditorScreen &&
+				(screen.width != scaledWidth || screen.height != scaledHeight)
+			) {
+				screen.resize(mc, scaledWidth.coerceIn(1, 200000), scaledHeight.coerceIn(1, 200000))
+			}
+		}
+		if (RenderSystem.isOnRenderThread()) synchronize.run() else mc.execute(synchronize)
 	}
 
 
@@ -360,18 +384,7 @@ object Export {
 	 */
 	@JvmStatic
 	fun restoreWindowForUi() {
-		val mc = Minecraft.getInstance()
-		val window = mc.window
-		val screen = mc.screen
-		val scaledWidth = window.guiScaledWidth
-		val scaledHeight = window.guiScaledHeight
-		// A minimized/fullscreen transition can expose zero-sized scaled bounds.
-		// Wait for GLFW's next valid framebuffer callback instead of resizing
-		// the Compose scene with transient dimensions.
-		if (scaledWidth <= 0 || scaledHeight <= 0) return
-		if (screen is EditorScreen && (screen.width != scaledWidth || screen.height != scaledHeight)) {
-			screen.resize(mc, scaledWidth.coerceIn(1, 200000), scaledHeight.coerceIn(1, 200000))
-		}
+		synchronizeWindowForUi(resizeDisplay = false)
 	}
 
 	fun start(settings: ExportSettings, totalFrames: Int, startTick: Int) {
@@ -579,8 +592,10 @@ object Export {
 	fun beginFrame(): Int {
 		val session = session ?: return 0
 		enterExportRenderPass()
-		session.hudVisibleForFrame = session.settings.hud && FreeCamera.current == null
-		session.handVisibleForFrame = session.settings.hand && FreeCamera.current == null
+		val samples = session.settings.blurSamples.coerceAtLeast(1)
+		val finalBlurSample = session.frame >= 0 && (samples == 1 || session.frame % samples == samples - 1)
+		session.hudVisibleForFrame = finalBlurSample && session.settings.hud && FreeCamera.current == null
+		session.handVisibleForFrame = finalBlurSample && session.settings.hand && FreeCamera.current == null
 		// Offscreen export must continue while GLFW is unfocused (Alt+Tab).
 		if (session.finishingReadbacks) {
 			session.armed = true
@@ -619,12 +634,13 @@ object Export {
 		val session = session ?: return
 		if (!session.armed) return
 		session.armed = false
-		if (session.finishingReadbacks) {
-			finishReadbacks(session)
-			if (this.session === session) refreshStatus(session)
-			return
+		if (session.finishingReadbacks) finishReadbacks(session) else advance(session)
+		// The last GPU readback can finish during the editor-overlay capture hook.
+		// Restore fullscreen only after this frame has exited the export render
+		// pass, so Compose receives the live window dimensions and scale.
+		if (editorFullscreenHold && session.captured >= session.outputFrames) {
+			EditorExport.onFinalFrameRendered()
 		}
-		advance(session)
 		if (this.session === session) refreshStatus(session)
 	}
 
@@ -1047,11 +1063,10 @@ object Export {
 			session.inFlight.removeFirst()
 			session.queue.add(slot)
 			session.captured++
-			if (session.captured >= session.outputFrames) {
+			if (session.captured >= session.outputFrames && !editorFullscreenHold) {
 				// Release the window lock as soon as the last rendered frame is
 				// read back, not after FFmpeg's video encode/mux finalization.
-				if (editorFullscreenHold) EditorExport.onFinalFrameRendered()
-				else restoreFullscreenAfterExport()
+				restoreFullscreenAfterExport()
 			}
 			session.readbackNanos += System.nanoTime() - start
 		}

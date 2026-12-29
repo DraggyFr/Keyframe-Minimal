@@ -127,6 +127,7 @@ import org.polyfrost.keyframe.compat.scale
 //? if <26.2
 import org.polyfrost.keyframe.compat.setScreen
 import org.polyfrost.keyframe.export.Export
+import org.polyfrost.keyframe.export.Ffmpeg
 import org.polyfrost.keyframe.export.PreviewFrame
 import org.polyfrost.keyframe.export.PreviewTexture
 import org.polyfrost.keyframe.playback.FlyInput
@@ -1048,6 +1049,20 @@ private fun Setting(id: String) {
 			else -> TextField("$value", { write(property, it) }, Modifier.fillMaxWidth().focusArea())
 		}
 		description?.let { Label(it, color = muted(), size = 11.sp, lines = 4) }
+		if (id == "maxFileSizeMb" && value is Number && value.toInt() > 0) {
+			val durationSeconds = (Editor.exportRange.end - Editor.exportRange.start).coerceAtLeast(0) / 20.0
+			val estimatedBytes = Ffmpeg.estimatedFileSizeBytes(
+				Editor.exportWidth,
+				Editor.exportHeight,
+				Editor.exportFps,
+				KeyframeConfig.quality,
+				durationSeconds,
+				audioStreams = if (KeyframeConfig.audio) 2 else 0,
+			)
+			if (estimatedBytes > value.toLong() * 1_000_000L) {
+				Label("File size cap may reduce quality on long/120fps clips", color = Color(0xFFC18A50), size = 11.sp, lines = 2)
+			}
+		}
 	}
 }
 

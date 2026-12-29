@@ -124,10 +124,11 @@ void main() {
 	private const val ACCUMULATION_FRAGMENT_SHADER = """
 #version 150
 uniform sampler2D Sampler0;
+uniform float SampleWeight;
 in vec2 texCoord;
 out vec4 fragColor;
 void main() {
-    fragColor = texture(Sampler0, texCoord);
+    fragColor = texture(Sampler0, texCoord) * SampleWeight;
 }
 """
 
@@ -186,14 +187,16 @@ void main() {
 			GL20.glUseProgram(accumulationProgram)
 			GL11.glBindTexture(GL11.GL_TEXTURE_2D, sourceId)
 			GL20.glUniform1i(GL20.glGetUniformLocation(accumulationProgram, "Sampler0"), 0)
+			GL20.glUniform1f(GL20.glGetUniformLocation(accumulationProgram, "SampleWeight"), 1f / includedSamples)
 
+			// The first sample writes its normalized contribution. Every later
+			// sample adds the same weight, producing a true multi-sample average.
 			if (accumulatedSamples == 0) {
 				GL11.glDisable(GL11.GL_BLEND)
 			} else {
 				GL11.glEnable(GL11.GL_BLEND)
 				GL14.glBlendEquation(GL14.GL_FUNC_ADD)
-				GL14.glBlendColor(0f, 0f, 0f, 1f / (accumulatedSamples + 1))
-				GL11.glBlendFunc(GL14.GL_CONSTANT_ALPHA, GL14.GL_ONE_MINUS_CONSTANT_ALPHA)
+				GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE)
 			}
 			drawQuad()
 			accumulatedSamples++
