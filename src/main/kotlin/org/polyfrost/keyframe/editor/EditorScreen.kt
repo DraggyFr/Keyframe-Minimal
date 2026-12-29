@@ -719,7 +719,9 @@ private fun ImportStatusPanel() {
 	val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
 	val displayedProgress by animateFloatAsState(
 		progress,
-		animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessHigh),
+		// A slightly softer spring makes the visual fill interpolate between
+		// progress samples instead of snapping through checkpoint-sized jumps.
+		animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
 		label = "import-progress",
 	)
 	val card = Color(0xFF181A20)
