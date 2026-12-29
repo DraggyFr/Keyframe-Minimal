@@ -250,10 +250,10 @@ object Export {
 		wasWindowed = false
 		fullscreenLocked = false
 		if (restoreWindowed) {
-			val window = Minecraft.getInstance().window
-			if (window.isFullscreen) {
-				window.toggleFullScreen()
-			}
+			runCatching {
+				val window = Minecraft.getInstance().window
+				if (window.isFullscreen) window.toggleFullScreen()
+			}.onFailure { LOGGER.warn("Could not restore the Minecraft window after export", it) }
 		}
 	}
 
@@ -1074,8 +1074,13 @@ object Export {
 				}
 				// Release the window lock as soon as the last rendered frame is
 				// read back, not after FFmpeg's video encode/mux finalization.
-				if (editorFullscreenHold) EditorExport.onFinalFrameRendered()
-				else restoreFullscreenAfterExport()
+				runCatching {
+					if (editorFullscreenHold) EditorExport.onFinalFrameRendered()
+					else restoreFullscreenAfterExport()
+				}.onFailure {
+					LOGGER.warn("Could not release fullscreen after the final export frame", it)
+					restoreFullscreenAfterExport()
+				}
 			}
 			session.readbackNanos += System.nanoTime() - start
 		}
@@ -1086,14 +1091,17 @@ object Export {
 		try {
 			session.writeFailure?.let { throw it }
 			reclaim(session)
-			collect(session, 0)
-			// Do not block Minecraft's render thread waiting for GPU fences or
-			// FFmpeg stdin. Poll until every frame has reached the writer thread.
-			if (session.captured < session.outputFrames || session.writer.isAlive) return
+			// The final frame is the last opportunity to collect these GL readbacks:
+			// do the bounded-to-the-slot-count fence waits now, rather than relying
+			// on another render tick (which may be throttled after Alt+Tab/minimize).
+			collect(session, READBACK_SLOTS)
+			if (session.captured < session.outputFrames) return
 			session.waiting = false
 			session.backpressured = false
 			finalizingSession = session
-			restore(session)
+			// The writer may still be draining the bounded frame queue. Keep its
+			// mapped buffers alive and let the worker join it before GL cleanup.
+			restore(session, deferReadbackCleanup = true)
 			thread(name = "Keyframe Export", isDaemon = true) { encode(session) }
 		} catch (e: Exception) {
 			abort(session, e.message ?: e.toString())
@@ -1162,6 +1170,9 @@ object Export {
 				session.writer.interrupt()
 				throw IOException("the video frame writer did not finish after $timeoutSeconds seconds")
 			}
+			// All mapped frame data has now been consumed. GL resources can be
+			// released on the client thread without delaying FFmpeg finalization.
+			Minecraft.getInstance().execute { closeReadbacks(session) }
 			if (session.cancelled) return cancelFinalizing(session)
 			session.writeFailure?.let { failure ->
 				terminateProcess(session.process)
@@ -1308,7 +1319,7 @@ object Export {
 		Files.deleteIfExists(session.tempDirectory)
 	}
 
-	private fun restore(session: Session) {
+	private fun restore(session: Session, deferReadbackCleanup: Boolean = false) {
 		capturingFrame = false
 		closeControls()
 		lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.captured.coerceAtMost(session.totalFrames), 0.0, null, "Finalizing MP4...", false, false)
@@ -1323,10 +1334,15 @@ object Export {
 		//? if >=1.21.11
 		//Minecraft.getInstance().options.chunkSectionFadeInTime().set(session.fadeIn)
 		session.endTime = System.nanoTime()
-		closeReadbacks(session)
-		session.nv12?.close()
+		if (!deferReadbackCleanup) closeReadbacks(session)
+		runCatching { session.nv12?.close() }
+			.onFailure { LOGGER.warn("Could not release the export color converter", it) }
 		try {
 			restoreSize()
+		} catch (failure: Throwable) {
+			// A focus/fullscreen/framebuffer transition must not prevent the
+			// already captured frames from being encoded and muxed.
+			LOGGER.warn("Could not fully restore the Minecraft framebuffer after export", failure)
 		} finally {
 			restoreFullscreenAfterExport()
 		}
