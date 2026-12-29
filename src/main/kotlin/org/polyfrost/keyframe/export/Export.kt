@@ -136,6 +136,10 @@ object Export {
 
 	private var session: Session? = null
 
+	private var wasWindowed = false
+	@Volatile
+	private var fullscreenLocked = false
+
 	@Volatile
 	var busy = false
 		private set
@@ -201,6 +205,26 @@ object Export {
 
 	@JvmStatic
 	fun isExportRenderPassActive(): Boolean = exportRenderPassActive
+
+	@JvmStatic
+	fun isFullscreenLocked(): Boolean = fullscreenLocked
+
+	private fun lockFullscreenForExport() {
+		val window = Minecraft.getInstance().window
+		wasWindowed = !window.isFullscreen
+		if (wasWindowed) window.toggleFullscreen()
+		fullscreenLocked = true
+	}
+
+	private fun restoreFullscreenAfterExport() {
+		val restoreWindowed = wasWindowed
+		wasWindowed = false
+		fullscreenLocked = false
+		if (restoreWindowed) {
+			val window = Minecraft.getInstance().window
+			if (window.isFullscreen) window.toggleFullscreen()
+		}
+	}
 
 	private fun calculateWindowScale(window: Window, mc: Minecraft) {
 		window.calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode)
@@ -324,6 +348,7 @@ object Export {
 			return
 		}
 		busy = true
+		lockFullscreenForExport()
 		paused = false
 		pausedProgress = null
 		capturingFrame = false
@@ -337,10 +362,18 @@ object Export {
 		screenHeight = mc.window.height
 		exportGuiWidth = mc.window.guiScaledWidth
 		exportGuiHeight = mc.window.guiScaledHeight
-		val nv12 = if (settings.colorFormat == ColorFormat.YUV420) {
-			Nv12Converter.create(settings.width, settings.height, mc.gameRenderer.mainRenderTarget().colorTexture!!)
-		} else {
-			null
+		val nv12 = try {
+			if (settings.colorFormat == ColorFormat.YUV420) {
+				Nv12Converter.create(settings.width, settings.height, mc.gameRenderer.mainRenderTarget().colorTexture!!)
+			} else null
+		} catch (e: Exception) {
+			restoreFullscreenAfterExport()
+			done("Export failed: ${e.message ?: e}")
+			return
+		} catch (e: OutOfMemoryError) {
+			restoreFullscreenAfterExport()
+			done("Export failed: not enough memory for ${settings.width}x${settings.height}")
+			return
 		}
 		thread(name = "Keyframe Export", isDaemon = true) {
 			try {
@@ -444,6 +477,7 @@ object Export {
 			}
 			val process = child
 			child = null
+			restoreFullscreenAfterExport()
 			busy = false
 			lastProgress = null
 			lastOutput = null
@@ -890,7 +924,11 @@ object Export {
 			if (session.captured == 0) session.firstCapture = start
 			reclaim(session)
 			collect(session, 0)
-			val texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture!!
+			val sourceTexture = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture!!
+			val frameSeconds = session.frame.toFloat() / session.settings.renderFps
+			val texture = if (session.frame >= 0 && session.settings.blurs.isNotEmpty()) {
+				PreviewBlurRenderer.applyTimelineBlurs(sourceTexture, session.settings.width, session.settings.height, frameSeconds, session.settings.blurs)
+			} else sourceTexture
 			val samples = session.settings.blurSamples.coerceAtLeast(1)
 			val sampleIndex = session.frame % samples
 			val needsReadback =
@@ -1199,7 +1237,11 @@ object Export {
 		session.endTime = System.nanoTime()
 		closeReadbacks(session)
 		session.nv12?.close()
-		restoreSize()
+		try {
+			restoreSize()
+		} finally {
+			restoreFullscreenAfterExport()
+		}
 	}
 
 	private fun closeReadbacks(session: Session) {
@@ -1262,6 +1304,7 @@ object Export {
 			lastProgress = null
 		}
 		if (notify) report(message)
+		restoreFullscreenAfterExport()
 	}
 
 	private fun report(raw: String) {

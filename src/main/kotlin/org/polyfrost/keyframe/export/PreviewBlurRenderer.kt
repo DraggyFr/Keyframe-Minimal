@@ -48,6 +48,9 @@ internal object PreviewBlurRenderer {
 	private var accumulationHeight = 0
 	private var accumulatedSamples = 0
 	private var failed = false
+	private var timelineScratch: GpuTexture? = null
+	private var timelineScratchWidth = 0
+	private var timelineScratchHeight = 0
 
 	private const val DOWNSCALE = 8
 	private const val KERNEL_RADIUS = 20
@@ -251,6 +254,33 @@ void main() {
 		}
 	}
 
+	fun applyTimelineBlurs(source: GpuTexture, width: Int, height: Int, seconds: Float, blurs: List<BlurSpan>): GpuTexture {
+		val active = blurs.filter { seconds >= it.from && seconds < it.to && it.width > 0f && it.height > 0f }
+		if (active.isEmpty() || failed) return source
+		var scratch = timelineScratch
+		if (scratch == null || timelineScratchWidth != width || timelineScratchHeight != height || scratch.format != source.format) {
+			scratch?.close()
+			val usage = GpuTexture.USAGE_COPY_SRC or GpuTexture.USAGE_COPY_DST or GpuTexture.USAGE_TEXTURE_BINDING
+			scratch = GlDevice.createTexture({ "Keyframe timeline blur scratch" }, usage, source.format, width, height, 1, 1)
+			timelineScratch = scratch
+			timelineScratchWidth = width
+			timelineScratchHeight = height
+		}
+		var current = source
+		var destination = scratch
+		for (blur in active) {
+			val left = (blur.x - blur.width / 2f).coerceIn(0f, 1f)
+			val right = (blur.x + blur.width / 2f).coerceIn(left, 1f)
+			val top = (1f - (blur.y + blur.height / 2f)).coerceIn(0f, 1f)
+			val bottom = (1f - (blur.y - blur.height / 2f)).coerceIn(top, 1f)
+			if (render(current, destination, width, height, left, top, right, bottom, blur.radius)) {
+				val previous = current
+				current = destination
+				destination = previous
+			}
+		}
+		return current
+	}
 	fun render(
 		source: GpuTexture,
 		destination: GpuTexture,
@@ -550,6 +580,10 @@ void main() {
 		if (accumulationProgram != 0) GL20.glDeleteProgram(accumulationProgram)
 		if (vertexBuffer != 0) GL15.glDeleteBuffers(vertexBuffer)
 		if (vertexArray != 0) GL30.glDeleteVertexArrays(vertexArray)
+		timelineScratch?.close()
+		timelineScratch = null
+		timelineScratchWidth = 0
+		timelineScratchHeight = 0
 		deleteTargets()
 		deleteAccumulationTarget()
 		gaussianProgram = 0
