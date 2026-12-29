@@ -45,7 +45,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -180,51 +182,65 @@ private fun ExportStatusPanel() {
 		Modifier.fillMaxSize().background(theme.pageBackground.copy(alpha = 1f)),
 		contentAlignment = Alignment.Center,
 	) {
-		Column(
+		Box(
 			Modifier.width(cardWidth)
 				.clip(RoundedCornerShape(18.dp))
-				.background(theme.componentBackground)
-				.padding(horizontal = 24.dp, vertical = 22.dp),
-			verticalArrangement = Arrangement.spacedBy(14.dp),
+				.background(theme.componentBackground),
 		) {
-			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-				Label(
-					if (current.complete) current.message else "Exporting video",
-					Modifier.weight(1f),
-					color = theme.textColor,
-					size = 16.sp,
-					weight = FontWeight.SemiBold,
-				)
-				Label("ETA $eta", color = theme.textColorSecondary, size = 11.sp)
-				if (current.complete) {
-					val closeSource = rememberInteractionSource()
-					val hovered by closeSource.collectIsHoveredAsState()
-					val closeBackground by animateColorAsState(if (hovered) Color(0xFFE53935) else Color.Transparent)
-					Box(
-						Modifier.padding(start = 8.dp).size(18.dp)
-							.clip(RoundedCornerShape(4.dp))
-							.background(closeBackground)
-							.onClick(closeSource, true) { EditorExport.dismiss() },
-						contentAlignment = Alignment.Center,
-					) {
-						Label("X", color = theme.textColor, size = 11.sp, weight = FontWeight.Medium)
+			Column(
+				Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp),
+				verticalArrangement = Arrangement.spacedBy(14.dp),
+			) {
+				Row(
+					Modifier.fillMaxWidth().padding(end = if (current.complete) 26.dp else 0.dp),
+					verticalAlignment = Alignment.CenterVertically,
+					horizontalArrangement = Arrangement.spacedBy(12.dp),
+				) {
+					Label(
+						if (current.complete) current.message else "Exporting video",
+						Modifier.weight(1f),
+						color = theme.textColor,
+						size = 16.sp,
+						weight = FontWeight.SemiBold,
+					)
+					Label("ETA $eta", color = theme.textColorSecondary, size = 11.sp)
+				}
+				Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+					val radius = CornerRadius(size.height / 2f, size.height / 2f)
+					drawRoundRect(theme.chipBackground, cornerRadius = radius)
+					if (progress > 0f) {
+						drawRoundRect(accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
 					}
 				}
-			}
-			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
-				val radius = CornerRadius(size.height / 2f, size.height / 2f)
-				drawRoundRect(theme.chipBackground, cornerRadius = radius)
-				if (progress > 0f) {
-					drawRoundRect(accent, size = Size(size.width * progress, size.height), cornerRadius = radius)
+				Box(Modifier.fillMaxWidth().height(22.dp)) {
+					Label("${(progress * 100f).toInt()}%", Modifier.align(Alignment.CenterStart), color = theme.textColor, weight = FontWeight.Medium)
+					Label("${current.framesRendered} / ${current.totalFrames} frames", Modifier.align(Alignment.Center), color = theme.textColorSecondary, size = 11.sp)
+					Label("FPS ${if (current.fps > 0.0) "%.1f".format(current.fps) else "—"}", Modifier.align(Alignment.CenterEnd), color = theme.textColorSecondary, size = 11.sp)
+				}
+				if (current.complete) {
+					ActionButton("Open Folder", "folder", Modifier.fillMaxWidth(), primary = true) { Editor.openExportFolder() }
 				}
 			}
-			Box(Modifier.fillMaxWidth().height(22.dp)) {
-				Label("${(progress * 100f).toInt()}%", Modifier.align(Alignment.CenterStart), color = theme.textColor, weight = FontWeight.Medium)
-				Label("${current.framesRendered} / ${current.totalFrames} frames", Modifier.align(Alignment.Center), color = theme.textColorSecondary, size = 11.sp)
-				Label("FPS ${if (current.fps > 0.0) "%.1f".format(current.fps) else "—"}", Modifier.align(Alignment.CenterEnd), color = theme.textColorSecondary, size = 11.sp)
-			}
 			if (current.complete) {
-				ActionButton("Open Folder", "folder", Modifier.fillMaxWidth(), primary = true) { Editor.openExportFolder() }
+				val closeSource = rememberInteractionSource()
+				val hovered by closeSource.collectIsHoveredAsState()
+				val closeBackground by animateColorAsState(if (hovered) Color(0xFFFF5148) else Color(0xFFE53935))
+				Box(
+					Modifier.align(Alignment.TopEnd)
+						.padding(top = 22.dp, end = 24.dp)
+						.size(18.dp)
+						.clip(RoundedCornerShape(4.dp))
+						.background(closeBackground)
+						.onClick(closeSource, true) { EditorExport.dismiss() },
+					contentAlignment = Alignment.Center,
+				) {
+					Canvas(Modifier.fillMaxSize()) {
+						val inset = 4.dp.toPx()
+						val stroke = 1.75.dp.toPx()
+						drawLine(theme.textColor, Offset(inset, inset), Offset(size.width - inset, size.height - inset), strokeWidth = stroke, cap = StrokeCap.Round)
+						drawLine(theme.textColor, Offset(size.width - inset, inset), Offset(inset, size.height - inset), strokeWidth = stroke, cap = StrokeCap.Round)
+					}
+				}
 			}
 		}
 	}

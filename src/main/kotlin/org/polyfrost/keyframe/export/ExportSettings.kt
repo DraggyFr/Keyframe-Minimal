@@ -116,6 +116,9 @@ private val FASTEST_FIRST = listOf(
 	VideoEncoder.X264, VideoEncoder.SVT_AV1, VideoEncoder.X265, VideoEncoder.VP9, VideoEncoder.PRORES, VideoEncoder.FFV1,
 )
 
+// QSV's supported quantizer range is 1..51; UI quality 0 maps to best QP 1.
+internal fun ExportSettings.qsvQuality(): Int = quality.coerceIn(1, 51)
+
 internal fun ExportSettings.withBestEncoder(ffmpeg: Path): ExportSettings {
 	val qsvEncoder = when {
 		autoEncoder -> VideoEncoder.QSV_H264

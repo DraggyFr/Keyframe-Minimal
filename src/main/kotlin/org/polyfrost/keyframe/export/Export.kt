@@ -1142,6 +1142,78 @@ object Export {
 		throw IOException("ffmpeg timed out while $stage after $timeoutSeconds seconds")
 	}
 
+	private fun fitOversizedOutput(session: Session, timeoutSeconds: Long): Boolean {
+		val maximumFileSizeMb = session.settings.maxFileSizeMb
+		if (maximumFileSizeMb <= 0) return true
+		val maximumFileSizeBytes = maximumFileSizeMb.toLong() * 1_000_000L
+		var muxedBytes = Files.size(session.muxed)
+		if (muxedBytes <= maximumFileSizeBytes) return true
+
+		val durationSeconds = session.totalFrames.toDouble() / session.settings.fps
+		if (!durationSeconds.isFinite() || durationSeconds <= 0.0) {
+			throw IOException("cannot size-fit an export with an invalid duration")
+		}
+		val audioBitrateBps = if (session.settings.audio) {
+			session.settings.audioKbps.toLong() * 1_000L * session.settings.audioStreams
+		} else 0L
+		var targetVideoBps = (
+			maximumFileSizeBytes.toDouble() * 0.94 * 8.0 / durationSeconds - audioBitrateBps.toDouble()
+		).toLong().coerceAtLeast(64_000L)
+		val qsv = session.settings.encoder == VideoEncoder.QSV_H264 || session.settings.encoder == VideoEncoder.QSV_HEVC
+		var useQsv = qsv
+		var triedSoftwareFallback = false
+
+		for (attempt in 0 until 5) {
+			if (session.cancelled) return false
+			Files.deleteIfExists(session.fitted)
+			val command = Ffmpeg.sizeFitCommand(
+				session.ffmpeg, session.muxed, session.fitted, targetVideoBps, session.settings, useQsv,
+			)
+			val process = synchronized(session) {
+				if (session.cancelled) null else launch(command, session.log).also { session.muxProcess = it }
+			} ?: return false
+			try {
+				process.outputStream.close()
+				val exit = awaitProcess(process, timeoutSeconds, "fitting the output to its maximum file size")
+				if (session.cancelled) return false
+				if (exit != 0) {
+					if (useQsv && !triedSoftwareFallback) {
+						LOGGER.warn("[Keyframe Export] Quick Sync size-fit failed; retrying with libx264")
+						useQsv = false
+						triedSoftwareFallback = true
+						targetVideoBps = (targetVideoBps * 0.85).toLong().coerceAtLeast(64_000L)
+						continue
+					}
+					throw IOException("ffmpeg exited with code $exit while fitting the output to its maximum file size")
+				}
+				if (!Files.isRegularFile(session.fitted) || Files.size(session.fitted) <= 0L) {
+					throw IOException("ffmpeg did not create a valid size-fitted output")
+				}
+				Files.move(session.fitted, session.muxed, StandardCopyOption.REPLACE_EXISTING)
+				muxedBytes = Files.size(session.muxed)
+				if (muxedBytes <= maximumFileSizeBytes) {
+					LOGGER.info("[Keyframe Export] size-fit completed: {} bytes (limit {} bytes)", muxedBytes, maximumFileSizeBytes)
+					return true
+				}
+				targetVideoBps = (
+					targetVideoBps.toDouble() * maximumFileSizeBytes / muxedBytes * 0.88
+				).toLong().coerceAtLeast(64_000L)
+				LOGGER.warn(
+					"[Keyframe Export] size-fit pass {} produced {} bytes above {}; retrying at {} bps",
+					attempt + 1, muxedBytes, maximumFileSizeBytes, targetVideoBps,
+				)
+			} finally {
+				synchronized(session) {
+					if (session.muxProcess === process) session.muxProcess = null
+				}
+			}
+		}
+		if (muxedBytes > maximumFileSizeBytes) {
+			throw IOException("could not fit the export under the configured $maximumFileSizeMb MB maximum after five size-fit passes")
+		}
+		return true
+	}
+
 	private fun encode(session: Session) {
 		try {
 			val timeoutSeconds = encodeTimeoutSeconds(session)
@@ -1188,6 +1260,8 @@ object Export {
 				failed(session, "ffmpeg exited with code $muxExit")
 				return
 			}
+
+			if (!fitOversizedOutput(session, timeoutSeconds)) return cancelFinalizing(session)
 
 			val published = synchronized(session) {
 				if (session.cancelled) false else {
@@ -1289,6 +1363,7 @@ object Export {
 		Files.deleteIfExists(session.video)
 		Files.deleteIfExists(session.pcm)
 		Files.deleteIfExists(session.muxed)
+		Files.deleteIfExists(session.fitted)
 		Files.deleteIfExists(session.log)
 		Files.deleteIfExists(session.tempDirectory)
 	}
@@ -1414,6 +1489,7 @@ object Export {
 		val video: Path = tempDirectory.resolve("$stem.tmp.mkv")
 		val pcm: Path = tempDirectory.resolve("$stem.tmp.pcm")
 		val muxed: Path = tempDirectory.resolve("$stem.muxed.tmp")
+		val fitted: Path = tempDirectory.resolve("$stem.fitted.tmp")
 		val log: Path = tempDirectory.resolve("$stem.log")
 		val output: Path = settings.outputDir.resolve("$stem.${settings.container.extension}")
 
