@@ -1175,9 +1175,6 @@ internal fun EditTools() {
 		}
 	}
 	BarGroup {
-		Tooltip({ Label("Magnetically snap edits to the playhead and clip edges", lines = 2) }, Modifier, Alignment.TopCenter) {
-			ActionButton("Magnet", "magnet", primary = Editor.magnet) { Editor.magnet = !Editor.magnet }
-		}
 		Tooltip({ Label("Fly the camera around the replay (F)", lines = 2) }, Modifier, Alignment.TopCenter) {
 			ActionButton("Free camera", CAMERA_ICON, enabled = Editor.flying || Editor.live, primary = Editor.flying) { Editor.toggleFlying() }
 		}
@@ -1191,18 +1188,13 @@ internal fun EditTools() {
 			ActionButton("Path", PATH_ICON, primary = Editor.path) { Editor.path = !Editor.path }
 		}
 		Tooltip({ Label("Clear every clip and overlay from this project timeline", lines = 2) }, Modifier, Alignment.TopCenter) {
-			ActionButton("Clear", "trash", enabled = Editor.clips.isNotEmpty() || Editor.titles.isNotEmpty()) { Editor.clearTimeline() }
+			ActionButton("Clear", "trash", enabled = Editor.clips.isNotEmpty() || Editor.titles.isNotEmpty() || Editor.blurs.isNotEmpty()) { Editor.clearTimeline() }
 		}
 	}
 }
 
 @Composable
 internal fun ViewTools() {
-	AnimatedVisibility(Editor.hasMenuTime, enter = fadeIn(tween(FADE_MILLIS)), exit = fadeOut(tween(FADE_MILLIS))) {
-		Tooltip({ Label("Remove every moment a menu was open (shown in blue)", lines = 2) }, Modifier, Alignment.TopCenter) {
-			ActionButton("Cut out menus", "eye-off") { Editor.removeMenus() }
-		}
-	}
 	BarGroup {
 		PanelIcon("undo", "Undo (Ctrl+Z)", Editor.canUndo, above = true) { Editor.undo() }
 		PanelIcon("redo", "Redo (Ctrl+Shift+Z)", Editor.canRedo, above = true) { Editor.redo() }

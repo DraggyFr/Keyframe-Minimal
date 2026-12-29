@@ -212,7 +212,7 @@ object Export {
 	private fun lockFullscreenForExport() {
 		val window = Minecraft.getInstance().window
 		wasWindowed = !window.isFullscreen
-		if (wasWindowed) window.toggleFullscreen()
+		if (wasWindowed) window.toggleFullScreen()
 		fullscreenLocked = true
 	}
 
@@ -222,7 +222,7 @@ object Export {
 		fullscreenLocked = false
 		if (restoreWindowed) {
 			val window = Minecraft.getInstance().window
-			if (window.isFullscreen) window.toggleFullscreen()
+			if (window.isFullscreen) window.toggleFullScreen()
 		}
 	}
 

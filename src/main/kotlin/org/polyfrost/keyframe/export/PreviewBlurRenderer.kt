@@ -13,6 +13,7 @@ import org.polyfrost.keyframe.compat.GpuBuffer
 import org.polyfrost.keyframe.compat.glTextureId
 import org.polyfrost.keyframe.compat.glBufferId
 import org.polyfrost.keyframe.compat.GpuTexture
+import org.polyfrost.keyframe.compat.GlDevice
 import org.slf4j.LoggerFactory
 import java.nio.ByteBuffer
 
@@ -257,17 +258,19 @@ void main() {
 	fun applyTimelineBlurs(source: GpuTexture, width: Int, height: Int, seconds: Float, blurs: List<BlurSpan>): GpuTexture {
 		val active = blurs.filter { seconds >= it.from && seconds < it.to && it.width > 0f && it.height > 0f }
 		if (active.isEmpty() || failed) return source
-		var scratch = timelineScratch
-		if (scratch == null || timelineScratchWidth != width || timelineScratchHeight != height || scratch.format != source.format) {
-			scratch?.close()
+		val scratch = timelineScratch?.takeIf {
+			timelineScratchWidth == width && timelineScratchHeight == height && it.format == source.format
+		} ?: run {
+			timelineScratch?.close()
 			val usage = GpuTexture.USAGE_COPY_SRC or GpuTexture.USAGE_COPY_DST or GpuTexture.USAGE_TEXTURE_BINDING
-			scratch = GlDevice.createTexture({ "Keyframe timeline blur scratch" }, usage, source.format, width, height, 1, 1)
-			timelineScratch = scratch
-			timelineScratchWidth = width
-			timelineScratchHeight = height
+			GlDevice.createTexture({ "Keyframe timeline blur scratch" }, usage, source.format, width, height, 1, 1).also {
+				timelineScratch = it
+				timelineScratchWidth = width
+				timelineScratchHeight = height
+			}
 		}
-		var current = source
-		var destination = scratch
+		var current: GpuTexture = source
+		var destination: GpuTexture = scratch
 		for (blur in active) {
 			val left = (blur.x - blur.width / 2f).coerceIn(0f, 1f)
 			val right = (blur.x + blur.width / 2f).coerceIn(left, 1f)

@@ -1202,8 +1202,10 @@ object Editor {
 		selected = null
 		selectedTitle = null
 		selectedKey = null
+		selectedBlur = null
+		focusNewTitle = false
 		playhead = 0
-		commit(project.copy(clips = emptyList(), titles = emptyList(), blurs = emptyList()))
+		commit(Project())
 	}
 
 	fun cutAt(time: Int) = commitClips(split(clips, time))
