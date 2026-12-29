@@ -287,24 +287,6 @@ object Ffmpeg {
 
 
 
-	/**
-	 * Estimate the QP floor needed to fit the configured size budget. The
-	 * quality estimate is paired with the VBV ceiling above, which bounds peak
-	 * bitrate and its two-second buffer while leaving mux/container headroom.
-	 */
-	internal fun minAllowedQuality(settings: ExportSettings, durationSeconds: Double): Int {
-		val targetBitrate = sizeLimitedVideoBitrate(settings, durationSeconds) ?: return 1
-		val pixelRate = settings.width.toDouble() * settings.height.toDouble() * settings.fps
-		if (!pixelRate.isFinite() || pixelRate <= 0.0) return 1
-		val referenceBitrate = pixelRate * 0.08
-		if (targetBitrate.toDouble() >= referenceBitrate) return 1
-		val qpSteps = kotlin.math.ceil(6.0 * kotlin.math.ln(referenceBitrate / targetBitrate.toDouble()) / kotlin.math.ln(2.0)).toInt()
-		return (23 + qpSteps).coerceIn(1, 51)
-	}
-
-	internal fun effectiveQuality(settings: ExportSettings, durationSeconds: Double): Int =
-		maxOf(settings.quality.coerceIn(1, 51), minAllowedQuality(settings, durationSeconds)).coerceIn(1, 51)
-
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
 		val qsv = settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC
 		val qsvH264 = settings.encoder == VideoEncoder.QSV_H264
@@ -317,8 +299,8 @@ object Ffmpeg {
 
 		if (settings.encoder == VideoEncoder.X264) {
 			// Keep the selected CRF; VBV only constrains rate peaks.
-			val effectiveQuality = effectiveQuality(settings, durationSeconds)
-			addAll(listOf("-crf", "$effectiveQuality", "-preset", "veryfast"))
+			val quality = settings.quality.coerceIn(0, 51)
+			addAll(listOf("-crf", "$quality", "-preset", "veryfast"))
 			if (targetBitrate != null) {
 				val maximum = targetBitrate.toString()
 				val buffer = (targetBitrate.coerceAtMost(Long.MAX_VALUE / 2) * 2).toString()
