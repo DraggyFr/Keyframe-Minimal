@@ -248,7 +248,6 @@ object Export {
 			val window = Minecraft.getInstance().window
 			if (window.isFullscreen) {
 				window.toggleFullScreen()
-				window.changeFullscreen()
 			}
 		}
 	}
