@@ -209,20 +209,48 @@ object Export {
 	@JvmStatic
 	fun isFullscreenLocked(): Boolean = fullscreenLocked
 
+	@Volatile
+	private var editorFullscreenHold = false
+
 	private fun lockFullscreenForExport() {
-		val window = Minecraft.getInstance().window
+		if (fullscreenLocked) return
+		val mc = Minecraft.getInstance()
+		val window = mc.window
 		wasWindowed = !window.isFullscreen
-		if (wasWindowed) window.toggleFullScreen()
+		if (wasWindowed) {
+			window.toggleFullScreen()
+			window.changeFullscreen()
+		}
 		fullscreenLocked = true
 	}
 
+	@JvmStatic
+	fun beginEditorExportFullscreen() {
+		val mc = Minecraft.getInstance()
+		val begin = Runnable {
+			if (!fullscreenLocked) lockFullscreenForExport()
+			editorFullscreenHold = true
+		}
+		if (RenderSystem.isOnRenderThread()) begin.run() else mc.execute(begin)
+	}
+
+	@JvmStatic
+	fun endEditorExportFullscreen() {
+		editorFullscreenHold = false
+		restoreFullscreenAfterExport()
+	}
+
 	private fun restoreFullscreenAfterExport() {
+		if (editorFullscreenHold) return
 		val restoreWindowed = wasWindowed
 		wasWindowed = false
 		fullscreenLocked = false
 		if (restoreWindowed) {
 			val window = Minecraft.getInstance().window
-			if (window.isFullscreen) window.toggleFullScreen()
+			if (window.isFullscreen) {
+				window.toggleFullScreen()
+				window.changeFullscreen()
+			}
 		}
 	}
 
