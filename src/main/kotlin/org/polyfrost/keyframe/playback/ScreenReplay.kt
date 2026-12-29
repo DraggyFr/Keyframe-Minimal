@@ -640,9 +640,9 @@ object ScreenReplay : ScreenReplayCore() {
 
 	fun suppressLiveHud(): Boolean {
 		if (!Keyframe.active && !Keyframe.previewing && !Keyframe.exporting) return false
-		// Preview/export frames already contain the replayed HUD. Suppress the
-		// live HUD unconditionally so inventory, hotbar, and armor are not drawn twice.
-		if (Keyframe.previewing || Keyframe.exporting) return true
+		// Keep the live vanilla HUD visible during replay preview and export.
+		// Only suppress it while a container is being replayed, where the
+		// detached container already draws its own inventory/equipment overlay.
 		val screen = if (usesDetachedReplayScreen()) previewed else Minecraft.getInstance().gui.screen()
 		return screen is AbstractContainerScreen<*>
 	}
