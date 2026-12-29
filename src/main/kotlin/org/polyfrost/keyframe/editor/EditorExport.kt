@@ -165,6 +165,14 @@ object EditorExport {
 		return existing?.let { runCatching { Files.getFileStore(it).usableSpace }.getOrNull() } ?: Long.MAX_VALUE
 	}
 
+	@JvmStatic
+	fun onFinalFrameRendered() {
+		val active = job ?: return
+		// Earlier clips still need the editor's fullscreen capture session.
+		// Only the final clip reaching its last readback releases the lock.
+		if (active.next == active.clips.size) Export.endEditorExportFullscreen()
+	}
+
 	fun tick() {
 		val job = job ?: return
 		val mc = Minecraft.getInstance()
