@@ -1095,7 +1095,7 @@ object Export {
 			val chunk = ByteArray(WRITE_CHUNK)
 			repeat(session.outputFrames) {
 				val slot = session.queue.take()
-				val data = slot.data!!.duplicate().clear()
+				val data = slot.data!!.apply { clear() }
 				while (data.hasRemaining()) {
 					val length = minOf(chunk.size, data.remaining())
 					data.get(chunk, 0, length)
@@ -1125,58 +1125,6 @@ object Export {
 		if (process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) return process.exitValue()
 		terminateProcess(process)
 		throw IOException("ffmpeg timed out while $stage after $timeoutSeconds seconds")
-	}
-
-	private fun fitOversizedOutput(session: Session, targetVideoBps: Long, timeoutSeconds: Long): Boolean {
-		val maximumFileSizeMb = session.settings.maxFileSizeMb
-		if (maximumFileSizeMb <= 0) return true
-		val maximumFileSizeBytes = maximumFileSizeMb.toLong() * 1_000_000L
-		if (Files.size(session.muxed) <= maximumFileSizeBytes) return true
-
-		try {
-			runSizeFitPass(
-				session,
-				Ffmpeg.sizeFitCommand(session.ffmpeg, session.muxed, session.fitted, targetVideoBps, session.settings.container, quickSync = true),
-				timeoutSeconds,
-				"fitting the output with Quick Sync",
-			)
-		} catch (e: IOException) {
-			if (session.cancelled) return false
-			LOGGER.warn("[Keyframe Export] Quick Sync size-fit pass failed; falling back to libx264", e)
-			Files.deleteIfExists(session.fitted)
-			runSizeFitPass(
-				session,
-				Ffmpeg.sizeFitCommand(session.ffmpeg, session.muxed, session.fitted, targetVideoBps, session.settings.container, quickSync = false),
-				timeoutSeconds,
-				"fitting the output with libx264",
-			)
-		}
-		return synchronized(session) {
-			if (session.cancelled) false
-			else {
-				Files.move(session.fitted, session.muxed, StandardCopyOption.REPLACE_EXISTING)
-				true
-			}
-		}
-	}
-
-	private fun runSizeFitPass(session: Session, command: List<String>, timeoutSeconds: Long, stage: String) {
-		val process = synchronized(session) {
-			if (session.cancelled) null else launch(command, session.log).also { session.muxProcess = it }
-		} ?: throw IOException("export cancelled before $stage")
-		try {
-			process.outputStream.close()
-			val exit = awaitProcess(process, timeoutSeconds, stage)
-			if (session.cancelled) throw IOException("export cancelled during $stage")
-			if (exit != 0) throw IOException("ffmpeg exited with code $exit while $stage")
-			if (!Files.isRegularFile(session.fitted) || Files.size(session.fitted) <= 0L) {
-				throw IOException("ffmpeg did not create a valid size-fitted output")
-			}
-		} finally {
-			synchronized(session) {
-				if (session.muxProcess === process) session.muxProcess = null
-			}
-		}
 	}
 
 	private fun encode(session: Session) {
@@ -1224,32 +1172,6 @@ object Export {
 			if (muxExit != 0) {
 				failed(session, "ffmpeg exited with code $muxExit")
 				return
-			}
-
-			// Preserve the quality-first CQP capture. Re-encode only after muxing
-			// and only when the completed file actually exceeds the configured cap.
-			if (session.settings.maxFileSizeMb > 0 && session.settings.container != Container.WEBM) {
-				val maximumFileSizeBytes = session.settings.maxFileSizeMb.toLong() * 1_000_000L
-				val muxedBytes = Files.size(session.muxed)
-				if (muxedBytes > maximumFileSizeBytes) {
-					val durationSeconds = session.totalFrames.toDouble() / session.settings.fps
-					val estimatedAudioBytes = if (session.settings.audio) {
-						(session.settings.audioKbps.toDouble() * 1_000.0 * session.settings.audioStreams * durationSeconds / 8.0)
-							.toLong().coerceAtLeast(0L)
-					} else 0L
-					val actualAudioBytes = if (session.settings.audio) {
-						Ffmpeg.audioPacketBytes(session.ffmpeg, session.muxed) ?: estimatedAudioBytes.also {
-							LOGGER.warn("[Keyframe Export] ffprobe unavailable; estimating encoded audio size for the file-size fit")
-						}
-					} else 0L
-					val targetVideoBps = Ffmpeg.sizeFitVideoBitrate(maximumFileSizeBytes, actualAudioBytes, durationSeconds)
-					LOGGER.info(
-						"[Keyframe Export] output is {} bytes (limit {}); fitting video to {} bps with {} audio bytes",
-						muxedBytes, maximumFileSizeBytes, targetVideoBps, actualAudioBytes,
-					)
-					if (!fitOversizedOutput(session, targetVideoBps, timeoutSeconds)) return cancelFinalizing(session)
-					LOGGER.info("[Keyframe Export] size-fitted output: {} bytes", Files.size(session.muxed))
-				}
 			}
 
 			val published = synchronized(session) {
@@ -1352,7 +1274,6 @@ object Export {
 		Files.deleteIfExists(session.video)
 		Files.deleteIfExists(session.pcm)
 		Files.deleteIfExists(session.muxed)
-		Files.deleteIfExists(session.fitted)
 		Files.deleteIfExists(session.log)
 		Files.deleteIfExists(session.tempDirectory)
 	}
@@ -1478,15 +1399,13 @@ object Export {
 		val video: Path = tempDirectory.resolve("$stem.tmp.mkv")
 		val pcm: Path = tempDirectory.resolve("$stem.tmp.pcm")
 		val muxed: Path = tempDirectory.resolve("$stem.muxed.tmp")
-		val fitted: Path = tempDirectory.resolve("$stem.fitted.${settings.container.extension}")
 		val log: Path = tempDirectory.resolve("$stem.log")
 		val output: Path = settings.outputDir.resolve("$stem.${settings.container.extension}")
 
 		val pcmOut: FileChannel? = if (settings.audio) FileChannel.open(pcm, StandardOpenOption.CREATE, StandardOpenOption.WRITE) else null
 		val trackPcm: Map<String, Path> = if (settings.audio) settings.tracks.withIndex().associate { (i, track) -> track to tempDirectory.resolve("$stem.tmp.$i.pcm") } else emptyMap()
 		val trackOut: Map<String, FileChannel> = trackPcm.mapValues { FileChannel.open(it.value, StandardOpenOption.CREATE, StandardOpenOption.WRITE) }
-		val pixels = ByteArray(settings.width * settings.height * 4)
-		val frameBytes = if (nv12 != null) settings.width * settings.height * 3 / 2 else pixels.size
+		val frameBytes = if (nv12 != null) settings.width * settings.height * 3 / 2 else settings.width * settings.height * 4
 		private val videoSettings = settings.copy(blurSamples = if (gpuMotionBlur) 1 else settings.blurSamples)
 		val process = launch(Ffmpeg.videoCommand(ffmpeg, videoSettings, video, nv12 != null, totalFrames), log)
 		val idle = ArrayDeque<Readback>()

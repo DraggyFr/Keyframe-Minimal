@@ -20,7 +20,6 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
-import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 enum class Container(val extension: String, val muxer: String, val audioCodec: String) {
@@ -162,7 +161,7 @@ object Ffmpeg {
 		if (encoder.vaapi) addAll(listOf("-vf", "format=$pixelFormat,hwupload")) else addAll(listOf("-pix_fmt", pixelFormat))
 		if (encoder == VideoEncoder.QSV_H264 || encoder == VideoEncoder.QSV_HEVC) {
 			val qsvProfile = if (encoder == VideoEncoder.QSV_H264) "high" else "main"
-			addAll(listOf("-global_quality", "23", "-look_ahead", "0", "-preset", "faster", "-async_depth", "1", "-bf", "0", "-profile:v", qsvProfile))
+			addAll(listOf("-global_quality", "23", "-look_ahead", "0", "-preset", if (encoder == VideoEncoder.QSV_H264) "veryfast" else "faster", "-async_depth", "1", "-bf", "0", "-profile:v", qsvProfile))
 		}
 		addAll(listOf("-c:v", encoder.ffmpegName, "-f", "null", "-"))
 	}
@@ -170,6 +169,7 @@ object Ffmpeg {
 	private val VAAPI_DEVICE = listOf("-init_hw_device", "vaapi=va", "-filter_hw_device", "va")
 
 	private fun pixelFormat(encoder: VideoEncoder, format: ColorFormat): String = when {
+		encoder == VideoEncoder.QSV_H264 && format == ColorFormat.YUV420 -> "nv12"
 		!encoder.vaapi -> format.pixelFormat
 		format == ColorFormat.YUV420_10 -> "p010le"
 		else -> "nv12"
@@ -183,17 +183,18 @@ object Ffmpeg {
 		val motionBlur = blurFilters(settings)
 		val inputPixelFormat = if (nv12) "nv12" else "rgb0"
 		addAll(if (nv12) listOf("-pix_fmt", inputPixelFormat, "-color_range", "tv", "-colorspace", "bt709", "-i", "pipe:0") else listOf("-pix_fmt", inputPixelFormat, "-i", "pipe:0"))
-		addAll(listOf("-sws_flags", "lanczos+accurate_rnd+full_chroma_inp+full_chroma_int"))
+		addAll(listOf("-sws_flags", "fast_bilinear"))
 		addAll(listOf("-an"))
 		if (settings.blurs.isNotEmpty()) {
 			val frameFilters = motionBlur +
-				(if (nv12) emptyList() else listOf("vflip", "scale=w=iw:h=ih:flags=neighbor+full_chroma_inp+full_chroma_int:in_range=pc:out_range=tv:out_color_matrix=bt709")) +
+				(if (nv12) emptyList() else listOf("vflip")) +
 				fades + listOf("settb=1/${settings.fps}", "setpts=N")
 			addAll(listOf("-filter_complex", regionBlurGraph(settings, frameFilters), "-map", "[vout]"))
 		} else {
 			val filters = motionBlur +
-				(if (nv12) emptyList() else listOf("vflip", "scale=w=iw:h=ih:flags=neighbor+full_chroma_inp+full_chroma_int:in_range=pc:out_range=tv:out_color_matrix=bt709")) +
-				fades + listOf("settb=1/${settings.fps}", "setpts=N") + outputFormat(settings)
+				(if (nv12) emptyList() else listOf("vflip")) +
+				fades + listOf("settb=1/${settings.fps}", "setpts=N") +
+				(if (nv12 && settings.encoder == VideoEncoder.QSV_H264) emptyList() else outputFormat(settings))
 			addAll(listOf("-vf", filters.joinToString(",")))
 		}
 		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}"))
@@ -268,94 +269,21 @@ object Ffmpeg {
 	}
 
 
-	internal fun sizeFitVideoBitrate(maximumFileSizeBytes: Long, actualAudioBytes: Long, durationSeconds: Double): Long {
-		if (!durationSeconds.isFinite() || durationSeconds <= 0.0) return 300_000L
-		return (((maximumFileSizeBytes.toDouble() * 0.985 - actualAudioBytes.coerceAtLeast(0).toDouble()) * 8.0) / durationSeconds)
-			.toLong().coerceAtLeast(300_000L)
-	}
 
-	internal fun audioPacketBytes(ffmpeg: Path, input: Path): Long? {
-		val probeName = if (File.separatorChar == '\\') "ffprobe.exe" else "ffprobe"
-		val probe = ffmpeg.toAbsolutePath().parent?.resolve(probeName)
-			?.takeIf { Files.isRegularFile(it) && Files.isExecutable(it) }
-			?: onPath(System.getenv("PATH").orEmpty(), probeName)
-			?: return null
-
-		return try {
-			val process = ProcessBuilder(
-				probe.toString(), "-v", "error", "-select_streams", "a",
-				"-show_packets", "-show_entries", "packet=size", "-of", "csv=p=0", input.toString(),
-			).redirectErrorStream(true).start()
-			var packetBytes = 0L
-			val outputReader = thread(name = "Keyframe ffprobe output", isDaemon = true) {
-				try {
-					process.inputStream.bufferedReader().useLines { lines ->
-						lines.forEach { line ->
-							val size = line.trim().toLongOrNull() ?: return@forEach
-							packetBytes = if (Long.MAX_VALUE - packetBytes < size) Long.MAX_VALUE else packetBytes + size
-						}
-					}
-				} catch (_: IOException) {
-					// Closing the stream after a timeout is an expected drain exit.
-				}
-			}
-			try {
-				process.outputStream.close()
-				if (!process.waitFor(3, TimeUnit.SECONDS)) {
-					process.destroyForcibly()
-					runCatching { process.waitFor(1, TimeUnit.SECONDS) }
-					null
-				} else {
-					outputReader.join(1_000)
-					if (outputReader.isAlive) null else if (process.exitValue() == 0) packetBytes else null
-				}
-			} finally {
-				runCatching { process.outputStream.close() }
-				runCatching { process.inputStream.close() }
-				runCatching { process.errorStream.close() }
-				if (process.isAlive) {
-					process.destroyForcibly()
-					runCatching { process.waitFor(1, TimeUnit.SECONDS) }
-				}
-				if (outputReader.isAlive) {
-					outputReader.interrupt()
-					runCatching { outputReader.join(250) }
-				}
-			}
-		} catch (e: InterruptedException) {
-			Thread.currentThread().interrupt()
-			null
-		} catch (_: Exception) {
-			null
-		}
-	}
-
-	internal fun sizeFitCommand(
-		ffmpeg: Path,
-		input: Path,
-		output: Path,
-		targetVideoBps: Long,
-		container: Container,
-		quickSync: Boolean,
-	): List<String> = buildList {
-		addAll(listOf(ffmpeg.toString(), "-nostdin", "-hide_banner", "-loglevel", "warning", "-y", "-i", input.toString()))
-		addAll(listOf("-map", "0", "-map_metadata", "0", "-map_chapters", "0"))
-		addAll(listOf("-c:v", if (quickSync) "h264_qsv" else "libx264"))
-		if (quickSync) {
-			// Keep the HD 520 size-fit pass on the same simple Quick Sync path
-			// that the initial encode supports; avoid profile/async flags that
-			// can make QSV reject an otherwise decodable muxed input.
-			addAll(listOf("-preset", "veryfast", "-look_ahead", "0"))
-		} else {
-			// This is only a last-resort size-fit path: finish quickly rather
-			// than spending minutes re-encoding the whole replay on the CPU.
-			addAll(listOf("-profile:v", "high", "-preset", "ultrafast"))
-		}
-		val bitrate = targetVideoBps.coerceAtLeast(300_000L).toString()
-		addAll(listOf("-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bitrate, "-c:a", "copy"))
-		addAll(listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"))
-		if (container == Container.MP4 || container == Container.MOV) addAll(listOf("-movflags", "+faststart"))
-		addAll(listOf("-f", container.muxer, output.toString()))
+	/**
+	 * Approximate the QP floor needed to fit the configured size budget in one CQP pass.
+	 * QP rises by roughly six for each halving of the target bitrate. The 0.08
+	 * bits-per-pixel-per-frame reference is deliberately conservative; complex
+	 * footage can still exceed the cap because CQP has no hard bitrate ceiling.
+	 */
+	internal fun minAllowedQuality(settings: ExportSettings, durationSeconds: Double): Int {
+		val targetBitrate = sizeLimitedVideoBitrate(settings, durationSeconds) ?: return 1
+		val pixelRate = settings.width.toDouble() * settings.height.toDouble() * settings.fps
+		if (!pixelRate.isFinite() || pixelRate <= 0.0) return 1
+		val referenceBitrate = pixelRate * 0.08
+		if (targetBitrate.toDouble() >= referenceBitrate) return 1
+		val qpSteps = kotlin.math.ceil(6.0 * kotlin.math.ln(referenceBitrate / targetBitrate.toDouble()) / kotlin.math.ln(2.0)).toInt()
+		return (23 + qpSteps).coerceIn(1, 51)
 	}
 
 	private fun encodeArgs(settings: ExportSettings, durationSeconds: Double = 0.0): List<String> = buildList {
@@ -376,7 +304,8 @@ object Ffmpeg {
 			// Keep the initial Skylake encode in pure CQP. The custom file-size
 			// limit is enforced only after muxing, if the completed file is too large.
 			val userQuality = settings.quality.coerceIn(1, 51)
-			addAll(listOf("-global_quality", "$userQuality", "-look_ahead", "0"))
+			val effectiveQuality = maxOf(userQuality, minAllowedQuality(settings, durationSeconds)).coerceIn(1, 51)
+			addAll(listOf("-global_quality", "$effectiveQuality", "-look_ahead", "0", "-preset", "veryfast"))
 		} else if (qsv && targetBitrate != null) {
 			// Preserve the existing size-limited QVBR behaviour for QSV HEVC.
 			addAll(listOf("-global_quality", "${settings.quality.coerceIn(1, 51)}"))
@@ -403,7 +332,7 @@ object Ffmpeg {
 			if (settings.encoder.vaapi) addAll(listOf("-rc_mode", "VBR"))
 		}
 		// Skylake HD 520 QSV supports global-quality CQP; never select ICQ.
-		if (qsv) addAll(listOf("-preset", "faster", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
+		if (qsv && !qsvH264) addAll(listOf("-preset", "faster", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
 		// H.264 uses High; HEVC's corresponding widely-supported profile is Main.
 		val profile = when (settings.encoder) {
 			VideoEncoder.X264, VideoEncoder.QSV_H264, VideoEncoder.NVENC_H264, VideoEncoder.AMF_H264, VideoEncoder.VAAPI_H264, VideoEncoder.VIDEOTOOLBOX_H264 -> "high"
