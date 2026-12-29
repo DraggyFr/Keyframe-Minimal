@@ -628,11 +628,9 @@ object Export {
 			if (this.session === session) refreshStatus(session)
 			return
 		}
-		if (worldTransferInProgress) {
-			session.waiting = true
-			return
-		}
-		advance(session)
+		// A transfer still consumes the replay timeline. Reuse the current
+		// render surface as a valid frame and write silence for its audio span.
+		advance(session, transferring = worldTransferInProgress)
 		if (this.session === session) refreshStatus(session)
 	}
 
@@ -648,12 +646,13 @@ object Export {
 		}
 	}
 
-	private fun advance(session: Session) {
+	private fun advance(session: Session, transferring: Boolean = false) {
 		session.waiting = false
 		if (session.frame < 0) {
 			session.lastReady = System.nanoTime()
 		} else {
-			val ready = session.readyBefore && ready()
+			// Never wait for chunks while the client is intentionally between worlds.
+			val ready = transferring || (session.readyBefore && ready())
 			if (!ready && !waitedOut(session)) {
 				session.waiting = true
 				return
@@ -661,6 +660,7 @@ object Export {
 
 			try {
 				val captured = when {
+					transferring -> capture(session)
 					session.overlayCaptureAttempted -> session.overlayCaptureSucceeded
 					// The editor is rendered after this hook. Never fall back to a
 					// post-screen framebuffer that may contain ExportStatusPanel.
@@ -690,9 +690,15 @@ object Export {
 		if (session.settings.audio) {
 			try {
 				val samples = audioSamples(session.frame.toLong(), session.settings.renderFps)
-				AudioCapture.render(samples, session.pcmOut.takeIf { session.frame >= 0 && !session.settings.muteGameAudio })
-				if (session.frame >= 0 && session.settings.muteGameAudio) writeSilence(session.pcmOut, samples)
-				Voice.render(samples, session.trackOut.takeIf { session.frame >= 0 })
+				if (transferring && session.frame >= 0) {
+					// Keep audio streams aligned without sampling stale world audio.
+					writeSilence(session.pcmOut, samples)
+					session.trackOut.values.forEach { writeSilence(it, samples) }
+				} else {
+					AudioCapture.render(samples, session.pcmOut.takeIf { session.frame >= 0 && !session.settings.muteGameAudio })
+					if (session.frame >= 0 && session.settings.muteGameAudio) writeSilence(session.pcmOut, samples)
+					Voice.render(samples, session.trackOut.takeIf { session.frame >= 0 })
+				}
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
 				return
@@ -1151,6 +1157,7 @@ object Export {
 			val videoExit = awaitProcess(session.process, timeoutSeconds, "encoding video")
 			if (session.cancelled) return cancelFinalizing(session)
 			if (videoExit != 0) {
+				logFfmpegFailure(session, "video encoding", videoExit)
 				failed(session, "ffmpeg exited with code $videoExit")
 				return
 			}
@@ -1168,6 +1175,7 @@ object Export {
 			session.muxProcess = null
 			if (session.cancelled) return cancelFinalizing(session)
 			if (muxExit != 0) {
+				logFfmpegFailure(session, "MP4 muxing", muxExit)
 				failed(session, "ffmpeg exited with code $muxExit")
 				return
 			}
@@ -1218,6 +1226,12 @@ object Export {
 			if (session.writer.isAlive) runCatching { session.writer.join(2_000) }
 			failed(session, reason)
 		}
+	}
+
+	private fun logFfmpegFailure(session: Session, stage: String, exitCode: Int) {
+		val output = runCatching { Files.readString(session.log, StandardCharsets.ISO_8859_1) }
+			.getOrDefault("<FFmpeg log could not be read>")
+		LOGGER.error("FFmpeg failed during {} (exit code {}). Full stderr/output follows:\n{}", stage, exitCode, output)
 	}
 
 	private fun failed(session: Session, reason: String) {
