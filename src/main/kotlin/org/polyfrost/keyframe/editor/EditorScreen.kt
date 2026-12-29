@@ -239,6 +239,13 @@ internal fun <T> panelMotion(threshold: T? = null): FiniteAnimationSpec<T> =
 class EditorScreen(internal val importRendering: Boolean = false) : ComposeScreen(if (importRendering) RenderMode.CONTINUOUS else RenderMode.ON_DEMAND) {
 	private var backdrop = Color.Transparent
 
+	// GLFW can briefly report a zero-sized framebuffer while minimizing or
+	// switching fullscreen modes. Compose constraints also cannot represent
+	// dimensions above 262143, so keep the screen's transient bounds valid.
+	override fun resize(client: Minecraft, width: Int, height: Int) {
+		super.resize(client, width.coerceIn(1, 200000), height.coerceIn(1, 200000))
+	}
+
 	@Composable
 	override fun compose() {
 		ProvideOneConfigTheme {
@@ -800,10 +807,15 @@ private fun recordingDetail(info: RecordingInfo): String {
 internal fun PreviewArea(modifier: Modifier = Modifier) {
 	val theme = OneConfigTheme.current
 	val window = LocalWindowInfo.current.containerSize
-	val crop = previewCrop(window.width.toFloat() / maxOf(window.height, 1), Editor.exportWidth.toFloat() / Editor.exportHeight)
+	val safeWindowWidth = window.width.coerceIn(1, 200000)
+	val safeWindowHeight = window.height.coerceIn(1, 200000)
+	val crop = previewCrop(
+		safeWindowWidth.toFloat() / safeWindowHeight,
+		Editor.exportWidth.coerceAtLeast(1).toFloat() / Editor.exportHeight.coerceAtLeast(1),
+	)
 	BoxWithConstraints(modifier) {
-		val frameWidth = minOf(maxWidth, maxHeight * crop.aspect)
-		val frameHeight = frameWidth / crop.aspect
+		val frameWidth = minOf(maxWidth, maxHeight * crop.aspect).coerceIn(1.dp, 200000.dp)
+		val frameHeight = (frameWidth / crop.aspect).coerceIn(1.dp, 200000.dp)
 		val left = (maxWidth - frameWidth) / 2
 		val top = (maxHeight - frameHeight) / 2
 		val surround = theme.pageBackground
