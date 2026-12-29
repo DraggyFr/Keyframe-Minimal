@@ -826,7 +826,7 @@ object Export {
 		try {
 			val target = mc.gameRenderer.mainRenderTarget().colorTexture!!
 			renderTargetsOverridden = target.getWidth(0) != settings.width || target.getHeight(0) != settings.height
-			resizeRenderTargets(settings.width, settings.height)
+			if (renderTargetsOverridden) resizeRenderTargets(settings.width, settings.height)
 			repeat(READBACK_SLOTS) {
 				session.slots += Readback(GlDevice.createBuffer(
 					{ "Keyframe readback" },

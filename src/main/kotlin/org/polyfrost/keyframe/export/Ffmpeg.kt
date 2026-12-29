@@ -192,7 +192,7 @@ object Ffmpeg {
 		}
 		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}"))
 		addAll(encodeArgs(settings, if (totalFrames > 0) totalFrames.toDouble() / settings.fps else 0.0))
-		addAll(listOf("-fps_mode", "cfr", "-r", "${settings.fps}"))
+		addAll(listOf("-fps_mode", "cfr", "-r", "${settings.fps}", "-flush_packets", "1"))
 		if (totalFrames > 0) addAll(listOf("-frames:v", "$totalFrames"))
 		addAll(listOf("-f", "matroska", output.toString()))
 	}
