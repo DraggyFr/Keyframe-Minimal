@@ -367,8 +367,14 @@ object Export {
 		val mc = Minecraft.getInstance()
 		val window = mc.window
 		val screen = mc.screen
-		if (screen is EditorScreen && (screen.width != window.guiScaledWidth || screen.height != window.guiScaledHeight)) {
-			screen.resize(mc, window.guiScaledWidth, window.guiScaledHeight)
+		val scaledWidth = window.guiScaledWidth
+		val scaledHeight = window.guiScaledHeight
+		// A minimized/fullscreen transition can expose zero-sized scaled bounds.
+		// Wait for GLFW's next valid framebuffer callback instead of resizing
+		// the Compose scene with transient dimensions.
+		if (scaledWidth <= 0 || scaledHeight <= 0) return
+		if (screen is EditorScreen && (screen.width != scaledWidth || screen.height != scaledHeight)) {
+			screen.resize(mc, scaledWidth.coerceIn(1, 200000), scaledHeight.coerceIn(1, 200000))
 		}
 	}
 
