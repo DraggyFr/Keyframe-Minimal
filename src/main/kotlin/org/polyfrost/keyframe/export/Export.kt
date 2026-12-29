@@ -1129,7 +1129,8 @@ object Export {
 			val chunk = ByteArray(WRITE_CHUNK)
 			repeat(session.outputFrames) {
 				val slot = session.queue.take()
-				val data = slot.data!!.duplicate().clear()
+				// The mapped view is exclusively owned by this writer until it is queued for reclaim.
+				val data = slot.data!!.clear()
 				while (data.hasRemaining()) {
 					val length = minOf(chunk.size, data.remaining())
 					data.get(chunk, 0, length)
