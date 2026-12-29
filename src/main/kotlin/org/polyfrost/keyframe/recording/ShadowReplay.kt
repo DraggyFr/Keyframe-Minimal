@@ -213,8 +213,8 @@ object ShadowReplay {
 	}
 
 	internal fun offer(kind: HighlightKind, clip: Clip) {
-		// Keep detected highlights automatically; never interrupt live gameplay with a prompt.
-		Recorder.requestClip(clip.start, clip.end)
+		// Automatic event highlights are intentionally disabled. Clips are
+		// created only by an explicit manual save keybind.
 	}
 
 	fun acceptOffer() = Unit
