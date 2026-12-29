@@ -131,6 +131,7 @@ import org.polyfrost.keyframe.export.PreviewFrame
 import org.polyfrost.keyframe.export.PreviewTexture
 import org.polyfrost.keyframe.playback.FlyInput
 import org.polyfrost.keyframe.playback.FreeCamera
+import org.polyfrost.keyframe.playback.ScreenReplay
 import org.polyfrost.keyframe.recording.RecordingInfo
 import org.polyfrost.keyframe.recording.Recorder
 import org.polyfrost.keyframe.recording.Thumbnail
@@ -279,7 +280,8 @@ class EditorScreen(internal val importRendering: Boolean = false) : ComposeScree
 	override fun renderBackground(ctx: GuiGraphics, mouseX: Int, mouseY: Int, tickDelta: Float) {
 		//? if <1.21.11 {
 		ctx.flush()
-		PreviewTexture.capture()
+		// Keep the viewport on its black placeholder until replay rendering is ready.
+		if (ScreenReplay.suppressPreviewGui()) PreviewTexture.clear() else PreviewTexture.capture()
 		//?}
 		super.renderBackground(ctx, mouseX, mouseY, tickDelta)
 	//?}
