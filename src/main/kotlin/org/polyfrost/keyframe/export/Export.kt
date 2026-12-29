@@ -15,7 +15,6 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import com.mojang.blaze3d.platform.Window
-import org.polyfrost.keyframe.mixin.WindowAccessor
 import net.minecraft.util.TimeSource
 import net.minecraft.Util
 //? if >=1.21.11 <26.4 {
@@ -203,8 +202,6 @@ object Export {
 	@JvmStatic
 	fun isExportRenderPassActive(): Boolean = exportRenderPassActive
 
-	private fun windowAccessor(window: Window): WindowAccessor = window as WindowAccessor
-
 	private fun calculateWindowScale(window: Any, mc: Minecraft) {
 		val method = window.javaClass.getDeclaredMethod("calculateScale", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
 		method.isAccessible = true
@@ -227,30 +224,30 @@ object Export {
 		val window = mc.window
 		val target = mc.gameRenderer.mainRenderTarget().colorTexture!!
 		val state = ExportRenderPassState(
-			windowAccessor(window).keyframeGetWidth(),
-			windowAccessor(window).keyframeGetHeight(),
-			windowAccessor(window).keyframeGetGuiScaledWidth(),
-			windowAccessor(window).keyframeGetGuiScaledHeight(),
-			windowAccessor(window).keyframeGetGuiScale(),
+			window.width,
+			window.height,
+			window.guiScaledWidth,
+			window.guiScaledHeight,
+			window.guiScale,
 			target.getWidth(0),
 			target.getHeight(0),
 		)
 		exportRenderPassState = state
 		exportRenderPassActive = true
 		try {
-			windowAccessor(window).keyframeSetWidth(active.settings.width)
-			windowAccessor(window).keyframeSetHeight(active.settings.height)
+			window.width = active.settings.width
+			window.height = active.settings.height
 			calculateWindowScale(window, mc)
 			resizeRenderTargets(active.settings.width, active.settings.height)
 			resizeGameRenderer(mc, active.settings.width, active.settings.height)
 		} catch (failure: Throwable) {
 			exportRenderPassActive = false
 			exportRenderPassState = null
-			windowAccessor(window).keyframeSetWidth(state.width)
-			windowAccessor(window).keyframeSetHeight(state.height)
-			windowAccessor(window).keyframeSetGuiScaledWidth(state.guiWidth)
-			windowAccessor(window).keyframeSetGuiScaledHeight(state.guiHeight)
-			windowAccessor(window).keyframeSetGuiScale(state.guiScale)
+			window.width = state.width
+			window.height = state.height
+			window.guiScaledWidth = state.guiWidth
+			window.guiScaledHeight = state.guiHeight
+			window.guiScale = state.guiScale
 			throw failure
 		}
 	}
@@ -269,14 +266,14 @@ object Export {
 		exportRenderPassState = null
 		// A resize callback may have arrived while export dimensions were active.
 		window.refreshFramebufferSize()
-		val liveWidth = windowAccessor(window).keyframeGetWidth()
-		val liveHeight = windowAccessor(window).keyframeGetHeight()
+		val liveWidth = window.width
+		val liveHeight = window.height
 		if (liveWidth > 0 && liveHeight > 0) {
 			resizeRenderTargets(liveWidth, liveHeight)
 			if (liveWidth == state.width && liveHeight == state.height) {
-				windowAccessor(window).keyframeSetGuiScaledWidth(state.guiWidth)
-				windowAccessor(window).keyframeSetGuiScaledHeight(state.guiHeight)
-				windowAccessor(window).keyframeSetGuiScale(state.guiScale)
+				window.guiScaledWidth = state.guiWidth
+				window.guiScaledHeight = state.guiHeight
+				window.guiScale = state.guiScale
 			} else {
 				calculateWindowScale(window, mc)
 			}
