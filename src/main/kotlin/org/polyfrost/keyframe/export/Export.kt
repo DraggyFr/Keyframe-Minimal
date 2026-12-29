@@ -22,6 +22,7 @@ import net.minecraft.Util
 *///?}
 import org.polyfrost.keyframe.KeyframeConfig
 import org.polyfrost.keyframe.editor.EditorScreen
+import org.polyfrost.keyframe.editor.EditorExport
 import org.polyfrost.keyframe.compat.FENCE_NO_TIMEOUT
 import org.polyfrost.keyframe.compat.backBufferProblem
 import org.polyfrost.keyframe.compat.maxTextureSize
@@ -1035,6 +1036,12 @@ object Export {
 			session.inFlight.removeFirst()
 			session.queue.add(slot)
 			session.captured++
+			if (session.captured >= session.outputFrames) {
+				// Release the window lock as soon as the last rendered frame is
+				// read back, not after FFmpeg's video encode/mux finalization.
+				if (editorFullscreenHold) EditorExport.onFinalFrameRendered()
+				else restoreFullscreenAfterExport()
+			}
 			session.readbackNanos += System.nanoTime() - start
 		}
 	}
