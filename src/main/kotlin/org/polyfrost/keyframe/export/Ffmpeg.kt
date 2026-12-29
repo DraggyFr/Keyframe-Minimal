@@ -268,7 +268,6 @@ object Ffmpeg {
 				VideoEncoder.X264 -> addAll(listOf(
 					"-crf", "${settings.quality}",
 					"-preset", "veryfast",
-					"-pix_fmt", "yuv420p",
 				))
 				VideoEncoder.QSV_H264, VideoEncoder.QSV_HEVC -> addAll(listOf(
 					"-q:v", "${settings.quality}",
@@ -280,7 +279,6 @@ object Ffmpeg {
 			}
 		} else {
 			addAll(listOf("-b:v", "${targetKbps}k", "-maxrate", "${(targetKbps * 1.15).toInt()}k", "-bufsize", "${(targetKbps * 2).toInt()}k"))
-			if (settings.encoder == VideoEncoder.X264) addAll(listOf("-pix_fmt", "yuv420p"))
 			when (settings.encoder) {
 				VideoEncoder.NVENC_H264, VideoEncoder.NVENC_HEVC, VideoEncoder.NVENC_AV1 -> addAll(listOf("-rc", "vbr"))
 				VideoEncoder.AMF_H264, VideoEncoder.AMF_HEVC -> addAll(listOf("-rc", "vbr_peak"))
@@ -299,8 +297,6 @@ object Ffmpeg {
 		addAll(splitArgs(settings.extraArgs))
 		// Keep the codec profile authoritative after any optional custom arguments.
 		if (profile != null) addAll(listOf("-profile:v", profile))
-		// libx264 always receives a software-compatible 8-bit 4:2:0 output format.
-		if (settings.encoder == VideoEncoder.X264) addAll(listOf("-pix_fmt", "yuv420p"))
 	}
 	internal fun videoFades(settings: ExportSettings, totalFrames: Int): List<String> {
 		val fadeIn = fadeFrames(settings.fadeIn, settings.fps, totalFrames)
