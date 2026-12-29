@@ -718,6 +718,10 @@ object Export {
 				GlDevice.createCommandEncoder().submit()
 				session.finishingReadbacks = true
 				session.ticking = true
+				// Finalize immediately from this last render callback. Waiting for
+				// another beginFrame/endFrame leaves exports stranded at 100% when
+				// the window is minimized or loses focus.
+				finishReadbacks(session)
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
 			}
