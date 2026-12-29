@@ -1233,7 +1233,14 @@ object Export {
 			val durationEnd = if (session.captureFinishedNanos > 0L) session.captureFinishedNanos else System.nanoTime()
 			val duration = ((durationEnd - session.firstCapture).coerceAtLeast(1L)).toDouble() / NANOS_PER_SECOND
 			lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.totalFrames, session.frozenFps.takeIf { it > 0.0 } ?: session.totalFrames / duration, 0, "Export Complete", false, true)
-			deleteTemps(session)
+			// Publish completion as soon as the final MP4 is in place. Temporary
+			// audio/video/log cleanup remains on this worker and cannot delay the UI.
+			busy = false
+			finalizingSession = null
+			child = null
+			closeControls()
+			runCatching { deleteTemps(session) }
+				.onFailure { LOGGER.warn("Could not remove all temporary export files", it) }
 			val seconds = (session.endTime - session.startTime) / NANOS_PER_SECOND.toDouble()
 			LOGGER.info(
 				"Rendered {} frames in {} s, {} fps: readback {} ms, ffmpeg wait {} ms per frame",
@@ -1243,10 +1250,6 @@ object Export {
 				"%.1f".format(session.totalReadbackNanos / 1e6 / session.totalFrames),
 				"%.1f".format(session.totalFfmpegNanos / 1e6 / session.totalFrames),
 			)
-			busy = false
-			finalizingSession = null
-			child = null
-			closeControls()
 			LOGGER.info("Exported {}", session.output.fileName)
 		} catch (e: IOException) {
 			val process = session.muxProcess ?: session.process
