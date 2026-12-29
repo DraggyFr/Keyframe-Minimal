@@ -251,8 +251,12 @@ object Ffmpeg {
 		return listOf("tmix=frames=$blended", "select=not(mod(n+1\\,$samples))", "setpts=N/${settings.fps}/TB")
 	}
 
-	private fun outputFormat(settings: ExportSettings): List<String> =
-		listOfNotNull("format=${pixelFormat(settings.encoder, settings.colorFormat)}", "hwupload".takeIf { settings.encoder.vaapi })
+	private fun outputFormat(settings: ExportSettings): List<String> = buildList {
+		// Sharpen luma only to preserve thin UI/crosshair edges in 4:2:0 output.
+		if (settings.colorFormat == ColorFormat.YUV420) add("unsharp=3:3:0.35:3:3:0.0")
+		add("format=${pixelFormat(settings.encoder, settings.colorFormat)}")
+		if (settings.encoder.vaapi) add("hwupload")
+	}
 
 	internal fun sizeLimitedVideoBitrate(settings: ExportSettings, durationSeconds: Double): Long? {
 		if (settings.maxFileSizeMb <= 0 || !durationSeconds.isFinite() || durationSeconds <= 0.0) return null
@@ -291,8 +295,15 @@ object Ffmpeg {
 		val qsv = settings.encoder == VideoEncoder.QSV_H264 || settings.encoder == VideoEncoder.QSV_HEVC
 		val qsvH264 = settings.encoder == VideoEncoder.QSV_H264
 		val h264QualityEncoder = settings.encoder == VideoEncoder.X264 || qsvH264
-		val gop = if (qsvH264) keyframeGap(settings.keyframeInterval, settings.fps)
-			else if (h264QualityEncoder) settings.fps else keyframeGap(settings.keyframeInterval, settings.fps)
+		val smallerSize = settings.compressionMode == CompressionMode.SMALLER_SIZE
+		val doubledGop = (settings.fps.toLong() * 2L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+		val gop = when {
+			qsvH264 && smallerSize -> doubledGop
+			qsvH264 -> keyframeGap(settings.keyframeInterval, settings.fps)
+			settings.encoder == VideoEncoder.X264 && smallerSize -> doubledGop
+			h264QualityEncoder -> settings.fps
+			else -> keyframeGap(settings.keyframeInterval, settings.fps)
+		}
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "$gop"))
 		if (settings.encoder == VideoEncoder.X264) addAll(listOf("-bf", "2"))
 		val targetBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
@@ -321,7 +332,10 @@ object Ffmpeg {
 				addAll(listOf("-b:v", averageTarget.toString(), "-maxrate", maximum, "-bufsize", buffer))
 			}
 			// Restore the sharper, supported Skylake settings used by the earlier build.
-			addAll(listOf("-preset", "faster", "-async_depth", "1", "-bf", "0"))
+			addAll(listOf(
+				"-preset", if (smallerSize) "balanced" else "faster",
+				"-async_depth", "1", "-bf", if (smallerSize) "2" else "0",
+			))
 		} else if (qsv && targetBitrate != null) {
 			// Preserve the existing size-limited QVBR behaviour for QSV HEVC.
 			addAll(listOf("-global_quality", "${settings.quality.coerceIn(1, 51)}"))
@@ -399,13 +413,22 @@ object Ffmpeg {
 			// QVBR, preserving the user's quantizer instead of collapsing to CBR/ICQ.
 			val quality = settings.qsvQuality()
 			val average = (safeBitrate.toDouble() * 0.97).toLong().coerceIn(1L, safeBitrate - 1L)
-			addAll(listOf("-global_quality", "$quality", "-look_ahead", "0", "-preset", "faster", "-async_depth", "1", "-bf", "0"))
+			val smallerSizeH264 = settings.compressionMode == CompressionMode.SMALLER_SIZE && settings.encoder == VideoEncoder.QSV_H264
+			val gop = if (smallerSizeH264) (settings.fps.toLong() * 2L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else keyframeGap(settings.keyframeInterval, settings.fps)
+			addAll(listOf(
+				"-global_quality", "$quality", "-look_ahead", "0",
+				"-preset", if (smallerSizeH264) "balanced" else "faster",
+				"-async_depth", "1", "-bf", if (smallerSizeH264) "2" else "0",
+			))
 			val profile = if (settings.encoder == VideoEncoder.QSV_H264) "high" else "main"
-			addAll(listOf("-profile:v", profile, "-g", "${keyframeGap(settings.keyframeInterval, settings.fps)}"))
+			addAll(listOf("-profile:v", profile, "-g", "$gop"))
 			addAll(listOf("-b:v", average.toString(), "-maxrate", maximum, "-bufsize", buffer))
 		} else {
 			// Keep the selected x264 CRF while using VBV only as a hard rate ceiling.
 			addAll(listOf("-profile:v", "high", "-preset", "ultrafast", "-crf", "${settings.quality.coerceIn(0, 51)}"))
+			if (settings.compressionMode == CompressionMode.SMALLER_SIZE && settings.encoder in setOf(VideoEncoder.QSV_H264, VideoEncoder.X264)) {
+				addAll(listOf("-bf", "2", "-g", "${(settings.fps.toLong() * 2L).coerceAtMost(Int.MAX_VALUE.toLong())}"))
+			}
 			addAll(listOf("-maxrate", maximum, "-bufsize", buffer))
 		}
 		addAll(listOf("-c:a", "copy"))
@@ -428,7 +451,11 @@ object Ffmpeg {
 			repeat(tracks.size + 2) { addAll(listOf("-map", "[a$it]")) }
 		}
 		addAll(listOf("-c:v", "copy"))
-		if (pcm != null) addAll(listOf("-c:a", settings.container.audioCodec, "-b:a", "${settings.audioKbps}k"))
+		if (pcm != null) {
+			addAll(listOf("-c:a", settings.container.audioCodec))
+			if (settings.container.audioCodec == "aac") addAll(listOf("-aac_coder", "fast"))
+			addAll(listOf("-b:a", "${settings.audioKbps}k"))
+		}
 		if (pcm != null) addAll(audioTitleArgs(settings))
 		addAll(containerArgs(settings, output))
 	}

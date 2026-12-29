@@ -255,7 +255,7 @@ object EditorExport {
 				this.job = null
 				finishing = false
 				finalStatus = EditorExportStatus(1f, expectedFrames(job), expectedFrames(job), 0.0, 0, "Export Complete", true)
-				clean(job, preserve = output)
+				thread(name = "Keyframe Export Cleanup", isDaemon = true) { runCatching { clean(job, preserve = output) } }
 				mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
 				Editor.returnFromExport()
 				Export.endEditorExportFullscreen()
@@ -278,7 +278,7 @@ object EditorExport {
 			} catch (e: IOException) {
 				e.message ?: e.toString()
 			}
-			if (failure == null) clean(job, preserve = output) else LOGGER.warn(hideHome("Could not join the parts in ${job.parts}: $failure"))
+			if (failure != null) LOGGER.warn(hideHome("Could not join the parts in ${job.parts}: $failure"))
 			mc.execute {
 				if (this.job !== job) return@execute
 				this.job = null
@@ -286,6 +286,7 @@ object EditorExport {
 						if (failure == null) {
 					val total = expectedFrames(job)
 					finalStatus = EditorExportStatus(1f, total, total, 0.0, 0, "Export Complete", true)
+					thread(name = "Keyframe Export Cleanup", isDaemon = true) { runCatching { clean(job, preserve = output) } }
 					mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
 				} else {
 					finalStatus = EditorExportStatus(0f, 0, expectedFrames(job), 0.0, null, "Export Failed", true)

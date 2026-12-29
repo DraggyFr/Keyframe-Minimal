@@ -8,6 +8,7 @@ import org.polyfrost.keyframe.editor.clampFrameRate
 import org.polyfrost.keyframe.editor.settingsVersion
 import org.polyfrost.keyframe.export.ColorFormat
 import org.polyfrost.keyframe.export.Container
+import org.polyfrost.keyframe.export.CompressionMode
 import org.polyfrost.keyframe.export.ExportSettings
 import org.polyfrost.keyframe.export.SizeTarget
 import org.polyfrost.keyframe.export.VideoEncoder
@@ -54,6 +55,9 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 
 	@NumberOption(title = "Keyframe interval", description = "Longest gap between keyframes. Lower seeks faster, higher makes smaller files", unit = "s", min = 0.1f, max = 60f, category = "Export")
 	var keyframeInterval = 2f
+
+	@Dropdown(title = "Compression mode", description = "Quality keeps Quick Sync latency low; Smaller Size enables bidirectional prediction and longer keyframe intervals", options = ["Quality", "Smaller Size"], category = "Export")
+	var compressionMode = CompressionMode.QUALITY
 
 	@Switch(title = "Pick encoder automatically", description = "Uses the fastest encoder that works on this PC with the chosen file type and color format", category = "Export")
 	var autoEncoder = true
@@ -215,7 +219,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 		addCallback<Int>("maxFileSizeMb") { pickEncoder(); false }
 		listOf(
 			"width", "height", "fps", "keyframeInterval", "autoEncoder", "encoder", "quality", "colorFormat", "container", "sizeTarget",
-			"motionBlur", "blurSamples", "shutterAngle", "outputFolder", "maxFileSizeMb", "audio", "hud", "hand", "normalizeGuiScale",
+			"motionBlur", "blurSamples", "shutterAngle", "outputFolder", "maxFileSizeMb", "compressionMode", "audio", "hud", "hand", "normalizeGuiScale",
 			"extraArgs", "ffmpegPath",
 			"freeCameraCollision",
 			"acceptHighlightKey", "declineHighlightKey", "afterHighlight", "clipCombos", "comboHits", "clipKills", "clipBeds",
@@ -281,6 +285,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 			blurSamples = if (motionBlur) Math.clamp(blurSamples.toLong(), 2, 32) else 1,
 			shutter = Math.clamp(shutterAngle.toLong(), 15, 360) / 360f,
 			maxFileSizeMb = Math.clamp(maxFileSizeMb.toLong(), 0, 4096).toInt(),
+			compressionMode = compressionMode,
 		)
 	}
 }

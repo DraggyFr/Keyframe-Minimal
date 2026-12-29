@@ -46,14 +46,20 @@ data class ExportSettings(
 	val quietLeadIn: Boolean = true,
 	val maxFileSizeMb: Int = 0,
 	val muteGameAudio: Boolean = false,
+	val compressionMode: CompressionMode = CompressionMode.QUALITY,
 ) {
 	val renderFps: Int get() = fps * blurSamples
 
-	val audioKbps: Int get() = if (videoBitrate > 0) 128 else 192
+	val audioKbps: Int get() = 128
 
 	val audioTitles: List<String> get() = if (tracks.isEmpty()) emptyList() else listOf("Mixed", "Game") + tracks
 
 	val audioStreams: Int get() = if (audio) maxOf(1, audioTitles.size) else 0
+}
+
+enum class CompressionMode {
+	QUALITY,
+	SMALLER_SIZE,
 }
 
 enum class SizeTarget(val megabytes: Int) {

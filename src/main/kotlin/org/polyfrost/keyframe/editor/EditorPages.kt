@@ -173,7 +173,7 @@ private fun ExportStatusPanel() {
 	val accent = OneConfigTheme.accent
 	val windowSize = LocalWindowInfo.current.containerSize
 	val density = LocalDensity.current
-	val cardWidth = with(density) { (windowSize.width.toDp() - 32.dp).coerceAtMost(420.dp).coerceAtLeast(240.dp) }
+	val cardWidth = with(density) { (windowSize.width.toDp() - 32.dp).coerceAtMost(448.dp).coerceAtLeast(240.dp) }
 	val progress = current.progress.coerceIn(0f, 1f)
 	val eta = current.etaSeconds?.let { seconds ->
 		if (seconds < 60) "${seconds}s" else "${seconds / 60}m ${seconds % 60}s"
@@ -188,11 +188,11 @@ private fun ExportStatusPanel() {
 				.background(theme.componentBackground),
 		) {
 			Column(
-				Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp),
+				Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 30.dp),
 				verticalArrangement = Arrangement.spacedBy(14.dp),
 			) {
 				Row(
-					Modifier.fillMaxWidth().padding(end = if (current.complete) 26.dp else 0.dp),
+					Modifier.fillMaxWidth(),
 					verticalAlignment = Alignment.CenterVertically,
 					horizontalArrangement = Arrangement.spacedBy(12.dp),
 				) {
@@ -224,11 +224,14 @@ private fun ExportStatusPanel() {
 			if (current.complete) {
 				val closeSource = rememberInteractionSource()
 				val hovered by closeSource.collectIsHoveredAsState()
-				val closeBackground by animateColorAsState(if (hovered) Color(0xFFFF5148) else Color(0xFFE53935))
+				val closeBackground by animateColorAsState(
+					if (hovered) Color(0xFFE53935) else Color.Transparent,
+					animationSpec = tween(durationMillis = 80),
+				)
 				Box(
 					Modifier.align(Alignment.TopEnd)
-						.padding(top = 22.dp, end = 24.dp)
-						.size(18.dp)
+						.padding(top = 12.dp, end = 12.dp)
+						.size(14.dp)
 						.clip(RoundedCornerShape(4.dp))
 						.background(closeBackground)
 						.onClick(closeSource, true) { EditorExport.dismiss() },
@@ -236,7 +239,7 @@ private fun ExportStatusPanel() {
 				) {
 					Canvas(Modifier.fillMaxSize()) {
 						val inset = 4.dp.toPx()
-						val stroke = 1.75.dp.toPx()
+						val stroke = 1.4.dp.toPx()
 						drawLine(theme.textColor, Offset(inset, inset), Offset(size.width - inset, size.height - inset), strokeWidth = stroke, cap = StrokeCap.Round)
 						drawLine(theme.textColor, Offset(size.width - inset, inset), Offset(inset, size.height - inset), strokeWidth = stroke, cap = StrokeCap.Round)
 					}
