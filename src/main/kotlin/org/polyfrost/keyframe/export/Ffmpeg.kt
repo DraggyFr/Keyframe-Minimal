@@ -171,7 +171,7 @@ object Ffmpeg {
 	}
 
 	fun videoCommand(ffmpeg: Path, settings: ExportSettings, output: Path, nv12: Boolean = false, totalFrames: Int = 0): List<String> = buildList {
-		addAll(listOf(ffmpeg.toString(), "-hide_banner", "-loglevel", "warning", "-y"))
+		addAll(listOf(ffmpeg.toString(), "-nostdin", "-hide_banner", "-loglevel", "warning", "-y"))
 		if (settings.encoder.vaapi) addAll(VAAPI_DEVICE)
 		addAll(listOf("-f", "rawvideo", "-s", "${settings.width}x${settings.height}", "-r", "${settings.renderFps}"))
 		val fades = videoFades(settings, totalFrames)
@@ -370,7 +370,11 @@ object Ffmpeg {
 			chains += "[$i:v]settb=AVTB,setpts=PTS-STARTPTS,fps=${settings.fps},settb=AVTB[v$i]"
 			for (s in 0 until streams) {
 				val input = if (streams == 1) "[$i:a]" else "[$i:a:$s]"
-				chains += "${input}aresample=$AUDIO_SAMPLE_RATE,asetpts=PTS-STARTPTS[${label("a$i", s)}]"
+				// Every part must contribute exactly its video duration to the
+				// concat graph. Muted clips intentionally contain silent PCM; pad
+				// short audio inputs and trim long ones so neither can stall EOF.
+				val duration = durations[i].coerceAtLeast(0.0)
+				chains += "${input}aresample=$AUDIO_SAMPLE_RATE,asetpts=PTS-STARTPTS,apad=whole_dur=$duration,atrim=duration=$duration[${label("a$i", s)}]"
 			}
 		}
 		var video = "v0"
