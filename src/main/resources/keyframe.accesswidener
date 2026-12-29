@@ -48,6 +48,8 @@ mutable field com/mojang/blaze3d/platform/Window guiScaledWidth I
 accessible field com/mojang/blaze3d/platform/Window guiScaledHeight I
 mutable field com/mojang/blaze3d/platform/Window guiScaledHeight I
 accessible method com/mojang/blaze3d/platform/Window refreshFramebufferSize ()V
+accessible method com/mojang/blaze3d/platform/Window calculateScale (IZ)V
+accessible method net/minecraft/client/renderer/GameRenderer resize (II)V
 accessible class net/minecraft/client/multiplayer/ClientChunkCache$Storage
 accessible field net/minecraft/client/multiplayer/ClientChunkCache storage Lnet/minecraft/client/multiplayer/ClientChunkCache$Storage;
 accessible field net/minecraft/client/multiplayer/ClientChunkCache$Storage chunks Ljava/util/concurrent/atomic/AtomicReferenceArray;

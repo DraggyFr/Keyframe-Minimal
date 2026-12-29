@@ -203,15 +203,11 @@ object Export {
 	fun isExportRenderPassActive(): Boolean = exportRenderPassActive
 
 	private fun calculateWindowScale(window: Window, mc: Minecraft) {
-		val method = window.javaClass.getDeclaredMethod("calculateScale", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
-		method.isAccessible = true
-		method.invoke(window, mc.options.guiScale().get(), mc.isEnforceUnicode)
+		window.calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode)
 	}
 
 	private fun resizeGameRenderer(mc: Minecraft, width: Int, height: Int) {
-		val method = mc.gameRenderer.javaClass.getDeclaredMethod("resize", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-		method.isAccessible = true
-		method.invoke(mc.gameRenderer, width, height)
+		mc.gameRenderer.resize(width, height)
 		RenderSystem.viewport(0, 0, width, height)
 	}
 
