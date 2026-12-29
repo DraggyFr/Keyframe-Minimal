@@ -1035,16 +1035,33 @@ object Export {
 		}
 	}
 
+	private fun encodeTimeoutSeconds(session: Session): Long =
+		((session.totalFrames.toDouble() / session.settings.fps.coerceAtLeast(1) * 4.0).toLong() + 120L).coerceIn(120L, 1_800L)
+
+	private fun awaitProcess(process: Process, timeoutSeconds: Long, stage: String): Int {
+		if (process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) return process.exitValue()
+		terminateProcess(process)
+		throw IOException("ffmpeg timed out while $stage after $timeoutSeconds seconds")
+	}
+
 	private fun encode(session: Session) {
 		try {
-			session.writer.join()
+			val timeoutSeconds = encodeTimeoutSeconds(session)
+			// The writer closes stdin in its finally block immediately after the
+			// final frame. Bound the join as well as both FFmpeg finalization waits.
+			session.writer.join(TimeUnit.SECONDS.toMillis(timeoutSeconds))
+			if (session.writer.isAlive) {
+				terminateProcess(session.process)
+				session.writer.interrupt()
+				throw IOException("the video frame writer did not finish after $timeoutSeconds seconds")
+			}
 			if (session.cancelled) return cancelFinalizing(session)
 			session.writeFailure?.let { failure ->
 				terminateProcess(session.process)
 				throw failure
 			}
 			// The writer owns stdin and closes it after the final frame.
-			val videoExit = session.process.waitFor()
+			val videoExit = awaitProcess(session.process, timeoutSeconds, "encoding video")
 			if (session.cancelled) return cancelFinalizing(session)
 			if (videoExit != 0) {
 				failed(session, "ffmpeg exited with code $videoExit")
@@ -1060,7 +1077,7 @@ object Export {
 					.also { session.muxProcess = it }
 			} ?: return cancelFinalizing(session)
 			mux.outputStream.close()
-			val muxExit = mux.waitFor()
+			val muxExit = awaitProcess(mux, timeoutSeconds, "muxing the final output")
 			session.muxProcess = null
 			if (session.cancelled) return cancelFinalizing(session)
 			if (muxExit != 0) {
