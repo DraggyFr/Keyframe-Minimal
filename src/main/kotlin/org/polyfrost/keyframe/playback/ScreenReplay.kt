@@ -935,7 +935,9 @@ object ScreenReplay : ScreenReplayCore() {
 
 	private fun captureExportFrame(graphics: GuiGraphics, deltaTracker: DeltaTracker, loadingOnly: Boolean) {
 		val loadingTransition = renderExportLoadingTransition(graphics, deltaTracker)
-		if (loadingOnly && !loadingTransition) return
+		// Do not submit a placeholder/loading image: Export.endFrame also pauses
+		// the frame clock and audio while this flag is set.
+		if (loadingTransition || loadingOnly) return
 		graphics.flush()
 		Export.beginCaptureFrame()
 		try {
@@ -1088,18 +1090,22 @@ object ScreenReplay : ScreenReplayCore() {
 	 */
 	private fun renderExportLoadingTransition(graphics: GuiGraphics, deltaTracker: DeltaTracker): Boolean {
 		val mc = Minecraft.getInstance()
-		val loadingScreen = mc.gui.screen() as? LevelLoadingScreen
+		val activeScreen = mc.gui.screen()
+		val loadingScreenActive = activeScreen?.javaClass?.simpleName?.let {
+			it == "ReceivingLevelScreen" || it == "LevelLoadingScreen" || it.contains("LevelLoading")
+		} == true
 		if (!Export.active) {
 			exportObservedLevel = null
 			exportHasObservedLevel = false
 			exportSawUnloadedLevel = false
 			exportLoadingUntilNanos = 0L
+			Export.setWorldTransferInProgress(false)
 			return false
 		}
 
-		// A null client level is the earliest reliable signal that a server/world
-		// transfer has started. Also catch respawn packets that replace the level
-		// directly, then keep the captured output clean for the loading second.
+		// A null level catches the start of a transfer; screen detection covers
+		// loading phases where a previous level may still be present. A changed
+		// level starts a short settle window for initial chunks and player spawn.
 		val level = mc.level
 		val now = System.nanoTime()
 		if (level == null) {
@@ -1112,19 +1118,9 @@ object ScreenReplay : ScreenReplayCore() {
 			exportHasObservedLevel = true
 			exportSawUnloadedLevel = false
 		}
-		val transferring = level == null || now < exportLoadingUntilNanos
-		if (loadingScreen == null && !transferring) return false
-
-		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), 0xFF000000.toInt())
-		if (loadingScreen != null) {
-			loadingScreen.renderWithTooltip(
-				graphics,
-				-1,
-				-1,
-				deltaTracker.getGameTimeDeltaTicks(),
-			)
-		}
-		return true
+		val transferring = level == null || loadingScreenActive || now < exportLoadingUntilNanos
+		Export.setWorldTransferInProgress(transferring)
+		return transferring
 	}
 }
 

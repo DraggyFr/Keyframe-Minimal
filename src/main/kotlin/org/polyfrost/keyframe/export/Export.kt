@@ -158,6 +158,9 @@ object Export {
 	private var capturingFrame = false
 
 	@Volatile
+	private var worldTransferInProgress = false
+
+	@Volatile
 	private var finalizingSession: Session? = null
 
 	@Volatile
@@ -494,6 +497,15 @@ object Export {
 		capturingFrame = false
 	}
 
+	/**
+	 * Pause export-time video and audio progression while Minecraft changes worlds.
+	 * The next replay frame remains pending until ScreenReplay reports a settled world.
+	 */
+	@JvmStatic
+	fun setWorldTransferInProgress(transferring: Boolean) {
+		worldTransferInProgress = transferring
+	}
+
 	fun cancel() {
 		startGeneration++
 		val activeSession = session
@@ -613,6 +625,10 @@ object Export {
 		if (session.finishingReadbacks) {
 			finishReadbacks(session)
 			if (this.session === session) refreshStatus(session)
+			return
+		}
+		if (worldTransferInProgress) {
+			session.waiting = true
 			return
 		}
 		advance(session)
