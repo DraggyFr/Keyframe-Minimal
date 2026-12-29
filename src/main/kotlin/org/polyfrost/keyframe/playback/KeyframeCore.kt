@@ -749,7 +749,10 @@ abstract class KeyframeCore {
 	fun moveTo(tick: Int): Boolean {
 		val session = session ?: return false
 		if (tick != session.tick || tick == 0) {
-			ScreenReplay.resetRecordedGuiState()
+			// Forward seeking and timeline scrubbing continue the existing replay
+			// session. Resetting ScreenReplay here tears down and reconstructs its
+			// detached GUI every time the playhead moves; actual rewind/checkpoint
+			// restoration already resets it in swapReaders().
 			PreviewTexture.clear()
 		}
 		session.fastSeeking = tick < session.tick
