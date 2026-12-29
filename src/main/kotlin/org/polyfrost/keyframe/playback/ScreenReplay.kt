@@ -607,6 +607,10 @@ object ScreenReplay : ScreenReplayCore() {
 	private var previewWorldReady: Boolean? = null
 	private var renderTailCursorScreen: Screen? = null
 	private var renderTailCursor: CursorSample? = null
+	private var exportObservedLevel: Any? = null
+	private var exportHasObservedLevel = false
+	private var exportSawUnloadedLevel = false
+	private var exportLoadingUntilNanos = 0L
 
 	fun updatePreviewReadiness() {
 		if (!Keyframe.previewing) {
@@ -1086,7 +1090,31 @@ object ScreenReplay : ScreenReplayCore() {
 	private fun renderExportLoadingTransition(graphics: GuiGraphics, deltaTracker: DeltaTracker): Boolean {
 		val mc = Minecraft.getInstance()
 		val loadingScreen = mc.gui.screen() as? LevelLoadingScreen
-		if (loadingScreen == null && (mc.level != null || Keyframe.inMenu)) return false
+		if (!Export.active) {
+			exportObservedLevel = null
+			exportHasObservedLevel = false
+			exportSawUnloadedLevel = false
+			exportLoadingUntilNanos = 0L
+			return false
+		}
+
+		// A null client level is the earliest reliable signal that a server/world
+		// transfer has started. Also catch respawn packets that replace the level
+		// directly, then keep the captured output clean for the loading second.
+		val level = mc.level
+		val now = System.nanoTime()
+		if (level == null) {
+			exportSawUnloadedLevel = true
+		} else {
+			if (exportSawUnloadedLevel || (exportHasObservedLevel && exportObservedLevel !== level)) {
+				exportLoadingUntilNanos = now + 1_000_000_000L
+			}
+			exportObservedLevel = level
+			exportHasObservedLevel = true
+			exportSawUnloadedLevel = false
+		}
+		val transferring = level == null || now < exportLoadingUntilNanos
+		if (loadingScreen == null && !transferring) return false
 
 		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), 0xFF000000.toInt())
 		if (loadingScreen != null) {
