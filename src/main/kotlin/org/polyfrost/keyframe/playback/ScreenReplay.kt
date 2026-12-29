@@ -1080,7 +1080,6 @@ object ScreenReplay : ScreenReplayCore() {
 			if (depthEnabled) RenderSystem.enableDepthTest() else RenderSystem.disableDepthTest()
 		}
 	}
-}
 	/**
 	 * A server/dimension transfer temporarily removes the client level while
 	 * the editor remains the live Minecraft screen. Paint the vanilla loading
@@ -1127,6 +1126,7 @@ object ScreenReplay : ScreenReplayCore() {
 		}
 		return true
 	}
+}
 
 //?}
 
