@@ -458,6 +458,14 @@ class FfmpegTest {
 	}
 
 	@Test
+	fun `disabled shutter bypasses temporal frame buffering`() {
+		val disabled = settings().copy(blurSamples = 8, shutter = 0f)
+		assertEquals(emptyList(), Ffmpeg.blurFilters(disabled))
+		val command = Ffmpeg.videoCommand(Path.of("ffmpeg"), disabled, Path.of("out.mkv"), nv12 = true).joinToString(" ")
+		assertFalse(command.contains("tmix="))
+	}
+
+	@Test
 	fun `a size target swaps quality for a bitrate`() {
 		val sized = settings().copy(videoBitrate = 2_000_000)
 		assertContains(Ffmpeg.videoCommand(Path.of("ffmpeg"), sized, Path.of("out.mkv")).joinToString(" "), "-c:v libx264 -g 120 -b:v 2000000 -maxrate 2000000 -bufsize 4000000 ")

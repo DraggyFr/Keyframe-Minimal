@@ -9,6 +9,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -726,12 +727,10 @@ private fun ImportStatusPanel() {
 		}
 	}
 	val accent = OneConfigTheme.accent
-	val progress = (Editor.preloadProgress ?: 0f).coerceIn(0f, 1f)
-	val displayedProgress by animateFloatAsState(
-		progress,
-		// A slightly softer spring makes the visual fill interpolate between
-		// progress samples instead of snapping through checkpoint-sized jumps.
-		animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
+	val rawProgress = Editor.preloadProgress ?: 0f
+	val animatedProgress by animateFloatAsState(
+		targetValue = rawProgress.coerceIn(0f, 1f),
+		animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing),
 		label = "import-progress",
 	)
 	val card = Color(0xFF181A20)
@@ -752,10 +751,10 @@ private fun ImportStatusPanel() {
 			Canvas(Modifier.fillMaxWidth().height(8.dp)) {
 				val radius = CornerRadius(size.height / 2f, size.height / 2f)
 				drawRoundRect(Color(0xFF303541), cornerRadius = radius)
-				if (displayedProgress > 0f) drawRoundRect(accent, size = Size(size.width * displayedProgress, size.height), cornerRadius = radius)
+				if (animatedProgress > 0f) drawRoundRect(accent, size = Size(size.width * animatedProgress, size.height), cornerRadius = radius)
 			}
 			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-				Label("${(displayedProgress * 100).roundToInt()}%", color = Color(0xFFF1F3F8), weight = FontWeight.Medium)
+				Label("${(animatedProgress * 100).roundToInt()}%", color = Color(0xFFF1F3F8), weight = FontWeight.Medium)
 				Spacer(Modifier.weight(1f))
 				Label(Editor.preloadStatus, color = Color(0xFFA8AFBD), size = 10.sp)
 			}

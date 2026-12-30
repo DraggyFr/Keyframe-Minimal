@@ -1435,12 +1435,19 @@ object Export {
 	}
 
 	private class Session(
-		val settings: ExportSettings,
+		settings: ExportSettings,
 		val totalFrames: Int,
 		startTick: Int,
 		val ffmpeg: Path,
 		val nv12: Nv12Converter?,
 	) {
+		// A closed shutter contributes no temporal samples; render only the output frame.
+		val settings: ExportSettings = if (settings.shutter <= 0f && settings.blurSamples > 1) {
+			settings.copy(blurSamples = 1)
+		} else {
+			settings
+		}
+
 		private val stem = run {
 			val base = "keyframe-${Util.getFilenameFormattedDateTime()}"
 			generateSequence(1) { it + 1 }

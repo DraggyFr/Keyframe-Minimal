@@ -52,6 +52,7 @@ import java.nio.file.StandardCopyOption
 import java.time.LocalDateTime
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.zip.Deflater
 
 private const val WORLD_TICKS = 6000
 
@@ -158,7 +159,7 @@ object Recorder {
 		try {
 			Files.createDirectories(directory)
 			val path = directory.resolve("${FILE_STAMP.format(LocalDateTime.now())}.${ReplayFile.EXTENSION}")
-			val writer = ReplayWriter(path, header)
+			val writer = ReplayWriter(path, header, compressionLevel = Deflater.BEST_SPEED)
 			this.path = path
 			this.connection = connection
 			protocol = header.protocol

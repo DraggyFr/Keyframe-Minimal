@@ -2,6 +2,7 @@ package org.polyfrost.keyframe.recording
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -18,6 +19,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.zip.CRC32
+import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
 import java.util.zip.InflaterInputStream
 
@@ -152,9 +154,17 @@ internal fun encodeHighlight(colour: Int, description: String): ByteArray {
 internal fun decodeHighlight(tick: Int, payload: ByteArray): Highlight =
 	DataInputStream(ByteArrayInputStream(payload)).run { Highlight(tick, readInt(), readUTF()) }
 
-class ReplayWriter(path: Path, header: ReplayHeader, capacity: Int = Int.MAX_VALUE) : Closeable {
+class ReplayWriter(
+	path: Path,
+	header: ReplayHeader,
+	capacity: Int = Int.MAX_VALUE,
+	private val compressionLevel: Int = Deflater.DEFAULT_COMPRESSION,
+) : Closeable {
 	private val queue = LinkedBlockingQueue<Any>(capacity)
-	private val output = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+	private val output = BufferedOutputStream(
+		Files.newOutputStream(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
+		1 shl 16,
+	)
 	private val raw = ByteArrayOutputStream()
 	private val thread = Thread(::drain, "Keyframe Recorder")
 	private var firstTick = 0
@@ -240,16 +250,22 @@ class ReplayWriter(path: Path, header: ReplayHeader, capacity: Int = Int.MAX_VAL
 
 	private fun flushChunk() {
 		if (raw.size() == 0) return
-		val compressed = ByteArrayOutputStream()
-		DeflaterOutputStream(compressed).use(raw::writeTo)
-		val crc = CRC32().apply { update(compressed.toByteArray()) }.value.toInt()
-		val chunk = ByteBuffer.allocate(CHUNK_HEADER_LEN + compressed.size())
-			.putInt(compressed.size())
+		val compressed = ByteArrayOutputStream(raw.size())
+		val deflater = Deflater(compressionLevel)
+		try {
+			DeflaterOutputStream(compressed, deflater, 1 shl 16).use(raw::writeTo)
+		} finally {
+			deflater.end()
+		}
+		val compressedBytes = compressed.toByteArray()
+		val crc = CRC32().apply { update(compressedBytes) }.value.toInt()
+		val header = ByteBuffer.allocate(CHUNK_HEADER_LEN)
+			.putInt(compressedBytes.size)
 			.putInt(crc)
 			.putInt(firstTick)
 			.putInt(raw.size())
-			.put(compressed.toByteArray())
-		output.write(chunk.array())
+		output.write(header.array())
+		output.write(compressedBytes)
 		raw.reset()
 	}
 
@@ -331,10 +347,8 @@ internal fun predecodeReplay(
 			}
 			val compressed = ByteArray(compressedLength)
 			input.readFully(compressed)
-			consumedBytes += CHUNK_HEADER_LEN + compressedLength
-			// Reserve the last 10% for building the tick index. Reaching 100%
-			// means both compressed chunks and their per-tick lookup are ready.
-			onProgress((consumedBytes * 9L / 10L).coerceAtMost(fileSize))
+			val chunkStart = consumedBytes + CHUNK_HEADER_LEN
+			consumedBytes = chunkStart + compressedLength
 			if (CRC32().apply { update(compressed) }.value.toInt() != crc) {
 				throw IOException("Bad chunk CRC")
 			}
@@ -347,6 +361,7 @@ internal fun predecodeReplay(
 			val buffer = ByteBuffer.wrap(raw)
 			var tick = firstTick
 			var recordCount = 0
+			var lastProgressPosition = 0
 			val records = ArrayList<ReplayRecord>()
 			while (buffer.hasRemaining()) {
 				if ((recordCount++ and 255) == 0 && cancelled()) return null
@@ -365,7 +380,13 @@ internal fun predecodeReplay(
 					allRecords += record
 					records += record
 				}
+				if (buffer.position() - lastProgressPosition >= (128 shl 10)) {
+					lastProgressPosition = buffer.position()
+					val indexedBytes = buffer.position().toLong() * compressedLength / rawLength.coerceAtLeast(1)
+					onProgress(chunkStart + indexedBytes)
+				}
 			}
+			onProgress(consumedBytes.coerceAtMost(fileSize))
 			// Include per-record object and payload-array headers in the cache estimate.
 			estimatedMemory += records.size.toLong() * 80L
 			if (estimatedMemory > maximumMemoryBytes) return null

@@ -19,6 +19,7 @@ import org.polyfrost.keyframe.playback.packetId
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.zip.Deflater
 import java.util.BitSet
 
 internal fun mergeClip(pending: List<Clip>, clip: Clip): List<Clip> {
@@ -104,7 +105,7 @@ internal fun trimClips(from: Path, to: Path, protocol: Int, clips: List<Clip>, l
 	val temp = to.resolveSibling("${to.fileName}.tmp")
 	Files.deleteIfExists(temp)
 	ReplayReader(from, protocol).use { reader ->
-		val writer = ReplayWriter(temp, reader.header, COPY_QUEUE_CAPACITY)
+		val writer = ReplayWriter(temp, reader.header, COPY_QUEUE_CAPACITY, Deflater.BEST_SPEED)
 		val entries = EntryTracker()
 		val config = ArrayList<ReplayRecord>()
 		val login = ArrayList<ReplayRecord>()
