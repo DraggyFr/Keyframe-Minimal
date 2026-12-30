@@ -95,7 +95,7 @@ private data class EditorPrefs(val names: Map<String, String> = emptyMap(), val 
 private data class PlaybackSpeedAnchor(val clipIndex: Int, val timelineTime: Int, val sourceTime: Int)
 
 private const val DEFAULT_PROJECT = "Untitled"
-private const val IMPORT_DECODE_WEIGHT = 0.25f
+private const val IMPORT_DECODE_WEIGHT = 0.05f
 internal const val NAME_UNSAFE = "<>:\"/\\|?*"
 
 enum class LibraryTab(val title: String) {
@@ -175,9 +175,15 @@ object Editor {
 	private val importGenerationId = AtomicLong()
 	private var preloadBakeLastProgress = 0f
 	private var preloadBakeLastProgressAt = 0L
+	private var preloadBakeTotalBytes = 0L
+	private var preloadBakeCompletedBytes = 0L
+	private var preloadBakeCurrentBytes = 0L
+	private var preloadCompletedCheckpoints = 0
+	private var preloadTotalCheckpoints = 0
 	private var preloadFinishPending = false
 	private var preloadWarmupStarted = false
 	private var preloadWarmupStartedAtNanos = 0L
+	private var preloadRenderWarmupPending = false
 	internal val bakingCheckpoints: Boolean get() = preloading && preloadDecodeComplete
 	internal val importPanelVisible: Boolean get() = preloading || preloadFinishPending
 	var importProgressAnimationComplete by mutableStateOf(false)
@@ -479,6 +485,14 @@ object Editor {
 		preloadFinishPending = false
 		preloadBakeLastProgress = 0f
 		preloadBakeLastProgressAt = 0L
+		preloadBakeTotalBytes = 0L
+		preloadBakeCompletedBytes = 0L
+		preloadBakeCurrentBytes = 0L
+		preloadCompletedCheckpoints = 0
+		preloadTotalCheckpoints = 0
+		preloadRenderWarmupPending = false
+		preloadWarmupStarted = false
+		preloadWarmupStartedAtNanos = 0L
 		preloading = false
 		pendingImportSeek = null
 		preloadingClips = null
@@ -497,7 +511,7 @@ object Editor {
 		// ComposeScreen's render mode is fixed at construction. Keep its render loop
 		// alive for every frame that advances preview playback or an active timeline
 		// scrub; ON_DEMAND is only appropriate while the editor is idle.
-		val shouldRenderContinuously = preloading || preloadFinishPending || bakingCheckpoints || playing || reversing || scrubbing
+		val shouldRenderContinuously = preloading || preloadFinishPending || preloadRenderWarmupPending || bakingCheckpoints || playing || reversing || scrubbing
 		if (screen.importRendering != shouldRenderContinuously) {
 			client.gui.setScreen(EditorScreen(importRendering = shouldRenderContinuously))
 		}
@@ -527,18 +541,20 @@ object Editor {
 					live = Keyframe.previewing
 					return
 				}
-				val previewReady = Keyframe.previewing && Keyframe.settled && PreviewTexture.filled
-				val warmupTimedOut = System.nanoTime() - preloadWarmupStartedAtNanos >= 15_000_000_000L
-				if ((!previewReady && !warmupTimedOut) || !importProgressAnimationComplete) {
+				if (!importProgressAnimationComplete) {
 					waiting = false
 					live = Keyframe.previewing
 					return
 				}
+				// Close the modal as soon as its displayed progress reaches 100%.
+				// Keep continuous rendering alive separately until the first preview
+				// texture is ready, avoiding a blank-preview flash after the overlay.
+				preloadRenderWarmupPending = clips.isNotEmpty() && Keyframe.previewing
 				preloadFinishPending = false
 				preloadProgress = null
 				preloadStatus = "Decoding replay data"
 				preloadWarmupStarted = false
-				preloadWarmupStartedAtNanos = 0L
+				if (!preloadRenderWarmupPending) preloadWarmupStartedAtNanos = 0L
 				waiting = false
 				live = Keyframe.previewing
 				return
@@ -547,6 +563,18 @@ object Editor {
 			waiting = false
 			live = Keyframe.previewing
 			return
+		}
+		if (preloadRenderWarmupPending) {
+			val previewReady = Keyframe.previewing && Keyframe.settled && PreviewTexture.filled
+			val warmupTimedOut = preloadWarmupStartedAtNanos != 0L &&
+				System.nanoTime() - preloadWarmupStartedAtNanos >= 15_000_000_000L
+			if (!previewReady && !warmupTimedOut) {
+				waiting = false
+				live = Keyframe.previewing
+				return
+			}
+			preloadRenderWarmupPending = false
+			preloadWarmupStartedAtNanos = 0L
 		}
 		exportProblem = formatProblem(KeyframeConfig.chosenEncoder(), KeyframeConfig.container, KeyframeConfig.colorFormat, KeyframeConfig.sizeTarget != SizeTarget.BEST || KeyframeConfig.maxFileSizeMb > 0)
 		update()
@@ -865,7 +893,7 @@ object Editor {
 		if (files.isNotEmpty()) {
 			stop()
 			pendingFile = null
-			if (Keyframe.active && Keyframe.previewing) Keyframe.stop(EditorScreen())
+			if (Keyframe.active && Keyframe.previewing) Keyframe.stop(EditorScreen(importRendering = true))
 			preloading = true
 			preloadFinishPending = false
 			importProgressAnimationComplete = false
@@ -878,6 +906,14 @@ object Editor {
 			preloadBakingFile = null
 			preloadBakeLastProgress = 0f
 			preloadBakeLastProgressAt = 0L
+			preloadBakeTotalBytes = 0L
+			preloadBakeCompletedBytes = 0L
+			preloadBakeCurrentBytes = 0L
+			preloadCompletedCheckpoints = 0
+			preloadTotalCheckpoints = 0
+			preloadRenderWarmupPending = false
+			preloadWarmupStarted = false
+			preloadWarmupStartedAtNanos = 0L
 			pendingImportSeek = null
 			ReplayPreloader.clear()
 			ReplayCheckpointCache.clear()
@@ -918,6 +954,14 @@ object Editor {
 						preloadBakingFile = null
 						preloadBakeLastProgress = 0f
 						preloadBakeLastProgressAt = 0L
+						preloadBakeTotalBytes = 0L
+						preloadBakeCompletedBytes = 0L
+						preloadBakeCurrentBytes = 0L
+						preloadCompletedCheckpoints = 0
+						preloadTotalCheckpoints = 0
+						preloadRenderWarmupPending = false
+						preloadWarmupStarted = false
+						preloadWarmupStartedAtNanos = 0L
 						pendingImportSeek = null
 						previous?.let(::commitClips)
 						selected = null
@@ -928,6 +972,13 @@ object Editor {
 					client.execute {
 						if (generationId != importGenerationId.get() || !preloading) return@execute
 						preloadDecodeComplete = true
+						preloadBakeTotalBytes = preloadInfos.sumOf { info ->
+							ReplayPreloader.bakeWorkBytes(info.path, info.firstTick, info.lastTick)
+						}
+						preloadBakeCompletedBytes = 0L
+						preloadBakeCurrentBytes = preloadInfos.firstOrNull()?.let { info ->
+							ReplayPreloader.bakeWorkBytes(info.path, info.firstTick, info.lastTick)
+						} ?: 0L
 						preloadProgress = IMPORT_DECODE_WEIGHT
 						preloadStatus = "Preparing checkpoint bake"
 					}
@@ -954,6 +1005,14 @@ object Editor {
 		preloadBakingFile = null
 		preloadBakeLastProgress = 0f
 		preloadBakeLastProgressAt = 0L
+		preloadBakeTotalBytes = 0L
+		preloadBakeCompletedBytes = 0L
+		preloadBakeCurrentBytes = 0L
+		preloadCompletedCheckpoints = 0
+		preloadTotalCheckpoints = 0
+		preloadRenderWarmupPending = false
+		preloadWarmupStarted = false
+		preloadWarmupStartedAtNanos = 0L
 		pendingImportSeek = null
 	}
 
@@ -977,6 +1036,14 @@ object Editor {
 		preloadBakingFile = null
 		preloadBakeLastProgress = 0f
 		preloadBakeLastProgressAt = 0L
+		preloadBakeTotalBytes = 0L
+		preloadBakeCompletedBytes = 0L
+		preloadBakeCurrentBytes = 0L
+		preloadCompletedCheckpoints = 0
+		preloadTotalCheckpoints = 0
+		preloadRenderWarmupPending = false
+		preloadWarmupStarted = false
+		preloadWarmupStartedAtNanos = 0L
 		pendingImportSeek = null
 		if (hadPartialSession) {
 			val client = Minecraft.getInstance()
@@ -1016,21 +1083,62 @@ object Editor {
 		preloadBakingFile = null
 		preloadBakeLastProgress = 0f
 		preloadBakeLastProgressAt = 0L
+		preloadBakeTotalBytes = 0L
+		preloadBakeCompletedBytes = 0L
+		preloadBakeCurrentBytes = 0L
+		preloadCompletedCheckpoints = 0
+		preloadTotalCheckpoints = 0
+		preloadRenderWarmupPending = false
+		preloadWarmupStarted = false
+		preloadWarmupStartedAtNanos = 0L
 		pendingImportSeek = null
 		previous?.let(::commitClips)
 		selected = null
 	}
 
+	private fun setImportCheckpointCounter(completed: Int, total: Int) {
+		preloadTotalCheckpoints = total.coerceAtLeast(0)
+		preloadCompletedCheckpoints = completed.coerceIn(0, preloadTotalCheckpoints)
+		preloadStatus = "$preloadCompletedCheckpoints / $preloadTotalCheckpoints"
+	}
+
+	private fun updateCheckpointBakeProgress(progress: Float) {
+		val infos = preloadInfos
+		if (infos.isEmpty()) return
+		val clamped = progress.coerceIn(0f, 1f)
+		val fraction = if (preloadBakeTotalBytes > 0L) {
+			val processed = preloadBakeCompletedBytes.toDouble() +
+				preloadBakeCurrentBytes.toDouble() * clamped.toDouble()
+			(processed / preloadBakeTotalBytes).toFloat()
+		} else {
+			(preloadBakeIndex + clamped) / infos.size.toFloat()
+		}
+		val weighted = IMPORT_DECODE_WEIGHT + (1f - IMPORT_DECODE_WEIGHT) * fraction
+		preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, weighted.coerceIn(IMPORT_DECODE_WEIGHT, 1f))
+	}
+
+	private fun completeCheckpointBakeFile() {
+		if (preloadBakeTotalBytes > 0L) {
+			preloadBakeCompletedBytes = (preloadBakeCompletedBytes + preloadBakeCurrentBytes)
+				.coerceAtMost(preloadBakeTotalBytes)
+		}
+		preloadBakeIndex = (preloadBakeIndex + 1).coerceAtMost(preloadInfos.size)
+		preloadBakeCurrentBytes = preloadInfos.getOrNull(preloadBakeIndex)?.let { info ->
+			ReplayPreloader.bakeWorkBytes(info.path, info.firstTick, info.lastTick)
+		} ?: 0L
+		updateCheckpointBakeProgress(0f)
+	}
+
 	private fun skipCheckpointBake(file: Path, reason: String) {
 		LOGGER.warn("Skipping dense checkpoint bake for {}: {}", file.fileName, reason)
-		if (Keyframe.active && Keyframe.file == file) Keyframe.cancelBaking(file)
+		if (Keyframe.active && Keyframe.file == file) {
+			setImportCheckpointCounter(Keyframe.bakeCompletedCheckpoints, Keyframe.bakeCheckpointTotal)
+			Keyframe.cancelBaking(file)
+		}
 		preloadBakingFile = null
-		preloadBakeIndex++
+		completeCheckpointBakeFile()
 		preloadBakeLastProgress = 0f
 		preloadBakeLastProgressAt = 0L
-		val count = preloadInfos.size.coerceAtLeast(1)
-		val completed = IMPORT_DECODE_WEIGHT + (1f - IMPORT_DECODE_WEIGHT) * (preloadBakeIndex.toFloat() / count)
-		preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, completed.coerceIn(IMPORT_DECODE_WEIGHT, 1f))
 	}
 
 	/**
@@ -1045,10 +1153,8 @@ object Editor {
 		val activeFile = preloadBakingFile ?: return
 		if (!Keyframe.baking || Keyframe.file != activeFile) return
 		val progress = Keyframe.bakeProgress().coerceIn(0f, 1f)
-		val perFile = (preloadBakeIndex + progress).toFloat() / infos.size
-		val nextProgress = (IMPORT_DECODE_WEIGHT + (1f - IMPORT_DECODE_WEIGHT) * perFile).coerceIn(IMPORT_DECODE_WEIGHT, 1f)
-		preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, nextProgress)
-		preloadStatus = "Baking replay checkpoints"
+		setImportCheckpointCounter(Keyframe.bakeCompletedCheckpoints, Keyframe.bakeCheckpointTotal)
+		updateCheckpointBakeProgress(progress)
 	}
 
 	private fun tickCheckpointBake() {
@@ -1072,6 +1178,7 @@ object Editor {
 				}
 				refreshImportProgressOnRenderThread()
 				if (!Keyframe.bakeComplete) return
+				setImportCheckpointCounter(Keyframe.bakeCompletedCheckpoints, Keyframe.bakeCheckpointTotal)
 				try {
 					val count = Keyframe.finishBaking()
 					if (count == 0) LOGGER.warn("No dense checkpoints were retained for {}", activeFile.fileName)
@@ -1079,10 +1186,10 @@ object Editor {
 					LOGGER.warn("Could not finalize dense checkpoints for {}", activeFile.fileName, e)
 					ReplayCheckpointCache.clear()
 				} finally {
-					if (Keyframe.active && Keyframe.file == activeFile) Keyframe.stop(EditorScreen())
+					if (Keyframe.active && Keyframe.file == activeFile) Keyframe.stop(EditorScreen(importRendering = true))
 				}
 				preloadBakingFile = null
-				preloadBakeIndex++
+				completeCheckpointBakeFile()
 				preloadBakeLastProgress = 0f
 				preloadBakeLastProgressAt = 0L
 				return
@@ -1095,7 +1202,7 @@ object Editor {
 
 		if (Keyframe.active) {
 			if (Keyframe.previewing) {
-				Keyframe.stop(EditorScreen())
+				Keyframe.stop(EditorScreen(importRendering = true))
 				return
 			}
 			return finishPreload(importGenerationId.get())
@@ -1110,9 +1217,8 @@ object Editor {
 
 		val info = infos[preloadBakeIndex]
 		if (info.lastTick <= info.firstTick) {
-			preloadBakeIndex++
-			val done = IMPORT_DECODE_WEIGHT + (1f - IMPORT_DECODE_WEIGHT) * (preloadBakeIndex.toFloat() / infos.size.coerceAtLeast(1))
-			preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, done.coerceIn(IMPORT_DECODE_WEIGHT, 1f))
+			setImportCheckpointCounter(0, 0)
+			completeCheckpointBakeFile()
 			return
 		}
 		try {
@@ -1127,10 +1233,14 @@ object Editor {
 			preloadBakingFile = info.path
 			preloadBakeLastProgress = Keyframe.bakeProgress()
 			preloadBakeLastProgressAt = System.nanoTime()
+			setImportCheckpointCounter(0, Keyframe.bakeCheckpointTotal)
 		} catch (e: Exception) {
-			if (Keyframe.active && Keyframe.file == info.path) Keyframe.cancelBaking(info.path)
+			if (Keyframe.active && Keyframe.file == info.path) {
+				setImportCheckpointCounter(Keyframe.bakeCompletedCheckpoints, Keyframe.bakeCheckpointTotal)
+				Keyframe.cancelBaking(info.path)
+			}
 			LOGGER.warn("Could not start checkpoint bake for {}", info.path.fileName, e)
-			preloadBakeIndex++
+			completeCheckpointBakeFile()
 		}
 	}
 
@@ -1150,7 +1260,8 @@ object Editor {
 		}
 		if (clips.isNotEmpty() && pendingImportSeek == null) pendingImportSeek = 0
 		preloadProgress = 1f
-		preloadStatus = "Checkpoint cache ready"
+		if (preloadTotalCheckpoints == 0) setImportCheckpointCounter(0, 0)
+		else preloadStatus = "$preloadCompletedCheckpoints / $preloadTotalCheckpoints"
 		preloadFinishPending = true
 		preloadWarmupStarted = false
 		preloadWarmupStartedAtNanos = 0L
@@ -1161,6 +1272,9 @@ object Editor {
 		preloadBakingFile = null
 		preloadBakeLastProgress = 0f
 		preloadBakeLastProgressAt = 0L
+		preloadBakeTotalBytes = 0L
+		preloadBakeCompletedBytes = 0L
+		preloadBakeCurrentBytes = 0L
 	}
 
 	val worlds: List<String> get() = library.map { it.world }.filter { it.isNotEmpty() }.distinct().sorted()

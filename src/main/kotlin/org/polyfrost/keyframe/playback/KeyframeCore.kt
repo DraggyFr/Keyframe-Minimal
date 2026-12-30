@@ -47,6 +47,7 @@ import org.polyfrost.keyframe.recording.ReplayFile
 import org.polyfrost.keyframe.recording.ReplayHeader
 import org.polyfrost.keyframe.recording.ReplayReader
 import org.polyfrost.keyframe.recording.ReplayRecord
+import org.polyfrost.keyframe.recording.ReplayPreloader
 import org.polyfrost.keyframe.recording.ServerPacks
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -562,6 +563,9 @@ abstract class KeyframeCore {
 	val bakeCheckpointIndex: Int
 		get() = session?.let { ((it.tick - it.bakeStartTick).coerceAtLeast(0) / BAKED_CHECKPOINT_TICKS + 1).coerceAtMost(bakeCheckpointTotal) } ?: 1
 
+	val bakeCompletedCheckpoints: Int
+		get() = session?.checkpoints?.size?.coerceAtMost(bakeCheckpointTotal) ?: 0
+
 	fun cancelBaking(file: Path? = null) {
 		val active = session ?: return
 		if (file != null && active.file.toAbsolutePath().normalize() != file.toAbsolutePath().normalize()) return
@@ -569,7 +573,7 @@ abstract class KeyframeCore {
 		active.bakeCancelled = true
 		active.baking = false
 		active.checkpoints.clear()
-		stop(EditorScreen())
+		stop(if (Editor.importPanelVisible) EditorScreen(importRendering = true) else EditorScreen())
 	}
 
 	private fun failBake(active: Session, reason: String, cause: Throwable? = null) {
@@ -583,6 +587,10 @@ abstract class KeyframeCore {
 
 	fun bakeProgress(): Float {
 		val active = session?.takeIf { it.baking } ?: return 0f
+		if (active.bakeTotalWorkBytes > 0L) {
+			return (active.bakeProcessedWorkBytes.toDouble() / active.bakeTotalWorkBytes)
+				.toFloat().coerceIn(0f, 1f)
+		}
 		return checkpointBakeProgress(active.tick, active.bakeStartTick, active.bakeEndTick)
 	}
 
@@ -755,6 +763,7 @@ abstract class KeyframeCore {
 			session.baking = true
 			session.bakeStartTick = maxOf(session.tick, clip.start)
 			session.bakeEndTick = clip.end
+			session.bakeTotalWorkBytes = ReplayPreloader.bakeWorkBytes(file, session.bakeStartTick, session.bakeEndTick)
 			// First replay only through the clip start so Minecraft can finish
 			// constructing the client world. The full bake begins once loaded.
 			session.rollTo = clip.start
@@ -1193,6 +1202,12 @@ abstract class KeyframeCore {
 				return
 			}
 			session.pending = null
+			if (session.baking && session.bakeTotalWorkBytes > 0L &&
+				record.type != ReplayFile.WORLD && record.tick in session.bakeStartTick..session.bakeEndTick
+			) {
+				session.bakeProcessedWorkBytes = (session.bakeProcessedWorkBytes + ReplayPreloader.recordWorkBytes(record))
+					.coerceAtMost(session.bakeTotalWorkBytes)
+			}
 			when (record.type) {
 				ReplayFile.CONFIG_FRAME -> blockedConfig?.let { blocked -> if (!session.rewound) feed(record, null) { blocked[it] } }
 				ReplayFile.PLAY_FRAME -> {
@@ -1228,7 +1243,8 @@ abstract class KeyframeCore {
 		Puppet.clearSnapshot()
 		ScreenReplay.adopt(null)
 		session.connection.disconnect(Component.literal("Keyframe session ended"))
-		Minecraft.getInstance().disconnect(EditorScreen(), false)
+		val nextScreen = if (session.baking && Editor.importPanelVisible) EditorScreen(importRendering = true) else EditorScreen()
+		Minecraft.getInstance().disconnect(nextScreen, false)
 		val (channel, connection) = openChannel(session.reader.header)
 		session.channel = channel
 		session.connection = connection
@@ -1309,6 +1325,8 @@ abstract class KeyframeCore {
 		var bakeWaitingSinceNanos = 0L
 		var bakeStartTick = clip.start
 		var bakeEndTick = clip.end
+		var bakeTotalWorkBytes = 0L
+		var bakeProcessedWorkBytes = 0L
 		var lastPruneTick = clip.start
 		val checkpoints = ArrayList<Checkpoint>()
 		val badWorlds = HashSet<Int>()

@@ -255,15 +255,13 @@ class EditorScreen(internal val importRendering: Boolean = false) : ComposeScree
 		ProvideOneConfigTheme {
 			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible() || Editor.importPanelVisible || Export.active) 1f else BACKDROP_ALPHA)
 			Box(Modifier.fillMaxSize()) {
+				EditorPages()
 				if (Editor.importPanelVisible && !EditorExport.overlayVisible()) {
 					ImportStatusPanel()
-				} else {
-					EditorPages()
-					if (!EditorExport.overlayVisible()) {
-						Editor.menu?.let { ContextMenuLayer(it) }
-						Crossfade(Editor.deleting, animationSpec = tween(FADE_MILLIS)) { if (it != null) DeleteDialog(it) }
-						if (Editor.shortcuts) ShortcutsDialog { Editor.shortcuts = false }
-					}
+				} else if (!EditorExport.overlayVisible()) {
+					Editor.menu?.let { ContextMenuLayer(it) }
+					Crossfade(Editor.deleting, animationSpec = tween(FADE_MILLIS)) { if (it != null) DeleteDialog(it) }
+					if (Editor.shortcuts) ShortcutsDialog { Editor.shortcuts = false }
 				}
 			}
 		}
@@ -742,7 +740,7 @@ private fun ImportStatusPanel() {
 	val accent = OneConfigTheme.accent
 	val card = Color(0xFF181A20)
 	Box(
-		Modifier.fillMaxSize(),
+		Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f)),
 		contentAlignment = Alignment.Center,
 	) {
 		Column(
