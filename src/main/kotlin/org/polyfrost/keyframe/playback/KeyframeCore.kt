@@ -89,8 +89,9 @@ internal fun checkpointBakeProgress(tick: Int, start: Int, end: Int): Float {
 	if (elapsed == length) return 1f
 	val total = (length + BAKED_CHECKPOINT_TICKS - 1) / BAKED_CHECKPOINT_TICKS
 	if (total == 1) return elapsed.toFloat() / length
-	val checkpoint = (elapsed / BAKED_CHECKPOINT_TICKS + 1).coerceAtMost(total)
-	val checkpointStart = (checkpoint - 1) * BAKED_CHECKPOINT_TICKS
+	// Count completed checkpoint intervals from zero so progress starts at 0%.
+	val checkpoint = (elapsed / BAKED_CHECKPOINT_TICKS).coerceAtMost(total - 1)
+	val checkpointStart = checkpoint * BAKED_CHECKPOINT_TICKS
 	val currentLength = minOf(BAKED_CHECKPOINT_TICKS, length - checkpointStart)
 	val currentProgress = (elapsed - checkpointStart).toFloat() / currentLength
 	return ((checkpoint + currentProgress) / total).coerceIn(0f, 0.999f)
@@ -607,12 +608,14 @@ abstract class KeyframeCore {
 
 	fun time(partialTick: Float): Double {
 		val session = session ?: return 0.0
-		if (session.fastSeeking || (session.preview && !session.playing)) return session.tick.toDouble()
+		if (session.fastSeeking || (session.preview && !session.playing)) {
+			return if (session.preview) session.tick.toDouble().coerceIn(0.0, session.clip.end.toDouble()) else session.tick.toDouble()
+		}
 		if (session.preview) {
-			// Partial ticks must follow replay playback speed and include the
-			// fraction accumulated between integer replay-tick advances.
+			// Partial ticks follow replay speed and the accumulated fractional tick.
 			val rate = session.clipSpeed * session.speed * session.playbackRate
-			return session.tick + session.playbackAccumulator + partialTick.toDouble() * rate
+			return (session.tick + session.playbackAccumulator + partialTick.toDouble() * rate)
+				.coerceIn(0.0, session.clip.end.toDouble())
 		}
 		return session.tick + partialTick.toDouble()
 	}

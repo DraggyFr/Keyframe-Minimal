@@ -91,11 +91,11 @@ data class ContextMenu(val x: Float, val y: Float, val clip: Int?, val title: In
 
 data class KeyRef(val clip: Int, val key: Int)
 
-private data class EditorPrefs(val names: Map<String, String> = emptyMap(), val starred: List<String>? = null, val project: String? = null, val timelineHeightDp: Float = 270f)
+private data class EditorPrefs(val names: Map<String, String> = emptyMap(), val starred: List<String>? = null, val project: String? = null, val timelineHeightDp: Float = 270f, val libraryWidthDp: Float = 0f)
 private data class PlaybackSpeedAnchor(val clipIndex: Int, val timelineTime: Int, val sourceTime: Int)
 
 private const val DEFAULT_PROJECT = "Untitled"
-private const val IMPORT_DECODE_WEIGHT = 0.5f
+private const val IMPORT_DECODE_WEIGHT = 0.25f
 internal const val NAME_UNSAFE = "<>:\"/\\|?*"
 
 enum class LibraryTab(val title: String) {
@@ -179,6 +179,13 @@ object Editor {
 	private var preloadWarmupStarted = false
 	private var preloadWarmupStartedAtNanos = 0L
 	internal val bakingCheckpoints: Boolean get() = preloading && preloadDecodeComplete
+	internal val importPanelVisible: Boolean get() = preloading || preloadFinishPending
+	var importProgressAnimationComplete by mutableStateOf(false)
+		private set
+
+	fun markImportProgressAnimationComplete() {
+		if (!importProgressAnimationComplete) importProgressAnimationComplete = true
+	}
 	private var selectedClip by mutableStateOf<Int?>(null)
 	private var selectedTitleIndex by mutableStateOf<Int?>(null)
 	private var selectedKeyRef by mutableStateOf<KeyRef?>(null)
@@ -248,6 +255,8 @@ object Editor {
 		private set
 	var zoom by mutableFloatStateOf(1f)
 	var timelineHeightDp by mutableFloatStateOf(270f)
+		private set
+	var libraryWidthDp by mutableFloatStateOf(0f)
 		private set
 	var moreSettings by mutableStateOf(false)
 	var exportPage by mutableStateOf(false)
@@ -520,7 +529,7 @@ object Editor {
 				}
 				val previewReady = Keyframe.previewing && Keyframe.settled && PreviewTexture.filled
 				val warmupTimedOut = System.nanoTime() - preloadWarmupStartedAtNanos >= 15_000_000_000L
-				if (!previewReady && !warmupTimedOut) {
+				if ((!previewReady && !warmupTimedOut) || !importProgressAnimationComplete) {
 					waiting = false
 					live = Keyframe.previewing
 					return
@@ -657,8 +666,15 @@ object Editor {
 		} else {
 			start + clip.timelineOffset(Keyframe.tick)
 		}
+		// Forward preview time must never move backward or exceed the timeline end.
+		val clampedTime = time.coerceIn(0, total)
+		val monotonicTime = maxOf(playhead, clampedTime).coerceAtMost(total)
 		when {
-			Keyframe.tick < clip.end && time < next -> playhead = time
+			playingIndex == clips.lastIndex && (Keyframe.tick >= clip.end || monotonicTime >= total) -> {
+				playhead = total
+				play(false)
+			}
+			Keyframe.tick < clip.end && time < next -> playhead = monotonicTime
 			playingIndex < clips.lastIndex -> {
 				val after = clips[playingIndex + 1]
 				if (after.file != clip.file || after.start != clip.end || after.gameAudioMuted != clip.gameAudioMuted) LocalEvents.stopWorldSounds()
@@ -852,6 +868,7 @@ object Editor {
 			if (Keyframe.active && Keyframe.previewing) Keyframe.stop(EditorScreen())
 			preloading = true
 			preloadFinishPending = false
+			importProgressAnimationComplete = false
 			preloadProgress = 0f
 			preloadStatus = "Decoding replay data"
 			preloadingClips = before
@@ -1031,7 +1048,7 @@ object Editor {
 		val perFile = (preloadBakeIndex + progress).toFloat() / infos.size
 		val nextProgress = (IMPORT_DECODE_WEIGHT + (1f - IMPORT_DECODE_WEIGHT) * perFile).coerceIn(IMPORT_DECODE_WEIGHT, 1f)
 		preloadProgress = maxOf(preloadProgress ?: IMPORT_DECODE_WEIGHT, nextProgress)
-		preloadStatus = "Baking checkpoint ${Keyframe.bakeCheckpointIndex} / ${Keyframe.bakeCheckpointTotal}"
+		preloadStatus = "Baking replay checkpoints"
 	}
 
 	private fun tickCheckpointBake() {
@@ -1727,12 +1744,17 @@ object Editor {
 
 	fun updateTimelineHeightDp(value: Float) {
 		timelineHeightDp = value.takeIf { it.isFinite() }?.coerceAtLeast(112f) ?: 270f
-		savePrefs()
 	}
 
 	fun persistTimelineHeightDp() = savePrefs()
 
-	private fun savePrefs() = save(prefsFile, EditorPrefs(names.toMap(), starred.toList(), projectName, timelineHeightDp))
+	fun updateLibraryWidthDp(value: Float) {
+		libraryWidthDp = value.takeIf { it.isFinite() }?.coerceAtLeast(264f) ?: 0f
+	}
+
+	fun persistLibraryWidthDp() = savePrefs()
+
+	private fun savePrefs() = save(prefsFile, EditorPrefs(names.toMap(), starred.toList(), projectName, timelineHeightDp, libraryWidthDp))
 
 	private fun projectFileOf(name: String): Path = projectsDir.resolve("$name.json")
 
@@ -1882,6 +1904,7 @@ object Editor {
 			names.clear()
 			names.putAll(prefs.names)
 			timelineHeightDp = prefs.timelineHeightDp.takeIf { it.isFinite() && it >= 112f }?.let { if (it == 220f) 270f else it } ?: 270f
+			libraryWidthDp = prefs.libraryWidthDp.takeIf { it.isFinite() && it >= 264f } ?: 0f
 			starred = prefs.starred.orEmpty().toSet()
 			prefs.project
 		} catch (e: Exception) {

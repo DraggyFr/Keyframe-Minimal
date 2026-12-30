@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -252,9 +253,9 @@ class EditorScreen(internal val importRendering: Boolean = false) : ComposeScree
 	@Composable
 	override fun compose() {
 		ProvideOneConfigTheme {
-			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible() || Editor.preloading || Export.active) 1f else BACKDROP_ALPHA)
+			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible() || Editor.importPanelVisible || Export.active) 1f else BACKDROP_ALPHA)
 			Box(Modifier.fillMaxSize()) {
-				if (Editor.preloading && !EditorExport.overlayVisible()) {
+				if (Editor.importPanelVisible && !EditorExport.overlayVisible()) {
 					ImportStatusPanel()
 				} else {
 					EditorPages()
@@ -371,7 +372,6 @@ class EditorScreen(internal val importRendering: Boolean = false) : ComposeScree
 				InputConstants.KEY_X -> Editor.cutSelected()
 				InputConstants.KEY_C -> Editor.copySelected()
 				InputConstants.KEY_V -> Editor.paste()
-				InputConstants.KEY_DELETE -> Editor.clear()
 				InputConstants.KEY_M, InputConstants.KEY_E -> if (Editor.canExport) Editor.export()
 				InputConstants.KEY_EQUALS -> Editor.zoomAroundPlayhead(2f)
 				InputConstants.KEY_MINUS -> Editor.zoomAroundPlayhead(0.5f)
@@ -395,7 +395,7 @@ class EditorScreen(internal val importRendering: Boolean = false) : ComposeScree
 			InputConstants.KEY_V, InputConstants.KEY_A -> Editor.blade = false
 			InputConstants.KEY_Q -> Editor.trimToPlayhead(atEnd = false)
 			InputConstants.KEY_W -> Editor.trimToPlayhead(atEnd = true)
-			InputConstants.KEY_DELETE, InputConstants.KEY_BACKSPACE -> Editor.deleteSelected()
+			InputConstants.KEY_DELETE -> Editor.deleteSelected()
 			InputConstants.KEY_LEFT -> Editor.step(if (shift) -TICKS_PER_SECOND else -1)
 			InputConstants.KEY_RIGHT -> Editor.step(if (shift) TICKS_PER_SECOND else 1)
 			InputConstants.KEY_COMMA -> Editor.step(-1)
@@ -720,19 +720,26 @@ private fun DeleteDialog(infos: List<RecordingInfo>) {
 
 @Composable
 private fun ImportStatusPanel() {
-	LaunchedEffect(Editor.preloading, Editor.bakingCheckpoints) {
-		while (Editor.preloading || Editor.bakingCheckpoints) {
-			withFrameNanos { }
+	var animatedProgress by remember { mutableStateOf(0f) }
+	LaunchedEffect(Editor.importPanelVisible) {
+		var previousFrameNanos = 0L
+		while (Editor.importPanelVisible) {
+			val frameNanos = withFrameNanos { it }
 			Editor.refreshImportProgressOnRenderThread()
+			val targetProgress = (Editor.preloadProgress ?: animatedProgress).coerceIn(0f, 1f)
+			if (targetProgress <= 0f) {
+				animatedProgress = 0f
+			} else if (targetProgress > animatedProgress) {
+				val deltaSeconds = if (previousFrameNanos == 0L) 1f / 60f
+				else ((frameNanos - previousFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+				// Cap the display velocity so fast worker updates cannot teleport the bar.
+				animatedProgress = (animatedProgress + minOf(targetProgress - animatedProgress, 1.5f * deltaSeconds)).coerceAtMost(1f)
+			}
+			previousFrameNanos = frameNanos
+			if (animatedProgress >= 1f && targetProgress >= 1f) Editor.markImportProgressAnimationComplete()
 		}
 	}
 	val accent = OneConfigTheme.accent
-	val rawProgress = Editor.preloadProgress ?: 0f
-	val animatedProgress by animateFloatAsState(
-		targetValue = rawProgress.coerceIn(0f, 1f),
-		animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing),
-		label = "import-progress",
-	)
 	val card = Color(0xFF181A20)
 	Box(
 		Modifier.fillMaxSize(),
@@ -815,7 +822,8 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 		safeWindowWidth.toFloat() / safeWindowHeight,
 		Editor.exportWidth.coerceAtLeast(1).toFloat() / Editor.exportHeight.coerceAtLeast(1),
 	)
-	BoxWithConstraints(modifier) {
+	BoxWithConstraints(modifier.clipToBounds()) {
+		// Fit the replay texture into the viewport without stretching it (the raw Minecraft texture has no Compose Image ContentScale).
 		val frameWidth = minOf(maxWidth, maxHeight * crop.aspect).coerceIn(1.dp, 200000.dp)
 		val frameHeight = (frameWidth / crop.aspect).coerceIn(1.dp, 200000.dp)
 		val left = (maxWidth - frameWidth) / 2
@@ -842,6 +850,7 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 		Box(
 			Modifier.offset(left, top)
 				.size(frameWidth, frameHeight)
+				.clipToBounds()
 				.background(cover)
 				.focusArea()
 				.focusRequester(flyFocus)
@@ -1194,7 +1203,7 @@ internal fun EditTools() {
 		Tooltip({ Label("Split (S or Ctrl+B). C is the blade tool, V goes back", lines = 2) }, Modifier, Alignment.TopCenter) {
 			ActionButton("Split", "scissors", enabled = Editor.clips.isNotEmpty(), primary = Editor.blade) { Editor.cutAt(Editor.playhead) }
 		}
-		Tooltip({ Label("Delete (Del). Ctrl+Del removes every clip", lines = 2) }, Modifier, Alignment.TopCenter) {
+		Tooltip({ Label("Delete selected (Del)", lines = 2) }, Modifier, Alignment.TopCenter) {
 			ActionButton("Delete", "trash", enabled = inspecting) { Editor.deleteSelected() }
 		}
 		Tooltip({ Label("Add a title at the playhead (T)", lines = 2) }, Modifier, Alignment.TopCenter) {

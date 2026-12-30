@@ -96,7 +96,6 @@ internal fun EditorPages() {
 		val density = LocalDensity.current
 		val availableWidth = maxWidth
 		val availableHeight = maxHeight
-		var libraryWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		var inspectorWidthOverride by remember { mutableStateOf<Dp?>(null) }
 		val maxTimelineHeight = (availableHeight - BAR_HEIGHT - 1.dp - TIMELINE_DIVIDER_HEIGHT - MIN_PREVIEW_HEIGHT).coerceAtLeast(112.dp)
 		val maxBaseTimelineHeight = (maxTimelineHeight - TRACK_HEIGHT_EXTRA).coerceAtLeast(112.dp)
@@ -108,7 +107,8 @@ internal fun EditorPages() {
 		}
 		val baseLibraryWidth = paneWidth(TIMELINE_HEIGHT, MIN_RECORDINGS_WIDTH)
 		val maxSideWidth = maxOf(MIN_RECORDINGS_WIDTH, maxWidth * 0.55f)
-		val recordingsWidth = (libraryWidthOverride ?: baseLibraryWidth).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
+		val savedLibraryWidth = Editor.libraryWidthDp.takeIf { it >= MIN_RECORDINGS_WIDTH.value }?.dp
+		val recordingsWidth = (savedLibraryWidth ?: baseLibraryWidth).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
 		val overlayInspecting = !exporting && (Editor.selectedTitle != null || Editor.selectedBlur != null)
 		val inspectorWidth = (inspectorWidthOverride ?: INSPECTOR_WIDTH).coerceIn(160.dp, maxOf(160.dp, availableWidth * 0.45f))
 		val videoWidth = paneWidth(BAR_HEIGHT, MIN_VIDEO_WIDTH)
@@ -125,8 +125,9 @@ internal fun EditorPages() {
 						vertical = true,
 						onDelta = { delta ->
 							val change = with(density) { delta.toDp() }
-							libraryWidthOverride = (recordingsWidth + change).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth)
+							Editor.updateLibraryWidthDp((recordingsWidth + change).coerceIn(MIN_RECORDINGS_WIDTH, maxSideWidth).value)
 						},
+						onDragStopped = Editor::persistLibraryWidthDp,
 					)
 				}
 				PreviewArea(Modifier.weight(1f).fillMaxHeight())
