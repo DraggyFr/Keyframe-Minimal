@@ -56,7 +56,6 @@ data class ExportSettings(
 	val audioStreams: Int get() = if (audio) maxOf(1, audioTitles.size) else 0
 }
 
-
 enum class SizeTarget(val megabytes: Int) {
 	BEST(0),
 	DISCORD(20),
