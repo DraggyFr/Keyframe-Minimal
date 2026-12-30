@@ -154,6 +154,11 @@ internal fun encodeHighlight(colour: Int, description: String): ByteArray {
 internal fun decodeHighlight(tick: Int, payload: ByteArray): Highlight =
 	DataInputStream(ByteArrayInputStream(payload)).run { Highlight(tick, readInt(), readUTF()) }
 
+private class FastByteArrayOutputStream(initialSize: Int) : ByteArrayOutputStream(initialSize) {
+	val bytes: ByteArray get() = buf
+	val byteCount: Int get() = count
+}
+
 class ReplayWriter(
 	path: Path,
 	header: ReplayHeader,
@@ -163,7 +168,7 @@ class ReplayWriter(
 	private val queue = LinkedBlockingQueue<Any>(capacity)
 	private val output = BufferedOutputStream(
 		Files.newOutputStream(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
-		1 shl 16,
+		1 shl 18,
 	)
 	private val raw = ByteArrayOutputStream()
 	private val thread = Thread(::drain, "Keyframe Recorder")
@@ -250,22 +255,23 @@ class ReplayWriter(
 
 	private fun flushChunk() {
 		if (raw.size() == 0) return
-		val compressed = ByteArrayOutputStream(raw.size())
+		val compressed = FastByteArrayOutputStream(raw.size())
 		val deflater = Deflater(compressionLevel)
 		try {
-			DeflaterOutputStream(compressed, deflater, 1 shl 16).use(raw::writeTo)
+			DeflaterOutputStream(compressed, deflater, 1 shl 18).use(raw::writeTo)
 		} finally {
 			deflater.end()
 		}
-		val compressedBytes = compressed.toByteArray()
-		val crc = CRC32().apply { update(compressedBytes) }.value.toInt()
+		val compressedBytes = compressed.bytes
+		val compressedLength = compressed.byteCount
+		val crc = CRC32().apply { update(compressedBytes, 0, compressedLength) }.value.toInt()
 		val header = ByteBuffer.allocate(CHUNK_HEADER_LEN)
-			.putInt(compressedBytes.size)
+			.putInt(compressedLength)
 			.putInt(crc)
 			.putInt(firstTick)
 			.putInt(raw.size())
 		output.write(header.array())
-		output.write(compressedBytes)
+		output.write(compressedBytes, 0, compressedLength)
 		raw.reset()
 	}
 

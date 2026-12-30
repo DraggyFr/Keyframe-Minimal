@@ -173,6 +173,7 @@ object Editor {
 	private var preloadBakeIndex = 0
 	private var preloadBakingFile: Path? = null
 	private val importGenerationId = AtomicLong()
+	private val libraryScanGeneration = AtomicLong()
 	private var preloadBakeLastProgress = 0f
 	private var preloadBakeLastProgressAt = 0L
 	private var preloadFinishPending = false
@@ -1921,7 +1922,12 @@ object Editor {
 		}
 	}
 
+	internal fun refreshLibraryAfterClipSaved() {
+		if (opened) scanLibrary()
+	}
+
 	private fun scanLibrary() {
+		val generation = libraryScanGeneration.incrementAndGet()
 		scanning = true
 		val mc = Minecraft.getInstance()
 		val protocol = protocol()
@@ -1929,7 +1935,11 @@ object Editor {
 			val found = try {
 				listOf(recordings, Recorder.clipsDirectory).flatMap { dir ->
 					Files.createDirectories(dir)
-					dir.listDirectoryEntries().filter { it.extension == ReplayFile.EXTENSION && Files.isRegularFile(it) }
+					dir.listDirectoryEntries().filter {
+						it.extension == ReplayFile.EXTENSION &&
+						!it.fileName.toString().endsWith(".tmp", ignoreCase = true) &&
+						Files.isRegularFile(it)
+					}
 				}.distinctBy(::canonicalRecordingPath)
 					.sortedWith(compareBy(nullsLast(reverseOrder())) { recordedTime(it) })
 			} catch (e: IOException) {
@@ -1943,14 +1953,12 @@ object Editor {
 			}
 			val metadata = uncached.zip(scanned).map { (path, info) -> Triple(path, stamp(path), info) }
 			mc.execute {
+				if (generation != libraryScanGeneration.get()) return@execute
 				metadata.forEach { (path, fileStamp, info) ->
 					scans[path] = info
 					stamps[path] = fileStamp
 					Thumbnails.forget(path)
 				}
-				library = libraryOf(found)
-			}
-			mc.execute {
 				library = libraryOf(found)
 				scanning = false
 			}

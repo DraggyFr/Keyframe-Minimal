@@ -8,6 +8,28 @@ import kotlin.test.assertEquals
 
 class RecordingScanTest {
 	@Test
+	fun oneClipRecordingWithoutSelectedClipStillDeduplicatesItsClipContainer() {
+		val directory = createTempDirectory("keyframe-recording-scan")
+		try {
+			val recordingPath = directory.resolve("2026-12-28_02-20-00-000.pbrm")
+			val clipPath = directory.resolve("2026-12-28_02-20-00-000.clip.pbrm")
+			Files.createFile(recordingPath)
+			Files.createFile(clipPath)
+			val clip = Clip(40, 140)
+			val recording = info(recordingPath, clip).withClips(listOf(clip), clip = null)
+			val clipContainer = info(clipPath, clip)
+
+			val entries = deduplicateRecordingEntries(listOf(clipContainer, recording))
+
+			assertEquals(listOf(recordingPath), entries.map { it.path })
+		} finally {
+			Files.deleteIfExists(directory.resolve("2026-12-28_02-20-00-000.pbrm"))
+			Files.deleteIfExists(directory.resolve("2026-12-28_02-20-00-000.clip.pbrm"))
+			Files.deleteIfExists(directory)
+		}
+	}
+
+	@Test
 	fun libraryEntriesPreferTheRecordingOverItsSameTimeClipContainer() {
 		val directory = createTempDirectory("keyframe-recording-scan")
 		try {

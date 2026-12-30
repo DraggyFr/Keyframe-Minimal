@@ -33,6 +33,7 @@ import org.polyfrost.keyframe.compat.toggle
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.submit
 *///?}
+import org.polyfrost.keyframe.editor.Editor
 import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.playback.CapturedWorld
 import org.polyfrost.keyframe.playback.ChangedPayload
@@ -416,6 +417,7 @@ object Recorder {
 			Files.createDirectories(target.parent)
 			if (Files.exists(thumbnailFile(path))) Files.copy(thumbnailFile(path), thumbnailFile(target), StandardCopyOption.REPLACE_EXISTING)
 			trimClips(path, target, protocol, clips, tick, Keyframe.clipBoot)
+			Minecraft.getInstance().execute { Editor.refreshLibraryAfterClipSaved() }
 			ShadowReplay.announceSaved()
 		} catch (e: IOException) {
 			LOGGER.warn("Could not save clip from {}", path, e)
@@ -475,6 +477,8 @@ object Recorder {
 				split(path, clips, lastClipTick, hasRecording, protocol)
 			} catch (e: IOException) {
 				LOGGER.warn("Could not sort {} into clips and recordings", path, e)
+			} finally {
+				if (clips.isNotEmpty()) Minecraft.getInstance().execute { Editor.refreshLibraryAfterClipSaved() }
 			}
 		}
 		if (wait) saving.get()

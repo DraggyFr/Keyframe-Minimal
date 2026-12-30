@@ -215,11 +215,13 @@ internal fun deduplicateRecordingEntries(infos: List<RecordingInfo>): List<Recor
 	val byPath = LinkedHashMap<Pair<Path, Clip?>, RecordingInfo>()
 	for (info in infos) byPath.putIfAbsent(canonicalRecordingPath(info.path) to info.clip, info)
 	val entries = byPath.values.toList()
-	val sourceEntries = entries.asSequence()
+	val sourceClips = entries.asSequence()
 		.filterNot(RecordingInfo::isClipFile)
-		.mapNotNull { info -> info.recordedAt?.let { recordingBase(info.path) to it } }
+		.flatMap { info ->
+			(info.clip?.let(::listOf) ?: info.clips).asSequence().map { recordingBase(info.path) to it }
+		}
 		.toHashSet()
 	return entries.filterNot { info ->
-		info.isClipFile && info.recordedAt?.let { (recordingBase(info.path) to it) in sourceEntries } == true
+		info.isClipFile && info.clip?.let { (recordingBase(info.path) to it) in sourceClips } == true
 	}
 }
