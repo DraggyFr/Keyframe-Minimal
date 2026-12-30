@@ -441,14 +441,8 @@ object Export {
 				val ffmpeg = Ffmpeg.resolve(exportSettings.ffmpegPath, ffmpegInstallRoot)
 				val resolvedSettings = exportSettings.withBestEncoder(ffmpeg)
 				Files.createDirectories(resolvedSettings.outputDir)
-				val gpuMotionBlur =
-					//? if <1.21.11 {
-					true
-					//?} else {
-					false
-					//?}
 				LOGGER.info("[Keyframe Export] using {} at {} FPS", resolvedSettings.encoder.ffmpegName, resolvedSettings.fps)
-				val session = Session(resolvedSettings, totalFrames, startTick, ffmpeg, nv12, gpuMotionBlur)
+				val session = Session(resolvedSettings, totalFrames, startTick, ffmpeg, nv12)
 				mc.execute {
 					if (generationId == startGeneration && busy) begin(session)
 					else discard(session)
@@ -492,17 +486,17 @@ object Export {
 		if (paused) return pausedProgress?.copy(message = "Paused", paused = true)
 		val active = session
 		if (active == null) return lastProgress?.takeIf { busy || it.complete }
-		// captured counts complete output frames after motion-blur samples are collapsed.
-		// Render-sample indices include pre-roll and extra blur samples, so they are
-		// not a reliable output-frame progress cursor.
-		val displayFrames = active.captured.coerceIn(0, active.totalFrames)
+		// The readback counter tracks every high-FPS render sample. Report progress
+		// in completed output frames after FFmpeg's motion-blur reduction.
+		val blurSamples = active.settings.blurSamples.coerceAtLeast(1)
+		val displayFrames = active.capturedOutputFrames.coerceIn(0, active.totalFrames)
 		val now = System.nanoTime()
 		val elapsed = (now - active.firstCapture).coerceAtLeast(1L)
-		val averageFps = if (active.firstCapture > 0L) active.captured * NANOS_PER_SECOND.toDouble() / elapsed else 0.0
+		val averageFps = if (active.firstCapture > 0L) active.capturedOutputFrames * NANOS_PER_SECOND.toDouble() / elapsed else 0.0
 		// Freeze the live FPS indicator once all output frames have been captured;
 		// FFmpeg may still be encoding and muxing while the export shows 100%.
 		val captureComplete = displayFrames >= active.totalFrames
-		val fps = if (captureComplete || active.finishingReadbacks) 0.0 else active.recentFps.takeIf { it > 0.0 } ?: averageFps
+		val fps = if (captureComplete || active.finishingReadbacks) 0.0 else active.recentFps.takeIf { it > 0.0 }?.div(blurSamples) ?: averageFps
 		val eta = if (captureComplete || active.finishingReadbacks) 0 else if (fps > 0.0) ceil((active.totalFrames - displayFrames).coerceAtLeast(0) / fps).toInt() else null
 		val message = when {
 			active.frame < 0 -> "Preparing..."
@@ -606,10 +600,10 @@ object Export {
 	fun beginFrame(): Int {
 		val session = session ?: return 0
 		enterExportRenderPass()
-		val samples = session.settings.blurSamples.coerceAtLeast(1)
-		val finalBlurSample = session.frame >= 0 && (samples == 1 || session.frame % samples == samples - 1)
-		session.hudVisibleForFrame = finalBlurSample && session.settings.hud && FreeCamera.current == null
-		session.handVisibleForFrame = finalBlurSample && session.settings.hand && FreeCamera.current == null
+		// The FFmpeg temporal blend consumes every sub-frame, so render HUD and
+		// hand consistently into every sample instead of only the final one.
+		session.hudVisibleForFrame = session.settings.hud && FreeCamera.current == null
+		session.handVisibleForFrame = session.settings.hand && FreeCamera.current == null
 		// Offscreen export must continue while GLFW is unfocused (Alt+Tab).
 		if (session.finishingReadbacks) {
 			session.armed = true
@@ -652,7 +646,7 @@ object Export {
 		// The last GPU readback can finish during the editor-overlay capture hook.
 		// Restore fullscreen only after this frame has exited the export render
 		// pass, so Compose receives the live window dimensions and scale.
-		if (editorFullscreenHold && session.captured >= session.outputFrames) {
+		if (editorFullscreenHold && session.capturedOutputFrames >= session.outputFrames) {
 			EditorExport.onFinalFrameRendered()
 		}
 		if (this.session === session) refreshStatus(session)
@@ -725,12 +719,12 @@ object Export {
 		session.frame++
 		if (session.frame >= session.renderFrames) {
 			try {
-				session.frozenFps = if (session.firstCapture > 0L) session.captured * NANOS_PER_SECOND.toDouble() / (System.nanoTime() - session.firstCapture).coerceAtLeast(1L) else 0.0
+				session.frozenFps = if (session.firstCapture > 0L) session.capturedOutputFrames * NANOS_PER_SECOND.toDouble() / (System.nanoTime() - session.firstCapture).coerceAtLeast(1L) else 0.0
 				GlDevice.createCommandEncoder().submit()
 				session.finishingReadbacks = true
 				session.ticking = true
 				LOGGER.info("[Keyframe Export] render loop reached its end: {}/{} render samples; {}/{} output frames captured",
-					session.frame, session.renderFrames, session.captured, session.outputFrames)
+					session.frame, session.renderFrames, session.capturedOutputFrames, session.outputFrames)
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
 			}
@@ -996,60 +990,17 @@ object Export {
 			val texture = if (session.frame >= 0 && session.settings.blurs.isNotEmpty()) {
 				PreviewBlurRenderer.applyTimelineBlurs(sourceTexture, session.settings.width, session.settings.height, frameSeconds, session.settings.blurs)
 			} else sourceTexture
-			val samples = session.settings.blurSamples.coerceAtLeast(1)
-			val sampleIndex = session.frame % samples
-			val needsReadback =
-				//? if <1.21.11 {
-				samples == 1 || sampleIndex == samples - 1
-				//?} else {
-				true
-				//?}
-			if (needsReadback && session.idle.isEmpty()) {
+			// Read every shutter sub-frame. FFmpeg applies the original tmix +
+			// sample-selection pipeline using the configured blurSamples/shutter.
+			if (session.idle.isEmpty()) {
 				session.readbackNanos += System.nanoTime() - start
 				return false
-			}
-			val blurredTexture: Int? =
-				//? if <1.21.11 {
-				if (samples > 1) PreviewBlurRenderer.accumulateMotionBlur(
-					texture,
-					session.settings.width,
-					session.settings.height,
-					sampleIndex,
-					samples,
-					session.settings.shutter,
-				) else null
-				//?} else {
-				null
-				//?}
-			if (samples > 1 && blurredTexture == null) {
-				//? if <1.21.11 {
-				session.readbackNanos += System.nanoTime() - start
-				return true
-				//?}
 			}
 			val slot = session.idle.removeFirst()
 			val encoder = GlDevice.createCommandEncoder()
 			if (session.nv12 != null) {
-				if (blurredTexture == null) session.nv12.convert(texture, slot.buffer)
-				else {
-					//? if <1.21.11 {
-					session.nv12.convertTextureId(blurredTexture, slot.buffer)
-					//?} else {
-					session.nv12.convert(texture, slot.buffer)
-					//?}
-				}
-			} else if (blurredTexture != null) {
-				//? if <1.21.11 {
-				PreviewBlurRenderer.readAccumulation(slot.buffer, session.settings.width, session.settings.height)
-				//?} else {
-				encoder.copyTextureToBuffer(texture, slot.buffer, 0, Runnable {}, 0)
-				//?}
+				session.nv12.convert(texture, slot.buffer)
 			} else {
-				//? if >=26.4 {
-				/*encoder.copyTextureToBuffer(texture, slot.buffer, 0L, 0)
-				*///?} elif >=1.21.11 {
-				/*encoder.copyTextureToBuffer(texture, slot.buffer, 0L, Runnable {}, 0)
-				*///?} else
 				encoder.copyTextureToBuffer(texture, slot.buffer, 0, Runnable {}, 0)
 			}
 			slot.fence = encoder.createFence()
@@ -1077,7 +1028,7 @@ object Export {
 			session.inFlight.removeFirst()
 			session.queue.add(slot)
 			session.captured++
-			if (session.captured >= session.outputFrames && !editorFullscreenHold) {
+			if (session.capturedOutputFrames >= session.outputFrames && !editorFullscreenHold) {
 				// Release the window lock as soon as the last rendered frame is
 				// read back, not after FFmpeg's video encode/mux finalization.
 				restoreFullscreenAfterExport()
@@ -1094,9 +1045,9 @@ object Export {
 			collect(session, 0)
 			// Do not block Minecraft's render thread waiting for GPU fences or
 			// FFmpeg stdin. Poll until every frame has reached the writer thread.
-			if (session.captured < session.outputFrames || session.writer.isAlive) return
-			LOGGER.info("[Keyframe Export] capture/readback loop exited: {}/{} output frames; writer drained",
-				session.captured, session.outputFrames)
+			if (session.captured < session.renderFrames || session.writer.isAlive) return
+			LOGGER.info("[Keyframe Export] capture/readback loop exited: {}/{} render samples; writer drained",
+				session.captured, session.renderFrames)
 			session.waiting = false
 			session.backpressured = false
 			finalizingSession = session
@@ -1122,7 +1073,7 @@ object Export {
 		val stdin = session.process.outputStream
 		try {
 			val chunk = ByteArray(WRITE_CHUNK)
-			repeat(session.outputFrames) {
+			repeat(session.renderFrames) {
 				val slot = session.queue.take()
 				val data = slot.data!!.apply { clear() }
 				while (data.hasRemaining()) {
@@ -1385,7 +1336,7 @@ object Export {
 	private fun restore(session: Session) {
 		capturingFrame = false
 		closeControls()
-		lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.captured.coerceAtMost(session.totalFrames), 0.0, null, "Finalizing MP4...", false, false)
+		lastProgress = ExportProgressSnapshot(session.totalFrames, session.totalFrames, session.capturedOutputFrames.coerceAtMost(session.totalFrames), 0.0, null, "Finalizing MP4...", false, false)
 		session.armed = false
 		session.ticking = false
 		session.pendingTicks = 0
@@ -1489,7 +1440,6 @@ object Export {
 		startTick: Int,
 		val ffmpeg: Path,
 		val nv12: Nv12Converter?,
-		gpuMotionBlur: Boolean,
 	) {
 		private val stem = run {
 			val base = "keyframe-${Util.getFilenameFormattedDateTime()}"
@@ -1511,8 +1461,7 @@ object Export {
 		val trackPcm: Map<String, Path> = if (settings.audio) settings.tracks.withIndex().associate { (i, track) -> track to tempDirectory.resolve("$stem.tmp.$i.pcm") } else emptyMap()
 		val trackOut: Map<String, FileChannel> = trackPcm.mapValues { FileChannel.open(it.value, StandardOpenOption.CREATE, StandardOpenOption.WRITE) }
 		val frameBytes = if (nv12 != null) settings.width * settings.height * 3 / 2 else settings.width * settings.height * 4
-		private val videoSettings = settings.copy(blurSamples = if (gpuMotionBlur) 1 else settings.blurSamples)
-		val process = launch(Ffmpeg.videoCommand(ffmpeg, videoSettings, video, nv12 != null, totalFrames), log)
+		val process = launch(Ffmpeg.videoCommand(ffmpeg, settings, video, nv12 != null, totalFrames), log)
 		val idle = ArrayDeque<Readback>()
 		val inFlight = ArrayDeque<Readback>()
 		val slots = mutableListOf<Readback>()
@@ -1564,7 +1513,9 @@ object Export {
 		var startTime = 0L
 		var endTime = 0L
 		var waiting = false
+		// Number of read-back render samples; output frames are derived after grouping by blurSamples.
 		var captured = 0
+		val capturedOutputFrames: Int get() = captured / settings.blurSamples.coerceAtLeast(1)
 		var firstCapture = 0L
 		var recentFps = 0.0
 		var statusTime = 0L
