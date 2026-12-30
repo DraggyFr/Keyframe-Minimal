@@ -376,7 +376,7 @@ abstract class PuppetCore {
 	internal var snapshot: Snapshot? = null
 		private set
 	private var previous: Snapshot? = null
-	protected val previousSnapshot: Snapshot? get() = previous
+	internal val previousSnapshot: Snapshot? get() = previous
 	internal val pendingSlots = HashMap<Int, ByteArray>()
 	internal val knownSlots = HashMap<Int, ByteArray>()
 	private var cameraReader: ReplayReader? = null
