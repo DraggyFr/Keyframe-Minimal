@@ -280,6 +280,7 @@ object Export {
 				width.get(0) to height.get(0)
 			}
 			if (windowSize.first <= 0 || windowSize.second <= 0 || framebufferSize.first <= 0 || framebufferSize.second <= 0) return@Runnable
+			// Mirror GLFW window/framebuffer callbacks before recalculating screen coordinates.
 			window.width = windowSize.first
 			window.height = windowSize.second
 			window.setWidth(framebufferSize.first)
@@ -294,7 +295,6 @@ object Export {
 		}
 		if (RenderSystem.isOnRenderThread()) synchronize.run() else mc.execute(synchronize)
 	}
-
 
 	/** Switch the complete Minecraft render surface to export-space dimensions. */
 	@JvmStatic
@@ -402,10 +402,7 @@ object Export {
 	}
 
 	fun start(settings: ExportSettings, totalFrames: Int, startTick: Int) {
-		val useFullChromaH264 = settings.container in VideoEncoder.X264.codec.containers
-		val exportSettings = if (useFullChromaH264) {
-			settings.copy(encoder = VideoEncoder.X264, colorFormat = ColorFormat.YUV444, autoEncoder = false)
-		} else settings
+		val exportSettings = settings
 		val problem = if (busy) "an export is already running" else problem(exportSettings, totalFrames)
 		if (problem != null) {
 			report("Export failed: $problem")
@@ -442,10 +439,16 @@ object Export {
 		thread(name = "Keyframe Export", isDaemon = true) {
 			try {
 				val ffmpeg = Ffmpeg.resolve(exportSettings.ffmpegPath, ffmpegInstallRoot)
-				val resolvedSettings = if (useFullChromaH264) exportSettings else exportSettings.withBestEncoder(ffmpeg)
+				val resolvedSettings = exportSettings.withBestEncoder(ffmpeg)
 				Files.createDirectories(resolvedSettings.outputDir)
+				val gpuMotionBlur =
+					//? if <1.21.11 {
+					true
+					//?} else {
+					false
+					//?}
 				LOGGER.info("[Keyframe Export] using {} at {} FPS", resolvedSettings.encoder.ffmpegName, resolvedSettings.fps)
-				val session = Session(resolvedSettings, totalFrames, startTick, ffmpeg, nv12)
+				val session = Session(resolvedSettings, totalFrames, startTick, ffmpeg, nv12, gpuMotionBlur)
 				mc.execute {
 					if (generationId == startGeneration && busy) begin(session)
 					else discard(session)
@@ -603,8 +606,10 @@ object Export {
 	fun beginFrame(): Int {
 		val session = session ?: return 0
 		enterExportRenderPass()
-		session.hudVisibleForFrame = session.settings.hud && FreeCamera.current == null
-		session.handVisibleForFrame = session.settings.hand && FreeCamera.current == null
+		val samples = session.settings.blurSamples.coerceAtLeast(1)
+		val finalBlurSample = session.frame >= 0 && (samples == 1 || session.frame % samples == samples - 1)
+		session.hudVisibleForFrame = finalBlurSample && session.settings.hud && FreeCamera.current == null
+		session.handVisibleForFrame = finalBlurSample && session.settings.hand && FreeCamera.current == null
 		// Offscreen export must continue while GLFW is unfocused (Alt+Tab).
 		if (session.finishingReadbacks) {
 			session.armed = true
@@ -647,7 +652,7 @@ object Export {
 		// The last GPU readback can finish during the editor-overlay capture hook.
 		// Restore fullscreen only after this frame has exited the export render
 		// pass, so Compose receives the live window dimensions and scale.
-		if (editorFullscreenHold && session.captured >= session.readbackFrames) {
+		if (editorFullscreenHold && session.captured >= session.outputFrames) {
 			EditorExport.onFinalFrameRendered()
 		}
 		if (this.session === session) refreshStatus(session)
@@ -724,8 +729,8 @@ object Export {
 				GlDevice.createCommandEncoder().submit()
 				session.finishingReadbacks = true
 				session.ticking = true
-				LOGGER.info("[Keyframe Export] render loop reached its end: {}/{} render samples; {}/{} render samples read back",
-					session.frame, session.renderFrames, session.captured, session.readbackFrames)
+				LOGGER.info("[Keyframe Export] render loop reached its end: {}/{} render samples; {}/{} output frames captured",
+					session.frame, session.renderFrames, session.captured, session.outputFrames)
 			} catch (e: Exception) {
 				abort(session, e.message ?: e.toString())
 			}
@@ -991,14 +996,54 @@ object Export {
 			val texture = if (session.frame >= 0 && session.settings.blurs.isNotEmpty()) {
 				PreviewBlurRenderer.applyTimelineBlurs(sourceTexture, session.settings.width, session.settings.height, frameSeconds, session.settings.blurs)
 			} else sourceTexture
-if (session.idle.isEmpty()) {
+			val samples = session.settings.blurSamples.coerceAtLeast(1)
+			val sampleIndex = session.frame % samples
+			val needsReadback =
+				//? if <1.21.11 {
+				samples == 1 || sampleIndex == samples - 1
+				//?} else {
+				true
+				//?}
+			if (needsReadback && session.idle.isEmpty()) {
 				session.readbackNanos += System.nanoTime() - start
 				return false
+			}
+			val blurredTexture: Int? =
+				//? if <1.21.11 {
+				if (samples > 1) PreviewBlurRenderer.accumulateMotionBlur(
+					texture,
+					session.settings.width,
+					session.settings.height,
+					sampleIndex,
+					samples,
+					session.settings.shutter,
+				) else null
+				//?} else {
+				null
+				//?}
+			if (samples > 1 && blurredTexture == null) {
+				//? if <1.21.11 {
+				session.readbackNanos += System.nanoTime() - start
+				return true
+				//?}
 			}
 			val slot = session.idle.removeFirst()
 			val encoder = GlDevice.createCommandEncoder()
 			if (session.nv12 != null) {
-				session.nv12.convert(texture, slot.buffer)
+				if (blurredTexture == null) session.nv12.convert(texture, slot.buffer)
+				else {
+					//? if <1.21.11 {
+					session.nv12.convertTextureId(blurredTexture, slot.buffer)
+					//?} else {
+					session.nv12.convert(texture, slot.buffer)
+					//?}
+				}
+			} else if (blurredTexture != null) {
+				//? if <1.21.11 {
+				PreviewBlurRenderer.readAccumulation(slot.buffer, session.settings.width, session.settings.height)
+				//?} else {
+				encoder.copyTextureToBuffer(texture, slot.buffer, 0, Runnable {}, 0)
+				//?}
 			} else {
 				//? if >=26.4 {
 				/*encoder.copyTextureToBuffer(texture, slot.buffer, 0L, 0)
@@ -1032,7 +1077,7 @@ if (session.idle.isEmpty()) {
 			session.inFlight.removeFirst()
 			session.queue.add(slot)
 			session.captured++
-			if (session.captured >= session.readbackFrames && !editorFullscreenHold) {
+			if (session.captured >= session.outputFrames && !editorFullscreenHold) {
 				// Release the window lock as soon as the last rendered frame is
 				// read back, not after FFmpeg's video encode/mux finalization.
 				restoreFullscreenAfterExport()
@@ -1049,9 +1094,9 @@ if (session.idle.isEmpty()) {
 			collect(session, 0)
 			// Do not block Minecraft's render thread waiting for GPU fences or
 			// FFmpeg stdin. Poll until every frame has reached the writer thread.
-			if (session.captured < session.readbackFrames || session.writer.isAlive) return
-			LOGGER.info("[Keyframe Export] capture/readback loop exited: {}/{} render samples; writer drained",
-				session.captured, session.readbackFrames)
+			if (session.captured < session.outputFrames || session.writer.isAlive) return
+			LOGGER.info("[Keyframe Export] capture/readback loop exited: {}/{} output frames; writer drained",
+				session.captured, session.outputFrames)
 			session.waiting = false
 			session.backpressured = false
 			finalizingSession = session
@@ -1077,7 +1122,7 @@ if (session.idle.isEmpty()) {
 		val stdin = session.process.outputStream
 		try {
 			val chunk = ByteArray(WRITE_CHUNK)
-			repeat(session.readbackFrames) {
+			repeat(session.outputFrames) {
 				val slot = session.queue.take()
 				val data = slot.data!!.apply { clear() }
 				while (data.hasRemaining()) {
@@ -1444,6 +1489,7 @@ if (session.idle.isEmpty()) {
 		startTick: Int,
 		val ffmpeg: Path,
 		val nv12: Nv12Converter?,
+		gpuMotionBlur: Boolean,
 	) {
 		private val stem = run {
 			val base = "keyframe-${Util.getFilenameFormattedDateTime()}"
@@ -1465,7 +1511,8 @@ if (session.idle.isEmpty()) {
 		val trackPcm: Map<String, Path> = if (settings.audio) settings.tracks.withIndex().associate { (i, track) -> track to tempDirectory.resolve("$stem.tmp.$i.pcm") } else emptyMap()
 		val trackOut: Map<String, FileChannel> = trackPcm.mapValues { FileChannel.open(it.value, StandardOpenOption.CREATE, StandardOpenOption.WRITE) }
 		val frameBytes = if (nv12 != null) settings.width * settings.height * 3 / 2 else settings.width * settings.height * 4
-		val process = launch(Ffmpeg.videoCommand(ffmpeg, settings, video, nv12 != null, totalFrames), log)
+		private val videoSettings = settings.copy(blurSamples = if (gpuMotionBlur) 1 else settings.blurSamples)
+		val process = launch(Ffmpeg.videoCommand(ffmpeg, videoSettings, video, nv12 != null, totalFrames), log)
 		val idle = ArrayDeque<Readback>()
 		val inFlight = ArrayDeque<Readback>()
 		val slots = mutableListOf<Readback>()
@@ -1486,7 +1533,7 @@ if (session.idle.isEmpty()) {
 
 		val schedule = TickSchedule(settings.renderFps)
 		val renderFrames = totalFrames * settings.blurSamples
-		val readbackFrames = renderFrames
+		val outputFrames = totalFrames
 		val firstFrame = -preRollFrames(startTick, settings.renderFps)
 		var frame = firstFrame
 		var pendingTicks = 0
