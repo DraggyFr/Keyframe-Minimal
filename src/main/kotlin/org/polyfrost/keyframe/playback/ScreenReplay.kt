@@ -47,6 +47,9 @@ import org.polyfrost.compose.minecraft.screen.ComposeScreen
 
 //? if >=1.21.1 {
 import androidx.compose.ui.geometry.Offset
+import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
+import com.mojang.serialization.JsonOps
 //? if >=1.21.11
 //import com.mojang.blaze3d.platform.cursor.CursorType
 import com.mojang.blaze3d.systems.RenderSystem
@@ -89,6 +92,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.scores.DisplaySlot
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.ComponentSerialization
 import org.polyfrost.compose.minecraft.screen.ComposeScreen
 //?}
 import net.minecraft.client.player.LocalPlayer
@@ -1046,18 +1050,27 @@ object ScreenReplay : ScreenReplayCore() {
 
 	override fun pauseScreen() = PauseScreen(true)
 
+	private fun encodeComponent(component: Component?): String? = component?.let {
+		ComponentSerialization.CODEC.encodeStart(JsonOps.INSTANCE, it).result().orElse(JsonPrimitive(it.string)).toString()
+	}
+
+	private fun decodeComponent(encoded: String): Component =
+		runCatching {
+			ComponentSerialization.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(encoded)).result().orElse(null)
+		}.getOrNull() ?: Component.literal(encoded)
+
 	fun encodeScreenTransition(screen: Screen?, style: String?): ByteArray {
 		val disconnected = screen as? DisconnectedScreen
-		val title = screen?.takeIf { it is LevelLoadingScreen || it is DisconnectedScreen }?.getTitle()?.string
-		val reason = disconnected?.let(::disconnectReason)
+		val title = screen?.takeIf { it is LevelLoadingScreen || it is DisconnectedScreen }?.let { encodeComponent(it.getTitle()) }
+		val reason = disconnected?.let(::disconnectReason)?.let(::encodeComponent)
 		return encodeTransition(screen?.javaClass?.name.orEmpty(), style, title, reason)
 	}
 
-	private fun disconnectReason(screen: DisconnectedScreen): String? {
+	private fun disconnectReason(screen: DisconnectedScreen): Component? {
 		val field = screen.javaClass.declaredFields.firstOrNull { it.type == DisconnectionDetails::class.java } ?: return null
 		return runCatching {
 			field.isAccessible = true
-			(field.get(screen) as? DisconnectionDetails)?.reason()?.string
+			(field.get(screen) as? DisconnectionDetails)?.reason()
 		}.getOrNull()
 	}
 
@@ -1084,7 +1097,7 @@ object ScreenReplay : ScreenReplayCore() {
 		PauseScreen::class.java.name -> PauseScreen(true)
 		DisconnectedScreen::class.java.name -> {
 			val (title, reason) = recordedDisconnectText() ?: ("Disconnected" to "")
-			DisconnectedScreen(current ?: TitleScreen(), Component.literal(title), Component.literal(reason))
+			DisconnectedScreen(current ?: TitleScreen(), decodeComponent(title), decodeComponent(reason))
 		}
 		//? if >=1.21.11 {
 		/*ChatScreen::class.java.name -> ChatScreen("", false)
