@@ -19,7 +19,6 @@ import org.polyfrost.keyframe.compat.tick
 import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.export.ExportSettings
 import org.polyfrost.keyframe.export.Ffmpeg
-import org.polyfrost.keyframe.export.ColorFormat
 import org.polyfrost.keyframe.export.VideoEncoder
 import org.polyfrost.keyframe.export.TitleSpan
 import org.polyfrost.keyframe.export.BlurSpan
@@ -256,10 +255,12 @@ object EditorExport {
 				this.job = null
 				finishing = false
 				finalStatus = EditorExportStatus(1f, expectedFrames(job), expectedFrames(job), 0.0, 0, "Export Complete", true)
-				clean(job, preserve = output)
 				mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.0f, 1.0f))
 				Editor.returnFromExport()
 				Export.endEditorExportFullscreen()
+				thread(name = "Keyframe Export Cleanup", isDaemon = true) {
+					runCatching { clean(job, preserve = output) }
+				}
 			} catch (e: IOException) {
 				this.job = null
 				finishing = false
@@ -279,7 +280,7 @@ object EditorExport {
 			} catch (e: IOException) {
 				e.message ?: e.toString()
 			}
-			if (failure == null) clean(job, preserve = output) else LOGGER.warn(hideHome("Could not join the parts in ${job.parts}: $failure"))
+			if (failure != null) LOGGER.warn(hideHome("Could not join the parts in ${job.parts}: $failure"))
 			mc.execute {
 				if (this.job !== job) return@execute
 				this.job = null
@@ -296,6 +297,11 @@ object EditorExport {
 				}
 				Editor.returnFromExport()
 				Export.endEditorExportFullscreen()
+				if (failure == null) {
+					thread(name = "Keyframe Export Cleanup", isDaemon = true) {
+						runCatching { clean(job, preserve = output) }
+					}
+				}
 			}
 		}
 	}
@@ -391,11 +397,7 @@ object EditorExport {
 		val joined = job.parts.resolveSibling("${job.parts.fileName}.joined.tmp")
 		val fitted = job.parts.resolveSibling("${job.parts.fileName}.joined.fit.tmp")
 		val crossfades = job.clips.indices.map { overlap(job.clips, it).toDouble() / TICKS_PER_SECOND }
-		val settings = if (job.settings.container in VideoEncoder.X264.codec.containers) {
-			job.settings.copy(encoder = VideoEncoder.X264, colorFormat = ColorFormat.YUV444, autoEncoder = false)
-		} else {
-			job.settings.withBestEncoder(ffmpeg)
-		}
+		val settings = job.settings.withBestEncoder(ffmpeg)
 		val durations = job.clips.map { exportFrames(it.length, settings.fps, it.speed).toDouble() / settings.fps }
 		val command = Ffmpeg.transitionCommand(
 			ffmpeg, parts, Ffmpeg.transitionGraph(durations, crossfades, settings), settings, joined, durations.sum(),
