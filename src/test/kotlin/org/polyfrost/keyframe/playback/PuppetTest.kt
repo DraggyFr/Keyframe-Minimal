@@ -23,6 +23,28 @@ class PuppetTest {
 	)
 
 	@Test
+	fun slowPreviewInterpolationAdvancesContinuouslyAcrossClientTicks() {
+		val first = snapshot.copy(x = 0.0, y = 0.0, z = 0.0)
+		val middle = snapshot.copy(x = 1.0, y = 0.0, z = 0.0)
+		val last = snapshot.copy(x = 2.0, y = 0.0, z = 0.0)
+
+		val firstClientTick = slowReplayPositions(first, middle, 0.5, 0.5)!!
+		val secondClientTick = slowReplayPositions(middle, last, 0.0, 0.5)!!
+
+		assertEquals(0.5, firstClientTick.from.x)
+		assertEquals(1.0, firstClientTick.to.x)
+		assertEquals(firstClientTick.to, secondClientTick.from)
+		assertEquals(1.5, secondClientTick.to.x)
+	}
+
+	@Test
+	fun slowPreviewInterpolationDoesNotBlendAcrossLargeTeleports() {
+		val before = snapshot.copy(x = 0.0, y = 0.0, z = 0.0)
+		val after = snapshot.copy(x = 10.0, y = 0.0, z = 0.0)
+		assertNull(slowReplayPositions(before, after, 0.5, 0.5))
+	}
+
+	@Test
 	fun screenEffectsRoundTrip() {
 		assertEquals(snapshot.effects, decodeSnapshot(encodeSnapshot(snapshot)).effects)
 	}

@@ -100,6 +100,33 @@ internal const val CARRIED_SLOT = -1
 private const val MENU_SLOT = 1 shl 24
 private const val SNAP_DISTANCE_SQR = 5.0 * 5.0
 
+internal data class ReplayPosition(val x: Double, val y: Double, val z: Double)
+
+internal data class ReplayPositionRange(val from: ReplayPosition, val to: ReplayPosition)
+
+internal fun slowReplayPositions(
+	previous: Snapshot,
+	current: Snapshot,
+	fraction: Double,
+	rate: Double,
+): ReplayPositionRange? {
+	val dx = current.x - previous.x
+	val dy = current.y - previous.y
+	val dz = current.z - previous.z
+	if (dx * dx + dy * dy + dz * dz > SNAP_DISTANCE_SQR) return null
+	if (!fraction.isFinite() || !rate.isFinite() || rate <= 0.0 || rate > 0.5) return null
+
+	fun at(progress: Double) = ReplayPosition(
+		previous.x + dx * progress,
+		previous.y + dy * progress,
+		previous.z + dz * progress,
+	)
+
+	val from = fraction.coerceIn(0.0, 1.0)
+	val to = (from + rate).coerceIn(from, 1.0)
+	return ReplayPositionRange(at(from), at(to))
+}
+
 internal fun menuSlot(containerId: Int, index: Int): Int = MENU_SLOT or ((containerId and 0xFFF) shl 12) or (index and 0xFFF)
 
 internal fun menuSlotIndex(slot: Int, containerId: Int): Int =
@@ -349,6 +376,7 @@ abstract class PuppetCore {
 	internal var snapshot: Snapshot? = null
 		private set
 	private var previous: Snapshot? = null
+	protected val previousSnapshot: Snapshot? get() = previous
 	internal val pendingSlots = HashMap<Int, ByteArray>()
 	internal val knownSlots = HashMap<Int, ByteArray>()
 	private var cameraReader: ReplayReader? = null
@@ -507,13 +535,15 @@ object Puppet : PuppetCore() {
 		applySlots(player)
 		player.inventory.selectedSlot = Math.clamp(snapshot.selectedSlot.toLong(), 0, Inventory.getSelectionSize() - 1)
 		applyBody(player, snapshot)
-		val old = oldPosition(snapshot)
-		player.xo = old.x
-		player.yo = old.y
-		player.zo = old.z
-		player.xOld = old.x
-		player.yOld = old.y
-		player.zOld = old.z
+		if (!applySlowPlaybackPosition(player, snapshot)) {
+			val old = oldPosition(snapshot)
+			player.xo = old.x
+			player.yo = old.y
+			player.zo = old.z
+			player.xOld = old.x
+			player.yOld = old.y
+			player.zOld = old.z
+		}
 	}
 
 	fun afterRide(player: LocalPlayer) {
@@ -527,6 +557,7 @@ object Puppet : PuppetCore() {
 		if (!Keyframe.active || Keyframe.rolling) return
 		val snapshot = snapshot ?: return
 		applyBody(player, snapshot)
+		applySlowPlaybackPosition(player, snapshot)
 		player.run {
 			useItemRemaining = snapshot.useItemRemaining
 			attackStrengthTicker = snapshot.attackStrengthTicker
@@ -708,6 +739,21 @@ object Puppet : PuppetCore() {
 			}
 		}
 		pendingSlots.clear()
+	}
+
+	private fun applySlowPlaybackPosition(player: LocalPlayer, snapshot: Snapshot): Boolean {
+		if (player.vehicle != null) return false
+		val (fraction, rate) = Keyframe.previewPositionInterpolation ?: return false
+		val previous = previousSnapshot ?: return false
+		val positions = slowReplayPositions(previous, snapshot, fraction, rate) ?: return false
+		player.setPos(positions.to.x, positions.to.y, positions.to.z)
+		player.xo = positions.from.x
+		player.yo = positions.from.y
+		player.zo = positions.from.z
+		player.xOld = positions.from.x
+		player.yOld = positions.from.y
+		player.zOld = positions.from.z
+		return true
 	}
 
 	private fun applyBody(player: LocalPlayer, snapshot: Snapshot) {

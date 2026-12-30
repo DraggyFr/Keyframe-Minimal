@@ -704,6 +704,21 @@ abstract class KeyframeCore {
 			(it.clipSpeed * it.speed * it.playbackRate).coerceIn(0.25f, 4f)
 		} ?: 1f
 
+	/**
+	 * Returns the fractional source-tick offset and playback rate for slow
+	 * preview interpolation. Entity rendering should span only the replay
+	 * fraction advanced during the current client tick.
+	 */
+	internal val previewPositionInterpolation: Pair<Double, Double>?
+		get() {
+			val active = session?.takeIf {
+				it.preview && it.playing && !it.fastSeeking && it.tick >= it.rollTo && it.settle == 0
+			} ?: return null
+			val rate = active.clipSpeed * active.speed * active.playbackRate
+			if (rate <= 0f || rate > 0.5f) return null
+			return active.playbackAccumulator.coerceIn(0.0, 1.0) to rate.toDouble()
+		}
+
 	@JvmOverloads
 	fun start(
 		file: Path,
