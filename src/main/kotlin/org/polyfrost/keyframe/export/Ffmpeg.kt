@@ -183,8 +183,7 @@ object Ffmpeg {
 		val motionBlur = blurFilters(settings)
 		val inputPixelFormat = if (nv12) "nv12" else "rgb0"
 		addAll(if (nv12) listOf("-pix_fmt", inputPixelFormat, "-color_range", "tv", "-colorspace", "bt709", "-i", "pipe:0") else listOf("-pix_fmt", inputPixelFormat, "-i", "pipe:0"))
-		// Raw capture frames already match the output dimensions; avoid interpolation between chroma samples.
-		addAll(listOf("-sws_flags", "neighbor+accurate_rnd"))
+		addAll(listOf("-sws_flags", "neighbor+accurate_rnd+full_chroma_inp+full_chroma_int"))
 		addAll(listOf("-an"))
 		if (settings.blurs.isNotEmpty()) {
 			val frameFilters = motionBlur +
@@ -296,9 +295,6 @@ object Ffmpeg {
 			else if (h264QualityEncoder) settings.fps else keyframeGap(settings.keyframeInterval, settings.fps)
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "$gop"))
 		if (settings.encoder == VideoEncoder.X264) addAll(listOf("-bf", "2"))
-		if (settings.encoder == VideoEncoder.X264 && settings.colorFormat == ColorFormat.YUV444) {
-			addAll(listOf("-pix_fmt", "yuv444p"))
-		}
 		val targetBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
 
 		if (settings.encoder == VideoEncoder.X264) {
@@ -354,8 +350,7 @@ object Ffmpeg {
 		if (qsv && !qsvH264) addAll(listOf("-preset", "faster", "-look_ahead", "0", "-async_depth", "1", "-bf", "0"))
 		// H.264 uses High; HEVC's corresponding widely-supported profile is Main.
 		val profile = when (settings.encoder) {
-			VideoEncoder.X264 -> if (settings.colorFormat == ColorFormat.YUV444) "high444" else "high"
-			VideoEncoder.QSV_H264, VideoEncoder.NVENC_H264, VideoEncoder.AMF_H264, VideoEncoder.VAAPI_H264, VideoEncoder.VIDEOTOOLBOX_H264 -> "high"
+			VideoEncoder.X264, VideoEncoder.QSV_H264, VideoEncoder.NVENC_H264, VideoEncoder.AMF_H264, VideoEncoder.VAAPI_H264, VideoEncoder.VIDEOTOOLBOX_H264 -> "high"
 			VideoEncoder.X265, VideoEncoder.QSV_HEVC, VideoEncoder.NVENC_HEVC, VideoEncoder.AMF_HEVC, VideoEncoder.VAAPI_HEVC, VideoEncoder.VIDEOTOOLBOX_HEVC -> "main"
 			else -> null
 		}
@@ -410,11 +405,7 @@ object Ffmpeg {
 			addAll(listOf("-b:v", average.toString(), "-maxrate", maximum, "-bufsize", buffer))
 		} else {
 			// Keep the selected x264 CRF while using VBV only as a hard rate ceiling.
-			if (settings.encoder == VideoEncoder.X264 && settings.colorFormat == ColorFormat.YUV444) {
-				addAll(listOf("-pix_fmt", "yuv444p", "-profile:v", "high444", "-preset", "veryfast", "-crf", "${settings.quality.coerceIn(0, 51)}"))
-			} else {
-				addAll(listOf("-profile:v", "high", "-preset", "ultrafast", "-crf", "${settings.quality.coerceIn(0, 51)}"))
-			}
+			addAll(listOf("-profile:v", "high", "-preset", "ultrafast", "-crf", "${settings.quality.coerceIn(0, 51)}"))
 			addAll(listOf("-maxrate", maximum, "-bufsize", buffer))
 		}
 		addAll(listOf("-c:a", "copy"))
@@ -424,6 +415,9 @@ object Ffmpeg {
 	}
 
 
+
+	private fun finalAudioBitrateKbps(settings: ExportSettings): Int =
+		if (settings.container.audioCodec == "aac") 128 else settings.audioKbps
 
 	fun muxCommand(ffmpeg: Path, video: Path, pcm: Path?, settings: ExportSettings, output: Path, totalFrames: Int = 0, tracks: List<Path> = emptyList()): List<String> = buildList {
 		addAll(listOf(ffmpeg.toString(), "-hide_banner", "-loglevel", "warning", "-y", "-i", video.toString()))
@@ -437,7 +431,7 @@ object Ffmpeg {
 			repeat(tracks.size + 2) { addAll(listOf("-map", "[a$it]")) }
 		}
 		addAll(listOf("-c:v", "copy"))
-		if (pcm != null) addAll(listOf("-c:a", settings.container.audioCodec, "-b:a", "${settings.audioKbps}k"))
+		if (pcm != null) addAll(listOf("-c:a", settings.container.audioCodec, "-b:a", "${finalAudioBitrateKbps(settings)}k"))
 		if (pcm != null) addAll(audioTitleArgs(settings))
 		addAll(containerArgs(settings, output))
 	}
@@ -509,7 +503,7 @@ object Ffmpeg {
 		addAll(listOf("-filter_complex", graph, "-map", "[video]"))
 		if (settings.audio) {
 			repeat(settings.audioStreams) { addAll(listOf("-map", if (it == 0) "[audio]" else "[audio_$it]")) }
-			addAll(listOf("-c:a", settings.container.audioCodec, "-b:a", "${settings.audioKbps}k"))
+			addAll(listOf("-c:a", settings.container.audioCodec, "-b:a", "${finalAudioBitrateKbps(settings)}k"))
 			addAll(audioTitleArgs(settings))
 		}
 		addAll(encodeArgs(settings, durationSeconds))
