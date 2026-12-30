@@ -15,6 +15,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import com.mojang.blaze3d.platform.Window
+import org.lwjgl.glfw.GLFW
+import org.lwjgl.system.MemoryStack
 import net.minecraft.util.TimeSource
 import net.minecraft.Util
 //? if >=1.21.11 <26.4 {
@@ -265,17 +267,29 @@ object Export {
 		val mc = Minecraft.getInstance()
 		val synchronize = Runnable {
 			val window = mc.window
-			window.refreshFramebufferSize()
-			if (window.width <= 0 || window.height <= 0) return@Runnable
+			val windowSize = MemoryStack.stackPush().use { stack ->
+				val width = stack.mallocInt(1)
+				val height = stack.mallocInt(1)
+				GLFW.glfwGetWindowSize(window.window, width, height)
+				width.get(0) to height.get(0)
+			}
+			val framebufferSize = MemoryStack.stackPush().use { stack ->
+				val width = stack.mallocInt(1)
+				val height = stack.mallocInt(1)
+				GLFW.glfwGetFramebufferSize(window.window, width, height)
+				width.get(0) to height.get(0)
+			}
+			if (windowSize.first <= 0 || windowSize.second <= 0 || framebufferSize.first <= 0 || framebufferSize.second <= 0) return@Runnable
+			window.width = windowSize.first
+			window.height = windowSize.second
+			window.setWidth(framebufferSize.first)
+			window.setHeight(framebufferSize.second)
 			calculateWindowScale(window, mc)
 			if (resizeDisplay) mc.resizeDisplay()
-			val screen = mc.screen
 			val scaledWidth = window.guiScaledWidth
 			val scaledHeight = window.guiScaledHeight
-			if (scaledWidth > 0 && scaledHeight > 0 && screen is EditorScreen &&
-				(screen.width != scaledWidth || screen.height != scaledHeight)
-			) {
-				screen.resize(mc, scaledWidth.coerceIn(1, 200000), scaledHeight.coerceIn(1, 200000))
+			if (scaledWidth > 0 && scaledHeight > 0) {
+				(mc.screen as? EditorScreen)?.resize(mc, scaledWidth.coerceIn(1, 200000), scaledHeight.coerceIn(1, 200000))
 			}
 		}
 		if (RenderSystem.isOnRenderThread()) synchronize.run() else mc.execute(synchronize)
@@ -388,7 +402,10 @@ object Export {
 	}
 
 	fun start(settings: ExportSettings, totalFrames: Int, startTick: Int) {
-		val exportSettings = settings
+		val useFullChromaH264 = settings.container in VideoEncoder.X264.codec.containers
+		val exportSettings = if (useFullChromaH264) {
+			settings.copy(encoder = VideoEncoder.X264, colorFormat = ColorFormat.YUV444, autoEncoder = false)
+		} else settings
 		val problem = if (busy) "an export is already running" else problem(exportSettings, totalFrames)
 		if (problem != null) {
 			report("Export failed: $problem")
@@ -425,7 +442,7 @@ object Export {
 		thread(name = "Keyframe Export", isDaemon = true) {
 			try {
 				val ffmpeg = Ffmpeg.resolve(exportSettings.ffmpegPath, ffmpegInstallRoot)
-				val resolvedSettings = exportSettings.withBestEncoder(ffmpeg)
+				val resolvedSettings = if (useFullChromaH264) exportSettings else exportSettings.withBestEncoder(ffmpeg)
 				Files.createDirectories(resolvedSettings.outputDir)
 				val gpuMotionBlur =
 					//? if <1.21.11 {
