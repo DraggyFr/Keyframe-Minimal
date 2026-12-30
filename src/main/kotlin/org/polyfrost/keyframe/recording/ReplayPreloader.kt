@@ -56,15 +56,6 @@ internal object ReplayPreloader {
 
 	fun predecoded(path: Path): PredecodedReplay? = current(path)?.decoded
 
-	/** Estimated bytes advanced by the checkpoint baker for this replay tick range. */
-	fun bakeWorkBytes(path: Path, startTick: Int, endTick: Int): Long =
-		predecoded(path)?.records?.asSequence()
-			?.filter { it.type != ReplayFile.WORLD && it.tick in startTick..endTick }
-			?.sumOf(::recordWorkBytes)
-			?: 0L
-
-	fun recordWorkBytes(record: ReplayRecord): Long = record.payload.size.toLong() + 6L
-
 	fun cached(path: Path): ByteArray? = current(path)?.bytes
 
 	fun preload(

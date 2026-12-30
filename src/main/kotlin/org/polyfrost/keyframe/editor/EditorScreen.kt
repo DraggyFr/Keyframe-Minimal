@@ -253,15 +253,17 @@ class EditorScreen(internal val importRendering: Boolean = false) : ComposeScree
 	@Composable
 	override fun compose() {
 		ProvideOneConfigTheme {
-			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible() || Editor.importPanelVisible || Export.active) 1f else BACKDROP_ALPHA)
+			backdrop = OneConfigTheme.current.pageBackground.copy(alpha = if (EditorExport.overlayVisible() || Editor.preloading || Export.active) 1f else BACKDROP_ALPHA)
 			Box(Modifier.fillMaxSize()) {
-				EditorPages()
-				if (Editor.importPanelVisible && !EditorExport.overlayVisible()) {
+				if (Editor.preloading && !EditorExport.overlayVisible()) {
 					ImportStatusPanel()
-				} else if (!EditorExport.overlayVisible()) {
-					Editor.menu?.let { ContextMenuLayer(it) }
-					Crossfade(Editor.deleting, animationSpec = tween(FADE_MILLIS)) { if (it != null) DeleteDialog(it) }
-					if (Editor.shortcuts) ShortcutsDialog { Editor.shortcuts = false }
+				} else {
+					EditorPages()
+					if (!EditorExport.overlayVisible()) {
+						Editor.menu?.let { ContextMenuLayer(it) }
+						Crossfade(Editor.deleting, animationSpec = tween(FADE_MILLIS)) { if (it != null) DeleteDialog(it) }
+						if (Editor.shortcuts) ShortcutsDialog { Editor.shortcuts = false }
+					}
 				}
 			}
 		}
@@ -718,29 +720,22 @@ private fun DeleteDialog(infos: List<RecordingInfo>) {
 
 @Composable
 private fun ImportStatusPanel() {
-	var animatedProgress by remember { mutableStateOf(0f) }
-	LaunchedEffect(Editor.importPanelVisible) {
-		var previousFrameNanos = 0L
-		while (Editor.importPanelVisible) {
-			val frameNanos = withFrameNanos { it }
+	LaunchedEffect(Editor.preloading, Editor.bakingCheckpoints) {
+		while (Editor.preloading || Editor.bakingCheckpoints) {
+			withFrameNanos { }
 			Editor.refreshImportProgressOnRenderThread()
-			val targetProgress = (Editor.preloadProgress ?: animatedProgress).coerceIn(0f, 1f)
-			if (targetProgress <= 0f) {
-				animatedProgress = 0f
-			} else if (targetProgress > animatedProgress) {
-				val deltaSeconds = if (previousFrameNanos == 0L) 1f / 60f
-				else ((frameNanos - previousFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-				// Cap the display velocity so fast worker updates cannot teleport the bar.
-				animatedProgress = (animatedProgress + minOf(targetProgress - animatedProgress, 1.5f * deltaSeconds)).coerceAtMost(1f)
-			}
-			previousFrameNanos = frameNanos
-			if (animatedProgress >= 1f && targetProgress >= 1f) Editor.markImportProgressAnimationComplete()
 		}
 	}
 	val accent = OneConfigTheme.accent
+	val rawProgress = Editor.preloadProgress ?: 0f
+	val animatedProgress by animateFloatAsState(
+		targetValue = rawProgress.coerceIn(0f, 1f),
+		animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing),
+		label = "import-progress",
+	)
 	val card = Color(0xFF181A20)
 	Box(
-		Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f)),
+		Modifier.fillMaxSize(),
 		contentAlignment = Alignment.Center,
 	) {
 		Column(
