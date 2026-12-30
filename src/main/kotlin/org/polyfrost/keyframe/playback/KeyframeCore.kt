@@ -1191,7 +1191,8 @@ abstract class KeyframeCore {
 				session.pending = record
 				return
 			}
-			session.pending = null			when (record.type) {
+			session.pending = null
+			when (record.type) {
 				ReplayFile.CONFIG_FRAME -> blockedConfig?.let { blocked -> if (!session.rewound) feed(record, null) { blocked[it] } }
 				ReplayFile.PLAY_FRAME -> {
 					val id = packetId(record.payload)
