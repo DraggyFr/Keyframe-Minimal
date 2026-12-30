@@ -102,6 +102,7 @@ private fun clipWindows(from: Path, protocol: Int, clips: List<Clip>, boot: Clip
 
 internal fun trimClips(from: Path, to: Path, protocol: Int, clips: List<Clip>, lastTick: Int, boot: ClipBoot) {
 	val windows = clipWindows(from, protocol, clips, boot)
+	val selectedClips = clips.toHashSet()
 	val temp = to.resolveSibling("${to.fileName}.tmp")
 	Files.deleteIfExists(temp)
 	ReplayReader(from, protocol).use { reader ->
@@ -167,7 +168,11 @@ internal fun trimClips(from: Path, to: Path, protocol: Int, clips: List<Clip>, l
 				in KEPT_BEFORE_CLIP -> latest[if (record.type == ReplayFile.CHANNEL) "channel:${decodeChannel(record.payload)?.first}" else record.type] = record
 			}
 			if (record.type == ReplayFile.MARKER) continue
-			if ((window != null && ordinal >= window.from) || record.type == ReplayFile.CLIP) writer.write(record.type, record.tick, record.payload)
+			if (record.type == ReplayFile.CLIP) {
+				if (decodeClip(record.payload) in selectedClips) writer.write(record.type, record.tick, record.payload)
+				continue
+			}
+			if (window != null && ordinal >= window.from) writer.write(record.type, record.tick, record.payload)
 		}
 		writer.close()
 		writer.failure?.let { throw it }
@@ -187,7 +192,7 @@ object ShadowReplay {
 
 	val keepsClips: Boolean get() = KeyframeConfig.shadowReplay && !paused
 
-	fun saveLast() = saveExact(KeyframeConfig.clipLength)
+	fun saveLast() = saveExact(60)
 
 	fun save(seconds: Int) = saveDuration(seconds, allowDoubleTap = true)
 
@@ -195,8 +200,11 @@ object ShadowReplay {
 
 	private fun saveDuration(seconds: Int, allowDoubleTap: Boolean) {
 		if (seconds <= 0) return
-		val player = Minecraft.getInstance().player ?: return
-		if (paused) return player.sendOverlayMessage("Shadow Replay is paused")
+		val player = Minecraft.getInstance().player
+		if (paused) {
+			player?.sendOverlayMessage("Shadow Replay is paused")
+			return
+		}
 		if (!KeyframeConfig.shadowReplay) return
 		val now = Recorder.currentTick
 		val doubled = allowDoubleTap && now - lastSave <= DOUBLE_TAP_TICKS
@@ -204,7 +212,7 @@ object ShadowReplay {
 		val length = if (doubled) seconds * 2 else seconds
 		val end = if (doubled || !allowDoubleTap) now else now + DOUBLE_TAP_TICKS
 		if (Recorder.requestClip(maxOf(now - length * TICKS_PER_SECOND, resumedAt), end)) {
-			player.sendOverlayMessage("Saving the last $length seconds")
+			player?.sendOverlayMessage("Saving the last $length seconds")
 		}
 	}
 

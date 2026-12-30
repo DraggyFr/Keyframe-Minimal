@@ -93,6 +93,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -815,19 +816,26 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 		safeWindowWidth.toFloat() / safeWindowHeight,
 		Editor.exportWidth.coerceAtLeast(1).toFloat() / Editor.exportHeight.coerceAtLeast(1),
 	)
+	val density = LocalDensity.current
 	BoxWithConstraints(modifier.clipToBounds()) {
-		// Fit the replay texture into the viewport without stretching it (the raw Minecraft texture has no Compose Image ContentScale).
-		val frameWidth = minOf(maxWidth, maxHeight * crop.aspect).coerceIn(1.dp, 200000.dp)
-		val frameHeight = (frameWidth / crop.aspect).coerceIn(1.dp, 200000.dp)
-		val left = (maxWidth - frameWidth) / 2
-		val top = (maxHeight - frameHeight) / 2
+		// Resolve the viewport once in physical pixels so the texture rectangle never lands on a fractional edge.
+		val maxWidthPx = with(density) { maxWidth.toPx().roundToInt().coerceAtLeast(1) }
+		val maxHeightPx = with(density) { maxHeight.toPx().roundToInt().coerceAtLeast(1) }
+		val frameWidthPx = minOf(maxWidthPx, (maxHeightPx * crop.aspect).roundToInt()).coerceAtLeast(1)
+		val frameHeightPx = (frameWidthPx / crop.aspect).roundToInt().coerceIn(1, maxHeightPx)
+		val leftPx = ((maxWidthPx - frameWidthPx) / 2).coerceAtLeast(0)
+		val topPx = ((maxHeightPx - frameHeightPx) / 2).coerceAtLeast(0)
+		val frameWidth = (frameWidthPx / density.density).dp
+		val frameHeight = (frameHeightPx / density.density).dp
+		val left = (leftPx / density.density).dp
+		val top = (topPx / density.density).dp
 		val surround = theme.pageBackground
 		val cover by animateColorAsState(if (Editor.live) Color.Black.copy(alpha = fadeAmount(Editor.clips, Editor.playhead)) else theme.pageBackground)
 		Canvas(Modifier.fillMaxSize()) {
-			val x = left.toPx()
-			val y = top.toPx()
-			val w = frameWidth.toPx()
-			val h = frameHeight.toPx()
+			val x = leftPx.toFloat()
+			val y = topPx.toFloat()
+			val w = frameWidthPx.toFloat()
+			val h = frameHeightPx.toFloat()
 			drawRect(surround, Offset.Zero, Size(size.width, y))
 			drawRect(surround, Offset(0f, y + h), Size(size.width, size.height - y - h))
 			drawRect(surround, Offset(0f, y), Size(x, h))
@@ -845,6 +853,7 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 				.size(frameWidth, frameHeight)
 				.clipToBounds()
 				.background(cover)
+				.border(1.dp, Color(0xFF101216))
 				.focusArea()
 				.focusRequester(flyFocus)
 				.onFocusChanged { if (!it.isFocused) FreeCamera.held.clear() }
@@ -853,9 +862,15 @@ internal fun PreviewArea(modifier: Modifier = Modifier) {
 				.pointerInput(Unit) { flyGestures(flyFocus) }
 				.onGloballyPositioned {
 					val root = it.findRootCoordinates().size
+					val rootWidth = root.width.coerceAtLeast(1)
+					val rootHeight = root.height.coerceAtLeast(1)
 					val box = it.boundsInRoot()
+					val left = box.left.roundToInt().coerceIn(0, rootWidth - 1)
+					val top = box.top.roundToInt().coerceIn(0, rootHeight - 1)
+					val right = box.right.roundToInt().coerceIn(left + 1, rootWidth)
+					val bottom = box.bottom.roundToInt().coerceIn(top + 1, rootHeight)
 					PreviewTexture.place(
-						Rect(box.left / root.width, box.top / root.height, box.right / root.width, box.bottom / root.height),
+						Rect(left.toFloat() / rootWidth, top.toFloat() / rootHeight, right.toFloat() / rootWidth, bottom.toFloat() / rootHeight),
 						crop,
 					)
 				},

@@ -135,7 +135,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	@Switch(title = "Shadow Replay", description = "Lets you save the last few seconds at any time, even when you are not recording", category = "Shadow Replay")
 	var shadowReplay = true
 
-	@Keybind(title = "Save Shadow Replay", description = "Saves the last few seconds as a clip, using your clip length. Tap twice to save twice as much", category = "Shadow Replay")
+	@Keybind(title = "Save Shadow Replay", description = "Saves exactly the last 60 seconds as a clip", category = "Shadow Replay")
 	var saveKey: OneConfigKeybind = KeybindHelper.builder().name("Save Shadow Replay").category("Keyframe").inScreens()
 		.action(unlessTyping { manualClipKeyAction(ShadowReplay::saveLast) }).register()
 

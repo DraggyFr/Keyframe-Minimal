@@ -71,9 +71,6 @@ object Recorder {
 	fun replayFile(name: String): Path =
 		if (name.endsWith(CLIP_SUFFIX)) clipsDirectory.resolve(name) else directory.resolve(name)
 
-	private fun clipFile(path: Path): Path =
-		clipsDirectory.resolve(path.fileName.toString().removeSuffix(".${ReplayFile.EXTENSION}") + CLIP_SUFFIX)
-
 	private val saver = Executors.newSingleThreadExecutor { Thread(it, "Keyframe Clip Saver").apply { isDaemon = true } }
 
 	@Volatile
@@ -317,7 +314,11 @@ object Recorder {
 	fun writeScreen() {
 		val writer = writer ?: return
 		val screen = Minecraft.getInstance().gui.screen()
-		val transition = encodeTransition(screen?.javaClass?.name.orEmpty(), PolyPlusCompat.styleOf(screen))
+		val transition = //? if >=1.21.1 {
+			ScreenReplay.encodeScreenTransition(screen, PolyPlusCompat.styleOf(screen))
+			//?} else {
+			encodeTransition(screen?.javaClass?.name.orEmpty(), PolyPlusCompat.styleOf(screen))
+			//?}
 		lastTransition = transition
 		writer.write(ReplayFile.SCREEN_TRANSITION, currentTick, transition)
 	}
@@ -387,7 +388,7 @@ object Recorder {
 	@Synchronized
 	fun requestClip(start: Int, end: Int): Boolean {
 		if (writer == null || end <= start) return false
-		pendingClips = mergeClip(pendingClips, Clip(start, end))
+		pendingClips = pendingClips + Clip(start, end)
 		writeDueClips()
 		return true
 	}
@@ -404,22 +405,33 @@ object Recorder {
 		val path = path ?: return
 		val tick = currentTick
 		val protocol = protocol
-		val target = clipFile(path)
 		lastClipTick = tick
 		savedClips = savedClips + clip
-		val clips = savedClips
 		writer.write(ReplayFile.CLIP, tick, encodeClip(clip))
-		writer.afterFlush { saver.execute { saveClip(path, target, protocol, clips, tick) } }
+		writer.afterFlush { saver.execute { saveClip(path, protocol, clip, tick) } }
 	}
 
-	private fun saveClip(path: Path, target: Path, protocol: Int, clips: List<Clip>, tick: Int) {
+	private fun uniqueClipFile(): Path {
+		Files.createDirectories(clipsDirectory)
+		var stamp = LocalDateTime.now()
+		while (true) {
+			val candidate = clipsDirectory.resolve("${FILE_STAMP.format(stamp)}$CLIP_SUFFIX")
+			if (!Files.exists(candidate)) return candidate
+			stamp = stamp.plusNanos(1_000_000)
+		}
+	}
+
+	private fun saveClip(path: Path, protocol: Int, clip: Clip, tick: Int) {
+		var target: Path? = null
 		try {
-			Files.createDirectories(target.parent)
+			target = uniqueClipFile()
 			if (Files.exists(thumbnailFile(path))) Files.copy(thumbnailFile(path), thumbnailFile(target), StandardCopyOption.REPLACE_EXISTING)
-			trimClips(path, target, protocol, clips, tick, Keyframe.clipBoot)
+			trimClips(path, target, protocol, listOf(clip), tick, Keyframe.clipBoot)
 			Minecraft.getInstance().execute { Editor.refreshLibraryAfterClipSaved() }
 			ShadowReplay.announceSaved()
 		} catch (e: IOException) {
+			target?.let { runCatching { Files.deleteIfExists(it) } }
+			target?.let { runCatching { Files.deleteIfExists(it.resolveSibling("${it.fileName}.tmp")) } }
 			LOGGER.warn("Could not save clip from {}", path, e)
 		}
 	}
@@ -432,7 +444,17 @@ object Recorder {
 	@Synchronized
 	fun close(connection: Connection) {
 		if (connection !== this.connection) return
-		if (recording && KeyframeConfig.recordMainMenu) detach() else finish(wait = false)
+		if (recording && !KeyframeConfig.recordMainMenu && ShadowReplay.keepsClips) {
+			marker(ReplayFile.MARKER_STOP)
+			hasRecording = true
+			recording = false
+			ExternalAudio.stop()
+			detach()
+		} else if ((recording && KeyframeConfig.recordMainMenu) || ShadowReplay.keepsClips) {
+			detach()
+		} else {
+			finish(wait = false)
+		}
 	}
 
 	private fun detach() {
@@ -474,7 +496,7 @@ object Recorder {
 		val protocol = protocol
 		val saving = saver.submit {
 			try {
-				split(path, clips, lastClipTick, hasRecording, protocol)
+				split(path, lastClipTick, hasRecording, protocol)
 			} catch (e: IOException) {
 				LOGGER.warn("Could not sort {} into clips and recordings", path, e)
 			} finally {
@@ -484,8 +506,7 @@ object Recorder {
 		if (wait) saving.get()
 	}
 
-	private fun split(path: Path, savedClips: List<Clip>, lastClipTick: Int, hasRecording: Boolean, protocol: Int) {
-		val clips = clipFile(path)
+	private fun split(path: Path, lastClipTick: Int, hasRecording: Boolean, protocol: Int) {
 		when {
 			lastClipTick < 0 && !hasRecording -> {
 				Files.deleteIfExists(path)
@@ -493,17 +514,11 @@ object Recorder {
 			}
 			lastClipTick < 0 -> {}
 			!hasRecording -> {
-				Files.createDirectories(clipsDirectory)
-				trimClips(path, clips, protocol, savedClips, lastClipTick, Keyframe.clipBoot)
-				Files.delete(path)
-				if (Files.exists(thumbnailFile(path))) Files.move(thumbnailFile(path), thumbnailFile(clips), StandardCopyOption.REPLACE_EXISTING)
+				// Every manual clip has already been written to its own uniquely named file.
+				Files.deleteIfExists(path)
+				Files.deleteIfExists(thumbnailFile(path))
 			}
-			else -> {
-				Files.createDirectories(clipsDirectory)
-				if (Files.exists(thumbnailFile(path))) Files.copy(thumbnailFile(path), thumbnailFile(clips), StandardCopyOption.REPLACE_EXISTING)
-				trimClips(path, clips, protocol, savedClips, lastClipTick, Keyframe.clipBoot)
-				copyRecords(path, path, protocol) { it.type != ReplayFile.CLIP }
-			}
+			else -> copyRecords(path, path, protocol) { it.type != ReplayFile.CLIP }
 		}
 	}
 }

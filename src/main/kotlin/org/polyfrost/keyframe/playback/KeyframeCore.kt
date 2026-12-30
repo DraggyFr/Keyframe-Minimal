@@ -994,6 +994,9 @@ abstract class KeyframeCore {
 		}
 		if (session?.export != null && EditorExport.overlayVisible()) {
 			if (screen is EditorScreen) return true
+			//? if >=1.21.1 {
+			ScreenReplay.captureExportTransitionScreen(screen)
+			//?}
 			if (Minecraft.getInstance().gui.screen() !is EditorScreen) Minecraft.getInstance().gui.setScreen(EditorScreen())
 			return false
 		}

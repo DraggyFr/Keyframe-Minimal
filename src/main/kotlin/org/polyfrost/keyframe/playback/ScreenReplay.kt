@@ -63,6 +63,8 @@ import net.minecraft.client.gui.components.events.GuiEventListener
 //import net.minecraft.client.gui.components.inventory.SlotWidget
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.LevelLoadingScreen
+import net.minecraft.client.gui.screens.DisconnectedScreen
+import net.minecraft.network.DisconnectionDetails
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
@@ -302,13 +304,52 @@ private fun <T> DataInputStream.readList(item: DataInputStream.() -> T): List<T>
 	return List(count) { item() }
 }
 
-internal fun encodeTransition(screen: String, style: String?): ByteArray =
-	(if (style == null) screen else "$screen\n$style").toByteArray(Charsets.UTF_8)
+private const val SCREEN_TRANSITION_MAGIC = 0x4B465354
 
-internal fun decodeTransition(payload: ByteArray): Pair<String, String?> {
-	val parts = String(payload, Charsets.UTF_8).split('\n', limit = 2)
-	return parts[0] to parts.getOrNull(1)
+internal data class ScreenTransition(
+	val screen: String,
+	val style: String?,
+	val title: String? = null,
+	val reason: String? = null,
+)
+
+internal fun encodeTransition(screen: String, style: String?, title: String? = null, reason: String? = null): ByteArray {
+	if (title == null && reason == null) return (if (style == null) screen else "$screen\n$style").toByteArray(Charsets.UTF_8)
+	val bytes = ByteArrayOutputStream()
+	DataOutputStream(bytes).run {
+		writeInt(SCREEN_TRANSITION_MAGIC)
+		writeText(screen)
+		writeBoolean(style != null)
+		if (style != null) writeText(style)
+		writeBoolean(title != null)
+		if (title != null) writeText(title)
+		writeBoolean(reason != null)
+		if (reason != null) writeText(reason)
+	}
+	return bytes.toByteArray()
 }
+
+internal fun decodeTransitionDetails(payload: ByteArray): ScreenTransition {
+	if (payload.size >= Int.SIZE_BYTES && ByteBuffer.wrap(payload).int == SCREEN_TRANSITION_MAGIC) {
+		val decoded = runCatching {
+			DataInputStream(ByteArrayInputStream(payload)).use { input ->
+				input.readInt()
+				ScreenTransition(
+					input.readText(),
+					if (input.readBoolean()) input.readText() else null,
+					if (input.readBoolean()) input.readText() else null,
+					if (input.readBoolean()) input.readText() else null,
+				)
+			}
+		}.getOrNull()
+		if (decoded != null) return decoded
+	}
+	val parts = String(payload, Charsets.UTF_8).split('\n', limit = 2)
+	return ScreenTransition(parts[0], parts.getOrNull(1))
+}
+
+internal fun decodeTransition(payload: ByteArray): Pair<String, String?> =
+	decodeTransitionDetails(payload).let { it.screen to it.style }
 
 internal class ChangedPayload {
 	private var last: ByteArray? = null
@@ -354,6 +395,8 @@ abstract class ScreenReplayCore {
 	private var pending: String? = null
 	private var recorded: String? = null
 	private var recordedStyle: String? = null
+	private var disconnectTitle: String? = null
+	private var disconnectReason: String? = null
 	private var recordedAt = 0
 	private var mismatchSince = -1
 	var previewed: Screen? = null
@@ -381,6 +424,9 @@ abstract class ScreenReplayCore {
 	protected abstract var chatScroll: Int
 
 	protected abstract fun sendClick(screen: Screen, cursor: CursorSample, button: Int, pressed: Boolean)
+
+	protected fun recordedDisconnectText(): Pair<String, String>? =
+		disconnectTitle?.let { it to (disconnectReason ?: "") }
 
 	private var clickTarget: Screen? = null
 	private var clickTime = Double.NEGATIVE_INFINITY
@@ -427,6 +473,8 @@ abstract class ScreenReplayCore {
 		pending = null
 		recorded = null
 		recordedStyle = null
+		disconnectTitle = null
+		disconnectReason = null
 		recordedAt = 0
 		mismatchSince = -1
 		state = null
@@ -449,10 +497,12 @@ abstract class ScreenReplayCore {
 	}
 
 	fun onTransition(record: ReplayRecord) {
-		val (screen, style) = decodeTransition(record.payload)
-		pending = screen
-		recorded = screen
-		recordedStyle = style
+		val transition = decodeTransitionDetails(record.payload)
+		pending = transition.screen
+		recorded = transition.screen
+		recordedStyle = transition.style
+		disconnectTitle = transition.title
+		disconnectReason = transition.reason
 		recordedAt = record.tick // Keep screen age on the absolute replay clock; only the filmstrip projection is shifted.
 		mismatchSince = -1
 		flush()
@@ -494,7 +544,10 @@ abstract class ScreenReplayCore {
 		val name = pending ?: return
 		val mc = Minecraft.getInstance()
 		val player = mc.player
-		if ((player == null && !Keyframe.inMenu) || mc.gui.screen() is LevelLoadingScreen || Keyframe.rolling) return
+		val disconnectTransition = name.endsWith(".DisconnectedScreen")
+		if ((player == null && !Keyframe.inMenu && !disconnectTransition) ||
+			(mc.gui.screen() is LevelLoadingScreen && !disconnectTransition) || Keyframe.rolling
+		) return
 		val current = if (usesDetachedReplayScreen()) previewed else mc.gui.screen()
 		pending = null
 		// A server can replace an open container with another instance of the
@@ -611,6 +664,7 @@ object ScreenReplay : ScreenReplayCore() {
 	private var previewWorldReady: Boolean? = null
 	private var renderTailCursorScreen: Screen? = null
 	private var renderTailCursor: CursorSample? = null
+	private var exportTransitionScreen: Screen? = null
 	private var exportObservedLevel: Any? = null
 	private var exportHasObservedLevel = false
 	private var exportSawUnloadedLevel = false
@@ -632,6 +686,7 @@ object ScreenReplay : ScreenReplayCore() {
 
 	fun suppressPreviewGui(): Boolean {
 		if (!Keyframe.previewing) return false
+		if (previewed is LevelLoadingScreen || previewed is DisconnectedScreen) return false
 		val mc = Minecraft.getInstance()
 		return mc.gui.screen() is LevelLoadingScreen ||
 			!Keyframe.settled || Keyframe.rolling || Keyframe.fastSeeking || Editor.waiting
@@ -991,6 +1046,32 @@ object ScreenReplay : ScreenReplayCore() {
 
 	override fun pauseScreen() = PauseScreen(true)
 
+	fun encodeScreenTransition(screen: Screen?, style: String?): ByteArray {
+		val disconnected = screen as? DisconnectedScreen
+		val title = screen?.takeIf { it is LevelLoadingScreen || it is DisconnectedScreen }?.getTitle()?.string
+		val reason = disconnected?.let(::disconnectReason)
+		return encodeTransition(screen?.javaClass?.name.orEmpty(), style, title, reason)
+	}
+
+	private fun disconnectReason(screen: DisconnectedScreen): String? {
+		val field = screen.javaClass.declaredFields.firstOrNull { it.type == DisconnectionDetails::class.java } ?: return null
+		return runCatching {
+			field.isAccessible = true
+			(field.get(screen) as? DisconnectionDetails)?.reason()?.string
+		}.getOrNull()
+	}
+
+	fun captureExportTransitionScreen(screen: Screen?) {
+		exportTransitionScreen = screen?.takeIf { it is LevelLoadingScreen || it is DisconnectedScreen }
+		val captured = exportTransitionScreen ?: return
+		if (captured.width <= 0 || captured.height <= 0) {
+			val mc = Minecraft.getInstance()
+			val width = mc.window.guiScaledWidth
+			val height = mc.window.guiScaledHeight
+			if (width > 0 && height > 0) captured.init(mc, width, height)
+		}
+	}
+
 	override fun create(name: String, player: LocalPlayer?, current: Screen?): Screen? = when (name) {
 		InventoryScreen::class.java.name -> player?.let { InventoryScreen(it) }
 		CreativeModeInventoryScreen::class.java.name -> player?.let {
@@ -1001,6 +1082,10 @@ object ScreenReplay : ScreenReplayCore() {
 			)
 		}
 		PauseScreen::class.java.name -> PauseScreen(true)
+		DisconnectedScreen::class.java.name -> {
+			val (title, reason) = recordedDisconnectText() ?: ("Disconnected" to "")
+			DisconnectedScreen(current ?: TitleScreen(), Component.literal(title), Component.literal(reason))
+		}
 		//? if >=1.21.11 {
 		/*ChatScreen::class.java.name -> ChatScreen("", false)
 		*///?} else
@@ -1089,8 +1174,15 @@ object ScreenReplay : ScreenReplayCore() {
 	 */
 	private fun renderExportLoadingTransition(graphics: GuiGraphics, deltaTracker: DeltaTracker): Boolean {
 		val mc = Minecraft.getInstance()
-		val loadingScreen = mc.gui.screen() as? LevelLoadingScreen
+		val liveScreen = mc.gui.screen()
+		var loadingScreen = (exportTransitionScreen as? LevelLoadingScreen)
+			?: (previewed as? LevelLoadingScreen)
+			?: (liveScreen as? LevelLoadingScreen)
+		val disconnectedScreen = (exportTransitionScreen as? DisconnectedScreen)
+			?: (previewed as? DisconnectedScreen)
+			?: (liveScreen as? DisconnectedScreen)
 		if (!Export.active) {
+			exportTransitionScreen = null
 			exportObservedLevel = null
 			exportHasObservedLevel = false
 			exportSawUnloadedLevel = false
@@ -1114,17 +1206,22 @@ object ScreenReplay : ScreenReplayCore() {
 			exportSawUnloadedLevel = false
 		}
 		val transferring = level == null || now < exportLoadingUntilNanos
-		if (loadingScreen == null && !transferring) return false
+		if (level != null && now >= exportLoadingUntilNanos &&
+			exportTransitionScreen === loadingScreen && liveScreen !== loadingScreen
+		) {
+			exportTransitionScreen = null
+			loadingScreen = null
+		}
+		val transitionScreen = disconnectedScreen ?: loadingScreen
+		if (transitionScreen == null && !transferring) return false
 
 		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), 0xFF000000.toInt())
-		if (loadingScreen != null) {
-			loadingScreen.renderWithTooltip(
-				graphics,
-				-1,
-				-1,
-				deltaTracker.getGameTimeDeltaTicks(),
-			)
-		}
+		transitionScreen?.renderWithTooltip(
+			graphics,
+			-1,
+			-1,
+			deltaTracker.getGameTimeDeltaTicks(),
+		)
 		return true
 	}
 }
