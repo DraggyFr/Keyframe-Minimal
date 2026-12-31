@@ -485,7 +485,7 @@ object Recorder {
 			thumbnailAt(readThumbnails(thumbnailFile(path)), thumbnailTick)?.let {
 				appendThumbnail(thumbnailFile(target), it)
 			}
-			trimClips(path, target, protocol, listOf(clip), tick, Keyframe.clipBoot)
+			synchronized(ReplayFileLock.monitor) { trimClips(path, target, protocol, listOf(clip), tick, Keyframe.clipBoot) }
 			Minecraft.getInstance().execute { Editor.refreshLibraryAfterClipSaved() }
 			ShadowReplay.announceSaved()
 		} catch (e: IOException) {
@@ -567,16 +567,15 @@ object Recorder {
 		writer.failure?.let { LOGGER.error("Recording stopped early", it) }
 		val path = path!!
 		val lastClipTick = lastClipTick
-		val clips = savedClips
 		val hasRecording = hasRecording
 		val protocol = protocol
 		val saving = saver.submit {
 			try {
-				split(path, lastClipTick, hasRecording, protocol)
+				synchronized(ReplayFileLock.monitor) { split(path, lastClipTick, hasRecording, protocol) }
 			} catch (e: IOException) {
 				LOGGER.warn("Could not sort {} into clips and recordings", path, e)
 			} finally {
-				if (clips.isNotEmpty()) Minecraft.getInstance().execute { Editor.refreshLibraryAfterClipSaved() }
+				Minecraft.getInstance().execute { Editor.refreshLibraryAfterClipSaved() }
 			}
 		}
 		if (wait) saving.get()

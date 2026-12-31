@@ -23,6 +23,10 @@ import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
 import java.util.zip.InflaterInputStream
 
+internal object ReplayFileLock {
+	val monitor = Any()
+}
+
 object ReplayFile {
 	const val CONFIG_FRAME = 0
 	const val PLAY_FRAME = 1

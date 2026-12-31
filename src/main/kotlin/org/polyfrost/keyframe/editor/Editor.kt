@@ -46,6 +46,7 @@ import org.polyfrost.keyframe.recording.RecordingInfo
 import org.polyfrost.keyframe.recording.importBakeRange
 import org.polyfrost.keyframe.recording.importClips
 import org.polyfrost.keyframe.recording.ReplayFile
+import org.polyfrost.keyframe.recording.ReplayFileLock
 import org.polyfrost.keyframe.recording.ReplayReader
 import org.polyfrost.keyframe.recording.ReplayPreloader
 import org.polyfrost.keyframe.recording.copyRecords
@@ -1706,6 +1707,7 @@ object Editor {
 	}
 
 	private fun delete(info: RecordingInfo) {
+		libraryScanGeneration.incrementAndGet()
 		if (pendingFile == info.path) pendingFile = null
 		if (previewFile == info.path) {
 			previewFile = null
@@ -1729,16 +1731,24 @@ object Editor {
 		}
 		thread(name = "Keyframe Clip Delete", isDaemon = true) {
 			val failure = runCatching {
-				if (keepFile) removeClip(info.path, info.clip!!) else {
-					Files.deleteIfExists(info.path)
-					Files.deleteIfExists(thumbnailFile(info.path))
+				synchronized(ReplayFileLock.monitor) {
+					ReplayPreloader.unload(listOf(info.path))
 					ReplayCheckpointCache.invalidate(info.path)
+					if (keepFile) removeClip(info.path, info.clip!!) else {
+						Files.deleteIfExists(info.path)
+						Files.deleteIfExists(thumbnailFile(info.path))
+					}
 				}
 			}.exceptionOrNull()
-			if (failure != null) client.execute {
-				LOGGER.warn("Could not delete {}", info.path, failure)
-				Notifications.error("Keyframe", hideHome("Could not delete ${label(info)}: ${failure.message}"))
-				scanLibrary()
+			client.execute {
+				if (failure != null) {
+					LOGGER.warn("Could not delete {}", info.path, failure)
+					Notifications.error("Keyframe", hideHome("Could not delete ${label(info)}: ${failure.message}"))
+				}
+				scans.remove(info.path)
+				stamps.remove(info.path)
+				Thumbnails.forget(info.path)
+				if (opened) scanLibrary()
 			}
 		}
 	}
@@ -1753,7 +1763,6 @@ object Editor {
 				else -> true
 			}
 		}
-		Minecraft.getInstance().execute { scans[path] = file.withClips(file.clips.filter { it.start !in span }) }
 	}
 
 	fun updateTimelineHeightDp(value: Float) {
@@ -1968,9 +1977,11 @@ object Editor {
 				emptyList()
 			}
 			val uncached = found.filter { cachedScan(it) == null }
-			val scanned = runCatching { scanRecordings(uncached, protocol) }.getOrElse { error ->
-				LOGGER.warn("Could not scan recording batch", error)
-				emptyList()
+			val scanned = synchronized(ReplayFileLock.monitor) {
+				runCatching { scanRecordings(uncached, protocol) }.getOrElse { error ->
+					LOGGER.warn("Could not scan recording batch", error)
+					emptyList()
+				}
 			}
 			val metadata = uncached.zip(scanned).map { (path, info) -> Triple(path, stamp(path), info) }
 			mc.execute {

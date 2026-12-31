@@ -97,17 +97,32 @@ internal object ReplayPreloader {
 						}
 						val available = budgetBytes
 						val decoded = try {
-							predecodeReplay(
-								path,
-								available,
-								cancelled = { generation.get() != token },
-								onProgress = { read ->
-									if (generation.get() == token) {
-										val now = (completed + read).coerceAtMost(total)
-										onProgress(now.toFloat() / total)
+							synchronized(ReplayFileLock.monitor) {
+								val result = predecodeReplay(
+									path,
+									available,
+									cancelled = { generation.get() != token },
+									onProgress = { read ->
+										if (generation.get() == token) {
+											val now = (completed + read).coerceAtMost(total)
+											onProgress(now.toFloat() / total)
+										}
+									},
+								)
+								if (result != null && generation.get() == token) {
+									val modified = Files.getLastModifiedTime(path).toMillis()
+									val entry = Entry(null, result, modified, size, result.memoryBytes)
+									val inserted = synchronized(cacheLock) {
+										if (generation.get() != token) false
+										else {
+										if (entries.putIfAbsent(path, entry) == null) usedBytes.addAndGet(entry.cost)
+											true
+										}
 									}
-								},
-							)
+									if (!inserted) return@execute
+								}
+								result
+							}
 						} catch (e: IOException) {
 							if (generation.get() == token) onFailure(path, e.message ?: "Could not decode the recording")
 							return@execute
@@ -117,16 +132,6 @@ internal object ReplayPreloader {
 							if (generation.get() == token) onFailure(path, "The decoded replay exceeds the available in-memory preload budget")
 							return@execute
 						}
-						val modified = Files.getLastModifiedTime(path).toMillis()
-						val entry = Entry(null, decoded, modified, size, decoded.memoryBytes)
-						val inserted = synchronized(cacheLock) {
-							if (generation.get() != token) false
-							else {
-								if (entries.putIfAbsent(path, entry) == null) usedBytes.addAndGet(entry.cost)
-								true
-							}
-						}
-						if (!inserted) return@execute
 					}
 					if (generation.get() != token) return@execute
 					completed = (completed + size).coerceAtMost(total)

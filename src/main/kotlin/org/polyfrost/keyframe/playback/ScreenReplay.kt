@@ -390,8 +390,19 @@ internal fun construct(type: Class<*>, context: List<Any>, placeholder: (Class<*
 	return null
 }
 
+private val REPLAY_MENU_SCREEN_NAMES = setOf(
+	"TitleScreen", "SelectWorldScreen", "JoinMultiplayerScreen", "MultiplayerScreen",
+	"AddServerScreen", "DirectJoinServerScreen", "EditServerScreen", "ManageServerScreen",
+)
+
+internal fun isReplayMenuScreen(name: String?): Boolean =
+	name?.substringAfterLast('.')?.let(REPLAY_MENU_SCREEN_NAMES::contains) == true
+
 abstract class ScreenReplayCore {
 	protected val logger = LoggerFactory.getLogger(KeyframeMod.MOD_ID)
+
+	internal val isMenuReplay: Boolean
+		get() = isReplayMenuScreen(pending ?: recorded)
 
 	protected fun usesDetachedReplayScreen(): Boolean = Keyframe.previewing || Keyframe.exporting
 
@@ -961,8 +972,11 @@ object ScreenReplay : ScreenReplayCore() {
 			val cursor = sample(deltaTracker, graphics)
 			extractingPreview = true
 			try {
-				if (screen.width != graphics.guiWidth() || screen.height != graphics.guiHeight()) {
-					screen.init(graphics.guiWidth(), graphics.guiHeight())
+				val mc = Minecraft.getInstance()
+				val guiWidth = mc.window.guiScaledWidth
+				val guiHeight = mc.window.guiScaledHeight
+				if (screen.width != guiWidth || screen.height != guiHeight) {
+					screen.init(mc, guiWidth, guiHeight)
 					(screen as? StatsScreen)?.onStatsUpdated()
 					//? if >=26.4 {
 					/*if (screen is MerchantScreen) screen.resize(graphics.guiWidth(), graphics.guiHeight())
@@ -1263,18 +1277,14 @@ object ScreenReplay : ScreenReplayCore() {
 		// Menus are valid replay screens, not evidence of a world-loading
 		// transition. Render them as-is so server rows, icons and button textures
 		// are included even while Minecraft has no active Level.
-		val replayMenu = sequenceOf(previewed, liveScreen).firstOrNull { screen ->
-			when (screen?.javaClass?.simpleName) {
-				"TitleScreen", "SelectWorldScreen", "JoinMultiplayerScreen", "MultiplayerScreen",
-				"AddServerScreen", "DirectJoinServerScreen", "EditServerScreen", "ManageServerScreen" -> true
-				else -> false
-			}
-		}
+		val replayMenu = sequenceOf(previewed, liveScreen).firstOrNull { isReplayMenuScreen(it?.javaClass?.name) }
 		if (replayMenu != null) {
 			exportSawUnloadedLevel = false
 			exportLoadingUntilNanos = 0L
-			if (replayMenu.width != graphics.guiWidth() || replayMenu.height != graphics.guiHeight()) {
-				replayMenu.init(graphics.guiWidth(), graphics.guiHeight())
+			val guiWidth = mc.window.guiScaledWidth
+			val guiHeight = mc.window.guiScaledHeight
+			if (replayMenu.width != guiWidth || replayMenu.height != guiHeight) {
+				replayMenu.init(mc, guiWidth, guiHeight)
 			}
 			replayMenu.renderWithTooltip(graphics, -1, -1, deltaTracker.getGameTimeDeltaTicks())
 			return true
@@ -1313,8 +1323,10 @@ object ScreenReplay : ScreenReplayCore() {
 		// translucent backgrounds when a world is present, so the rendered
 		// replay world must remain visible underneath them.
 		if (transitionScreen != null) {
-			if (transitionScreen.width != graphics.guiWidth() || transitionScreen.height != graphics.guiHeight()) {
-				transitionScreen.init(graphics.guiWidth(), graphics.guiHeight())
+			val guiWidth = mc.window.guiScaledWidth
+			val guiHeight = mc.window.guiScaledHeight
+			if (transitionScreen.width != guiWidth || transitionScreen.height != guiHeight) {
+				transitionScreen.init(mc, guiWidth, guiHeight)
 			}
 			transitionScreen.renderWithTooltip(
 				graphics,
@@ -1325,10 +1337,12 @@ object ScreenReplay : ScreenReplayCore() {
 		} else {
 			// Use Minecraft's own menu background (panorama + standard darkening)
 			// when a transfer starts before its LevelLoadingScreen is available.
-			if (exportLoadingBackgroundScreen.width != graphics.guiWidth() ||
-				exportLoadingBackgroundScreen.height != graphics.guiHeight()
+			val guiWidth = mc.window.guiScaledWidth
+			val guiHeight = mc.window.guiScaledHeight
+			if (exportLoadingBackgroundScreen.width != guiWidth ||
+				exportLoadingBackgroundScreen.height != guiHeight
 			) {
-				exportLoadingBackgroundScreen.init(mc, graphics.guiWidth(), graphics.guiHeight())
+				exportLoadingBackgroundScreen.init(mc, guiWidth, guiHeight)
 			}
 			exportLoadingBackgroundScreen.renderBackground(
 				graphics,
@@ -1339,8 +1353,8 @@ object ScreenReplay : ScreenReplayCore() {
 			graphics.drawCenteredString(
 				mc.font,
 				Component.translatable("multiplayer.downloadingTerrain"),
-				graphics.guiWidth() / 2,
-				graphics.guiHeight() / 2,
+				guiWidth / 2,
+				guiHeight / 2,
 				0xFFFFFFFF.toInt(),
 			)
 		}
