@@ -10,9 +10,12 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 *///?}
 //? if >=1.21.11 {
 /*import net.minecraft.client.gui.components.toasts.ToastManager;
-*///?} else {
-import net.minecraft.client.gui.GuiGraphics;
+*///?} elif >=1.21.4 {
+import net.minecraft.client.gui.components.toasts.ToastManager;
+//?} else
 import net.minecraft.client.gui.components.toasts.ToastComponent;
+//? if <1.21.11 {
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
 //?}
 import org.polyfrost.keyframe.playback.LocalEvents;
@@ -37,7 +40,15 @@ abstract class Mixin_Gui_Audio {
 	private void keyframe$markToastSounds(ToastManager toasts, Operation<Void> original) {
 		LocalEvents.muted(() -> original.call(toasts));
 	}
-	*///?} else {
+	*///?} elif >=1.21.4 {
+	@WrapOperation(
+		method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/toasts/ToastManager;render(Lnet/minecraft/client/gui/GuiGraphics;)V")
+	)
+	private void keyframe$markToastSounds(ToastManager toasts, GuiGraphics graphics, Operation<Void> original) {
+		LocalEvents.muted(() -> original.call(toasts, graphics));
+	}
+	//?} else {
 	@WrapOperation(
 		method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/toasts/ToastComponent;render(Lnet/minecraft/client/gui/GuiGraphics;)V")

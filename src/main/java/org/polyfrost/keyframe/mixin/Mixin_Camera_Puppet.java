@@ -152,7 +152,21 @@ abstract class Mixin_Camera_Puppet {
 		cameraState.entityRenderState.isLiving = false;
 		cameraState.entityRenderState.isPlayer = false;
 	}
-	*///?} else {
+	*///?} elif >=1.21.4 {
+	@Inject(method = "setup", at = @At("HEAD"))
+	private void keyframe$applyCamera(CallbackInfo ci) {
+		Puppet.INSTANCE.applyCamera(Minecraft.getInstance().getDeltaTracker());
+	}
+
+	@Inject(method = "setup", at = @At("TAIL"))
+	private void keyframe$writeCamera(CallbackInfo ci) {
+		float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		keyframe$moveFree(partialTick);
+		ViewCapture.capture((Camera) (Object) this, partialTick);
+		Recorder.INSTANCE.writeCamera(Minecraft.getInstance().getDeltaTracker());
+		keyframe$see();
+	}
+	//?} else {
 	@Inject(method = "setup", at = @At("HEAD"))
 	private void keyframe$applyCamera(CallbackInfo ci) {
 		Puppet.INSTANCE.applyCamera(Minecraft.getInstance().getTimer());
