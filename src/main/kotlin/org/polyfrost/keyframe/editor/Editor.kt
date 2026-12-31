@@ -286,11 +286,11 @@ object Editor {
 		private set
 	var live by mutableStateOf(false)
 		private set
-	var exportWidth by mutableIntStateOf(KeyframeConfig.width)
+	var exportWidth by mutableIntStateOf(1920)
 		private set
-	var exportHeight by mutableIntStateOf(KeyframeConfig.height)
+	var exportHeight by mutableIntStateOf(1080)
 		private set
-	var exportFps by mutableIntStateOf(KeyframeConfig.frameRate)
+	var exportFps by mutableIntStateOf(60)
 		private set
 	var exportProblem by mutableStateOf<String?>(null)
 		private set
