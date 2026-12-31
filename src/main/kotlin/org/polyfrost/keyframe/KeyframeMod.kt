@@ -34,21 +34,43 @@ import org.polyfrost.keyframe.compat.setScreen
 
 object KeyframeMod : ClientModInitializer {
 	const val MOD_ID: String = "keyframe"
+	//? if >=1.21.4
+	private var startupReady = false
 
 	override fun onInitializeClient() {
+		//? if >=1.21.4 {
+		// OneConfig initializes HUD/font resources. Wait until Minecraft's initial
+		// resource-reload overlay is gone so its font setup cannot race the vanilla reload.
+		Channels.install()
+		Highlights.register()
+		//?} else {
 		KeyframeConfig.preload()
 		RecordingHud.register(KeyframeConfig.id) { Recorder.recording && !Recorder.paused }
 		Channels.install()
 		//? if >=1.21.1 {
 		Highlights.register()
+		//?}
+		//?}
+		//? if >=1.21.1 {
 		ClientLifecycleEvents.CLIENT_STOPPING.register {
 			Recorder.finish()
 			Thumbnails.stop()
 		}
-		ClientTickEvents.START_CLIENT_TICK.register {
+		ClientTickEvents.START_CLIENT_TICK.register { client ->
+			//? if >=1.21.4 {
+			if (!startupReady && client.overlay == null) {
+				KeyframeConfig.preload()
+				RecordingHud.register(KeyframeConfig.id) { Recorder.recording && !Recorder.paused }
+				startupReady = true
+			}
+			if (startupReady) Recorder.ensureMenuRecording()
+			//?} else {
 			Recorder.ensureMenuRecording()
+			//?}
 		}
 		ClientTickEvents.END_CLIENT_TICK.register { client ->
+			//? if >=1.21.4
+			if (!startupReady) return@register
 			Editor.tick()
 			EditorExport.tick()
 			val activeScreen = client.gui.screen()
