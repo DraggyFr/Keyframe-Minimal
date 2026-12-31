@@ -362,7 +362,7 @@ object LocalEvents {
 
 	@JvmStatic
 	fun uiSound(instance: SoundInstance) {
-		if (instance.source != SoundSource.MASTER && !modCue || mutes(instance) || Minecraft.getInstance().soundManager.getSoundEvent(instance.identifier) == null || !Recorder.writing) return
+		if ((instance.source != SoundSource.MASTER && instance.source != SoundSource.MUSIC && !modCue) || mutes(instance) || Minecraft.getInstance().soundManager.getSoundEvent(instance.identifier) == null || !Recorder.writing) return
 		val sound = instance.identifier.toString()
 		val volume = instance.volume
 		if (instance is TickableSoundInstance || instance.isLooping) {
