@@ -1975,7 +1975,7 @@ object Editor {
 		)
 		scans[path] = provisional
 		stamps[path] = stamp(path)
-		provisionalScans += path
+		provisionalScans.add(path)
 		Thumbnails.forget(path)
 		library = deduplicateRecordingEntries(library + provisional)
 			.sortedWith(compareBy(nullsLast(reverseOrder())) { it.recordedAt })
