@@ -298,8 +298,8 @@ internal inline fun <T> whileSet(flag: (Boolean) -> Unit, block: () -> T): T {
 }
 
 //? if >=1.21.1 {
-private class ReplayedUiSound(sound: String, volume: Float, pitch: Float, looping: Boolean) :
-	AbstractTickableSoundInstance(variableRange(sound), SoundSource.MASTER, SoundInstance.createUnseededRandom()) {
+private class ReplayedUiSound(sound: String, volume: Float, pitch: Float, looping: Boolean, source: SoundSource) :
+	AbstractTickableSoundInstance(variableRange(sound), source, SoundInstance.createUnseededRandom()) {
 	init {
 		this.volume = volume
 		this.pitch = pitch
@@ -325,6 +325,16 @@ private class ReplayedUiSound(sound: String, volume: Float, pitch: Float, loopin
 
 private fun variableRange(sound: String) = SoundEvent.createVariableRangeEvent(ResourceLocation.parse(sound))
 
+/**
+ * UI sound events do not store their original category. Vanilla music events use
+ * the music.* resource path, so restore their MUSIC category when replaying them.
+ * This keeps the current Minecraft Music slider in control, including for older files.
+ */
+private fun replayedUiSource(sound: String): SoundSource {
+	val path = ResourceLocation.parse(sound).path
+	return if (path.startsWith("music.") || path.startsWith("music/")) SoundSource.MUSIC else SoundSource.MASTER
+}
+
 private fun play(sound: ReplayedUiSound) = sound.also { Minecraft.getInstance().soundManager.play(it) }
 
 object LocalEvents {
@@ -345,7 +355,7 @@ object LocalEvents {
 
 	private val watch = UiLoopWatch<SoundInstance>()
 	private val loops = UiLoopPlayer(
-		start = { play(ReplayedUiSound(it.sound, it.volume, it.pitch, it.looping)) },
+		start = { play(ReplayedUiSound(it.sound, it.volume, it.pitch, it.looping, replayedUiSource(it.sound))) },
 		stop = ReplayedUiSound::end,
 		fade = ReplayedUiSound::fade,
 	)
@@ -430,7 +440,7 @@ object LocalEvents {
 			if (!live) return
 			if (event is LocalUiLoopEvent) return loops.settle()
 			if (event is LocalUiSound) {
-				play(ReplayedUiSound(event.sound, event.volume, event.pitch, false))
+				play(ReplayedUiSound(event.sound, event.volume, event.pitch, false, replayedUiSource(event.sound)))
 				return
 			}
 			val level = mc.level ?: return
