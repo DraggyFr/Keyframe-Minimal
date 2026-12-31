@@ -57,6 +57,8 @@ import org.polyfrost.keyframe.recording.recordedTime
 import org.polyfrost.keyframe.recording.scanRecording
 import org.polyfrost.keyframe.recording.scanRecordings
 import org.polyfrost.keyframe.recording.firstThumbnail
+import org.polyfrost.keyframe.recording.thumbnailAt
+import org.polyfrost.keyframe.recording.THUMBNAIL_TICKS
 import org.polyfrost.keyframe.recording.thumbnailFile
 import org.polyfrost.keyframe.recording.readThumbnails
 import org.polyfrost.keyframe.recording.Thumbnails
@@ -621,15 +623,16 @@ object Editor {
 	}
 
 	private fun nextMissing(): Pair<Path, Int>? {
-	val here = Keyframe.tick
-	return clips.mapNotNull { clip ->
-		val info = info(clip) ?: return@mapNotNull null
-		val thumbnails = Thumbnails.of(info)
-		if (firstThumbnail(thumbnails, clip.start, clip.end) == null) info.path to clip.start else null
-	}.filter { it !in unreachable }
-		.minWithOrNull(compareBy({ it.first != previewFile }, { it.second < here }, { it.second }))
-}
-
+		val here = Keyframe.tick
+		return clips.flatMap { clip ->
+			val info = info(clip) ?: return@flatMap emptyList()
+			val thumbnails = Thumbnails.of(info)
+			(clip.start until clip.end step THUMBNAIL_TICKS)
+				.map { minOf(it + THUMBNAIL_TICKS / 2, clip.end - 1) }
+				.filter { thumbnailAt(thumbnails, it) == null }
+				.map { info.path to it }
+		}.filter { it !in unreachable }.minWithOrNull(compareBy({ it.first != previewFile }, { it.second < here }, { it.second }))
+	}
 	private fun leaveDetour() {
 		detour = null
 		val (index, file, tick) = target() ?: return release()

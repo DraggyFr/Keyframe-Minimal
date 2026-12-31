@@ -89,7 +89,7 @@ import org.polyfrost.keyframe.recording.Clip
 import org.polyfrost.keyframe.recording.RecordingInfo
 import org.polyfrost.keyframe.recording.Thumbnail
 import org.polyfrost.keyframe.recording.Thumbnails
-import org.polyfrost.keyframe.recording.firstThumbnail
+import org.polyfrost.keyframe.recording.thumbnailOrLatest
 import org.polyfrost.keyframe.recording.activityPeak
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
@@ -988,17 +988,24 @@ private fun DrawScope.drawThumbnails(
 ) {
 	val top = layout.gripHeight
 	val tall = height - top
-	val image = firstThumbnail(thumbnails, clip.start, clip.end)?.let { ThumbnailImages[it] } ?: return
-	val wide = maxOf(tall * image.width / image.height, 8f)
-	if (visible.endInclusive < 0f || visible.start >= wide || width <= 0f) return
-	drawImage(
-		image,
-		IntOffset.Zero,
-		IntSize(image.width, image.height),
-		IntOffset(0, top.toInt()),
-		IntSize(ceil(wide).toInt(), ceil(tall).toInt()),
-		alpha = 1f * alpha,
-	)
+	val sample = ThumbnailImages[thumbnails.first()] ?: return
+	val wide = maxOf(tall * sample.width / sample.height, 8f)
+	var x = maxOf(0f, (visible.start / wide).toInt() * wide)
+	while (x < minOf(width, visible.endInclusive)) {
+		val tick = clip.sourceTick(((x + wide / 2) / layout.pixelsPerTick).toInt())
+		val image = thumbnailOrLatest(thumbnails, tick)?.let { ThumbnailImages[it] }
+		if (image != null) {
+			drawImage(
+				image,
+				IntOffset.Zero,
+				IntSize(image.width, image.height),
+				IntOffset(x.toInt(), top.toInt()),
+				IntSize(ceil(wide).toInt(), ceil(tall).toInt()),
+				alpha = 1f * alpha,
+			)
+		}
+		x += wide
+	}
 }
 
 private fun DrawScope.drawFades(clip: TimelineClip, width: Float, height: Float, layout: Layout) {
