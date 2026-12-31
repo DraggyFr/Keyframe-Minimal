@@ -675,6 +675,9 @@ object ScreenReplay : ScreenReplayCore() {
 	private var exportHasObservedLevel = false
 	private var exportSawUnloadedLevel = false
 	private var exportLoadingUntilNanos = 0L
+	// The export editor intercepts this screen, so vanilla cannot tick it closed.
+	// Retain its real instance until the destination world is ready (max 30s).
+	private var exportCapturedLoadingUntilNanos = 0L
 
 	fun updatePreviewReadiness() {
 		if (!Keyframe.previewing) {
@@ -1066,9 +1069,13 @@ object ScreenReplay : ScreenReplayCore() {
 			ComponentSerialization.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(encoded)).result().orElse(null)
 		}.getOrNull() ?: Component.literal(encoded)
 
+	private fun isExportLoadingScreen(screen: Screen?): Boolean =
+		screen is LevelLoadingScreen ||
+			screen?.javaClass?.simpleName in setOf("ReceivingLevelScreen", "DownloadingTerrainScreen")
+
 	fun encodeScreenTransition(screen: Screen?, style: String?): ByteArray {
 		val disconnected = screen as? DisconnectedScreen
-		val title = screen?.takeIf { it is LevelLoadingScreen || it is DisconnectedScreen }?.let { encodeComponent(it.getTitle()) }
+		val title = screen?.takeIf { isExportLoadingScreen(it) || it is DisconnectedScreen }?.let { encodeComponent(it.getTitle()) }
 		val reason = disconnected?.let(::disconnectReason)?.let(::encodeComponent)
 		return encodeTransition(screen?.javaClass?.name.orEmpty(), style, title, reason)
 	}
@@ -1082,8 +1089,21 @@ object ScreenReplay : ScreenReplayCore() {
 	}
 
 	fun captureExportTransitionScreen(screen: Screen?) {
-		exportTransitionScreen = screen?.takeIf { it is LevelLoadingScreen || it is DisconnectedScreen }
-		val captured = exportTransitionScreen ?: return
+		// A transition screen commonly closes with setScreen(null). Keep the
+		// captured vanilla screen until its destination has finished loading.
+		if (screen == null) return
+		exportTransitionScreen = screen.takeIf { isExportLoadingScreen(it) || it is DisconnectedScreen }
+		val captured = exportTransitionScreen ?: run {
+			exportCapturedLoadingUntilNanos = 0L
+			return
+		}
+		if (captured.javaClass.simpleName in setOf("ReceivingLevelScreen", "DownloadingTerrainScreen")) {
+			val now = System.nanoTime()
+			exportLoadingUntilNanos = maxOf(exportLoadingUntilNanos, now + 1_000_000_000L)
+			exportCapturedLoadingUntilNanos = now + 30_000_000_000L
+		} else {
+			exportCapturedLoadingUntilNanos = 0L
+		}
 		if (captured.width <= 0 || captured.height <= 0) {
 			val mc = Minecraft.getInstance()
 			val width = mc.window.guiScaledWidth
@@ -1200,6 +1220,7 @@ object ScreenReplay : ScreenReplayCore() {
 			exportHasObservedLevel = false
 			exportSawUnloadedLevel = false
 			exportLoadingUntilNanos = 0L
+			exportCapturedLoadingUntilNanos = 0L
 			return false
 		}
 
@@ -1236,18 +1257,24 @@ object ScreenReplay : ScreenReplayCore() {
 			return true
 		}
 
-		var loadingScreen = (previewed as? LevelLoadingScreen)
-			?: (exportTransitionScreen as? LevelLoadingScreen)
-			?: (liveScreen as? LevelLoadingScreen)
+		var loadingScreen = sequenceOf(previewed, exportTransitionScreen, liveScreen)
+			.firstOrNull(::isExportLoadingScreen)
 		val disconnectedScreen = (previewed as? DisconnectedScreen)
 			?: (exportTransitionScreen as? DisconnectedScreen)
 			?: (liveScreen as? DisconnectedScreen)
 		val transferring = (level == null && exportHasObservedLevel && exportSawUnloadedLevel) ||
 			now < exportLoadingUntilNanos
-		if (level != null && now >= exportLoadingUntilNanos &&
-			exportTransitionScreen === loadingScreen && liveScreen !== loadingScreen
+		val capturedVanillaLoadingScreen = loadingScreen?.javaClass?.simpleName in
+			setOf("ReceivingLevelScreen", "DownloadingTerrainScreen")
+		if (exportTransitionScreen === loadingScreen && liveScreen !== loadingScreen &&
+			((capturedVanillaLoadingScreen && Keyframe.loaded &&
+				now >= exportLoadingUntilNanos) ||
+				(capturedVanillaLoadingScreen && exportCapturedLoadingUntilNanos > 0L &&
+					now >= exportCapturedLoadingUntilNanos) ||
+				(!capturedVanillaLoadingScreen && level != null && now >= exportLoadingUntilNanos))
 		) {
 			exportTransitionScreen = null
+			exportCapturedLoadingUntilNanos = 0L
 			loadingScreen = null
 		}
 		val transitionScreen = disconnectedScreen ?: loadingScreen
