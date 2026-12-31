@@ -62,13 +62,17 @@ object PreviewTexture {
 			clear()
 			return
 		}
+		// Timeline sampling must run even when the preview texture itself is unchanged.
+		// During the thumbnail sweep, Keyframe.tick moves while Editor.playhead stays
+		// still, so the cached-frame early return below must not skip these captures.
+		val source = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture ?: return
+		Thumbnails.offer(source)
+
 		val captureState = CaptureState(Editor.playhead, Editor.selectedBlur, Editor.blurs.hashCode())
 		val shouldRefresh = !filled || Editor.playing || Editor.waiting || Editor.flying ||
 			Keyframe.rolling || Keyframe.fastSeeking || captureState != lastCaptureState
 		if (!shouldRefresh) return
 		val texture = texture ?: return
-		val source = Minecraft.getInstance().gameRenderer.mainRenderTarget().colorTexture ?: return
-		Thumbnails.offer(source)
 		val width = texture.getWidth(0)
 		val height = texture.getHeight(0)
 		if (source.getWidth(0) != width || source.getHeight(0) != height) return

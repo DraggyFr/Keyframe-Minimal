@@ -51,7 +51,7 @@ dependencies {
         compileOnly("de.maxhenkel.voicechat:voicechat-api:2.6.20")
     }
 
-    if (sc.current.version != "1.21.1") modCompileOnly("maven.modrinth:better-screens:${polyfrost.prop("deps.better_screens")}")
+    if (sc.current.parsed >= "1.21.11") modCompileOnly("maven.modrinth:better-screens:${polyfrost.prop("deps.better_screens")}")
     if (sc.current.parsed >= "1.21.11") modCompileOnly("maven.modrinth:yacl:${polyfrost.prop("deps.yacl")}")
 
     implementation(include("io.github.jaredmdobson:concentus:1.0.2")!!)
