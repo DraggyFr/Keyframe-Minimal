@@ -931,7 +931,9 @@ object ScreenReplay : ScreenReplayCore() {
 				(screen as? AbstractSignEditScreen)?.messages?.toList() ?: widgets.filterIsInstance<EditBox>().map { redactCommand(it.value) },
 				//? if >=1.21.11 {
 				/*widgets.filterIsInstance<AbstractScrollArea>().map { it.scrollAmount() },
-				*///?} else
+				*///?} elif >=1.21.4 {
+				widgets.filterIsInstance<AbstractSelectionList<*>>().map { it.scrollAmount() },
+				//?} else
 				widgets.filterIsInstance<AbstractSelectionList<*>>().map { it.scrollAmount },
 				mc.profilerChart,
 				ChattingCompat.peeking(),
