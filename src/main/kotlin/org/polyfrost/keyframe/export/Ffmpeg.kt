@@ -181,21 +181,26 @@ object Ffmpeg {
 		addAll(listOf("-f", "rawvideo", "-s", "${settings.width}x${settings.height}", "-r", "${settings.renderFps}"))
 		val fades = videoFades(settings, totalFrames)
 		val motionBlur = blurFilters(settings)
+		val postFilters = (if (nv12) emptyList() else listOf("vflip")) +
+			fades + listOf("settb=1/${settings.fps}", "setpts=N")
 		val inputPixelFormat = if (nv12) "nv12" else "rgb0"
 		addAll(if (nv12) listOf("-pix_fmt", inputPixelFormat, "-color_range", "tv", "-colorspace", "bt709", "-i", "pipe:0") else listOf("-pix_fmt", inputPixelFormat, "-i", "pipe:0"))
 		addAll(listOf("-sws_flags", "neighbor+accurate_rnd+full_chroma_inp+full_chroma_int"))
 		addAll(listOf("-an"))
-		if (settings.blurs.isNotEmpty()) {
-			val frameFilters = motionBlur +
-				(if (nv12) emptyList() else listOf("vflip")) +
-				fades + listOf("settb=1/${settings.fps}", "setpts=N")
-			addAll(listOf("-filter_complex", regionBlurGraph(settings, frameFilters), "-map", "[vout]"))
-		} else {
-			val filters = motionBlur +
-				(if (nv12) emptyList() else listOf("vflip")) +
-				fades + listOf("settb=1/${settings.fps}", "setpts=N") +
-				outputFormat(settings)
-			addAll(listOf("-vf", filters.joinToString(",")))
+		when {
+			motionBlur.isNotEmpty() -> {
+				val motionGraph = motionBlurGraph(settings, postFilters)
+				val graph = if (settings.blurs.isNotEmpty()) {
+					motionGraph + ";" + regionBlurGraph(settings, emptyList(), "motion")
+				} else {
+					motionGraph + ";[motion]" + outputFormat(settings).joinToString(",") + "[vout]"
+				}
+				addAll(listOf("-filter_complex", graph, "-map", "[vout]"))
+			}
+			settings.blurs.isNotEmpty() -> {
+				addAll(listOf("-filter_complex", regionBlurGraph(settings, postFilters), "-map", "[vout]"))
+			}
+			else -> addAll(listOf("-vf", (postFilters + outputFormat(settings)).joinToString(",")))
 		}
 		if (motionBlur.isNotEmpty()) addAll(listOf("-r", "${settings.fps}"))
 		addAll(encodeArgs(settings, if (totalFrames > 0) totalFrames.toDouble() / settings.fps else 0.0))
@@ -204,10 +209,28 @@ object Ffmpeg {
 		addAll(listOf("-f", "matroska", output.toString()))
 	}
 
-	internal fun regionBlurGraph(settings: ExportSettings, frameFilters: List<String>): String {
+	internal fun motionBlurGraph(settings: ExportSettings, postFilters: List<String> = emptyList()): String {
+	val samples = settings.blurSamples.coerceAtLeast(1)
+	val blended = motionBlurSampleCount(samples, settings.shutter)
+	val selection = "select=not(mod(n+1\\,$samples))"
+	val finish = postFilters.joinToString(",")
+	return buildString {
+		append("[0:v]split=2[motionSamples][lastSample];")
+		append("[motionSamples]tmix=frames=").append(blended).append(",").append(selection)
+		if (finish.isNotEmpty()) append(",").append(finish)
+		append("[blurred];")
+		append("[lastSample]").append(selection)
+		if (finish.isNotEmpty()) append(",").append(finish)
+		append("[sharp];")
+		// Static HUD pixels, including the crosshair, stay from the final sample.
+		append("[sharp][blurred]maskedthreshold=threshold=12[motion]")
+	}
+}
+
+internal fun regionBlurGraph(settings: ExportSettings, frameFilters: List<String>, source: String = "0:v"): String {
 		val graph = StringBuilder()
 		val baseFilters = (frameFilters + "format=rgba").joinToString(",")
-		graph.append("[0:v]").append(baseFilters).append("[base0];")
+		graph.append('[').append(source).append(']').append(baseFilters).append("[base0];")
 		var current = "base0"
 		settings.blurs.forEachIndexed { index, blur ->
 			val clean = "clean$index"
@@ -267,6 +290,15 @@ object Ffmpeg {
 		return targetVideoBitrate.coerceAtLeast(2L)
 	}
 
+	internal fun qualityBitrateCeiling(settings: ExportSettings): Long? {
+		if (settings.encoder != VideoEncoder.X264 && settings.encoder != VideoEncoder.QSV_H264) return null
+		val pixelRate = settings.width.toDouble() * settings.height * settings.fps
+		if (!pixelRate.isFinite() || pixelRate <= 0.0) return null
+		// Bound quality-mode H.264 to a practical per-pixel rate. The selected
+		// CRF/QP remains active below the ceiling; explicit size/bitrate wins.
+		return (pixelRate * 0.08).toLong().coerceAtLeast(1_000_000L)
+	}
+
 	internal fun estimatedFileSizeBytes(
 		width: Int,
 		height: Int,
@@ -295,7 +327,7 @@ object Ffmpeg {
 			else if (h264QualityEncoder) settings.fps else keyframeGap(settings.keyframeInterval, settings.fps)
 		addAll(listOf("-c:v", settings.encoder.ffmpegName, "-g", "$gop"))
 		if (settings.encoder == VideoEncoder.X264) addAll(listOf("-bf", "2"))
-		val targetBitrate = sizeLimitedVideoBitrate(settings, durationSeconds)
+		val targetBitrate = settings.videoBitrate.takeIf { it > 0L } ?: sizeLimitedVideoBitrate(settings, durationSeconds) ?: qualityBitrateCeiling(settings)
 
 		if (settings.encoder == VideoEncoder.X264) {
 			// Keep the selected CRF; VBV only constrains rate peaks.
