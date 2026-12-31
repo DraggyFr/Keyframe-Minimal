@@ -22,6 +22,16 @@ polyfrost {
 }
 
 repositories {
+    // MixinSquared documents this mirror for builds when its primary Maven host is unavailable.
+    maven("https://maven.enjarai.dev/mirrors") {
+        name = "MixinSquaredMirror"
+        content { includeGroupAndSubgroups("com.github.bawnorton") }
+    }
+    // Polyfrost also mirrors this exact artifact group.
+    maven("https://repo.polyfrost.cc/releases") {
+        name = "PolyfrostMixinSquaredMirror"
+        content { includeGroupAndSubgroups("com.github.bawnorton") }
+    }
     exclusiveContent {
         forRepository { maven("https://maven.maxhenkel.de/repository/public") { name = "MaxHenkel" } }
         filter { includeGroup("de.maxhenkel.voicechat") }
