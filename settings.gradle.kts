@@ -45,3 +45,7 @@ pluginManagement {
 plugins {
     id("org.polyfrost.mod.settings") version "0.1.0-SNAPSHOT"
 }
+
+polyfrost {
+    minecraft("1.8.9", "1.21.1", "1.21.4", "1.21.11", "26.1", "26.2", "26.3", "26.4")
+}

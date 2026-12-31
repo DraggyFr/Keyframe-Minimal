@@ -55,7 +55,7 @@ Other mods can start, pause, stop and cancel recordings, play them back and open
 ## Supported versions
 
 - Minecraft 1.8.9 on Ornithe.
-- Minecraft 1.21.1, 1.21.11 - 26.4 on Fabric.
+- Minecraft 1.21.1, 1.21.4, 1.21.11 - 26.4 on Fabric.
 
 Keyframe needs [OneConfig](https://modrinth.com/mod/oneconfig) and Fabric Language Kotlin. The Fabric builds also need Fabric API.
 
