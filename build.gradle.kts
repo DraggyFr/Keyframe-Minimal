@@ -7,7 +7,8 @@ plugins {
 val isOrnithe = sc.current.version == "1.8.9"
 
 polyfrost {
-    if (sc.current.version != "1.21.4") oneconfig()
+    if (sc.current.version == "1.21.4") oneconfig("config-impl", "hud", "notifications")
+    else oneconfig()
     classTweaker = "keyframe.accesswidener"
     lint {
         javaWarningsAsErrors = false
@@ -32,6 +33,12 @@ subprojects {
                 filter { includeGroup("maven.modrinth") }
             }
         }
+        configurations.configureEach {
+            resolutionStrategy.dependencySubstitution {
+                substitute(module("org.polyfrost.oneconfig:1.21.4-fabric"))
+                    .using(module("maven.modrinth:AibBIVmj:8IRItELn"))
+            }
+        }
     }
     repositories {
         exclusiveContent {
@@ -52,12 +59,6 @@ repositories {
 }
 
 dependencies {
-    if (sc.current.version == "1.21.4") {
-        modImplementation("maven.modrinth:AibBIVmj:8IRItELn")
-        modImplementation("maven.modrinth:eHe8QhtD:FW6i6Jmt")
-        modImplementation("net.fabricmc:fabric-language-kotlin:1.14.2+kotlin.2.4.21")
-    }
-
     if (isOrnithe) {
         modCompileOnly("maven.modrinth:argentum:${polyfrost.prop("deps.argentum")}")
         compileOnly("org.embeddedt.celeritas:celeritas-common:${polyfrost.prop("deps.celeritas")}") { isTransitive = false }
