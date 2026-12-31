@@ -150,13 +150,13 @@ object WorldCapture {
 		val listed = connection.listedOnlinePlayers.toSet()
 		val entries = players.mapNotNull { uuid ->
 			val info = connection.getPlayerInfo(uuid) ?: return@mapNotNull null
-			//? if >=1.21.11 {
+			//? if >=1.21.4 {
 			/*ClientboundPlayerInfoUpdatePacket.Entry(uuid, info.profile, info in listed, info.latency, info.gameMode, info.tabListDisplayName, info.showHat(), info.tabListOrder, null)
 			*///?} else
 			ClientboundPlayerInfoUpdatePacket.Entry(uuid, info.profile, info in listed, info.latency, info.gameMode, info.tabListDisplayName, null)
 		}
 		val npcs = entities.filterIsInstance<Player>().filter { it.uuid !in players }.map {
-			//? if >=1.21.11 {
+			//? if >=1.21.4 {
 			/*ClientboundPlayerInfoUpdatePacket.Entry(it.uuid, it.gameProfile, false, 0, GameType.DEFAULT_MODE, null, true, 0, null)
 			*///?} else
 			ClientboundPlayerInfoUpdatePacket.Entry(it.uuid, it.gameProfile, false, 0, GameType.DEFAULT_MODE, null, null)

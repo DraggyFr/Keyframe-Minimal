@@ -13,12 +13,14 @@ import org.polyfrost.keyframe.KeyframeMod
 import org.polyfrost.keyframe.compat.identifier
 //? if <1.21.1
 //import org.polyfrost.keyframe.compat.DynamicTexture
-//? if <1.21.11 {
+//? if <1.21.4 {
 import org.polyfrost.keyframe.compat.swapRedBlue
 //?}
-//? if >=1.21.1 <1.21.11 {
+//? if >=1.21.1 <1.21.4 {
 import org.polyfrost.keyframe.compat.scale
 import org.polyfrost.keyframe.compat.setPixel
+//?} elif >=1.21.4 <1.21.11 {
+import org.polyfrost.keyframe.compat.scale
 //?}
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
@@ -95,7 +97,9 @@ private fun curSize(buffer: ByteBuffer, entry: Int): Int {
 private fun readPng(data: ByteArray, hotX: Int, hotY: Int): CursorPixels =
 	//? if >=1.21.11 {
 	/*NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.pixels) }
-	*///?} else
+	*///?} elif >=1.21.4 {
+	NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.copyPixelsArgb()) }
+	//?} else
 	NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.pixelsRGBA.map(::swapRedBlue).toIntArray()) }
 
 object SystemCursor {

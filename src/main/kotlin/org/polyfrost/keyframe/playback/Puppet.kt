@@ -20,8 +20,9 @@ import io.netty.buffer.ByteBufUtil
 import io.netty.buffer.Unpooled
 import net.minecraft.client.CameraType
 import net.minecraft.client.KeyMapping
-//? if >=1.21.11 {
+//? if >=1.21.4 {
 /*import net.minecraft.client.player.ClientInput
+import net.minecraft.world.entity.player.Input
 *///?} else
 import net.minecraft.client.player.Input
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen
@@ -523,7 +524,7 @@ object Puppet : PuppetCore() {
 	fun beforeTick(player: LocalPlayer) {
 		if (!Keyframe.active || Keyframe.rolling) return
 		val snapshot = snapshot ?: return
-		//? if >=1.21.11 {
+		//? if >=1.21.4 {
 		/*player.input = ClientInput().apply {
 			keyPresses = Input(false, false, false, false, false, snapshot.has(SHIFT), false)
 		}

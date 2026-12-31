@@ -753,7 +753,7 @@ object ScreenReplay : ScreenReplayCore() {
 		applyRecipeBook(screen, state.recipeBook)
 		val creative = screen as? CreativeModeInventoryScreen
 		if (creative != null) {
-			ResourceLocation.tryParse(state.creativeTab)?.let(BuiltInRegistries.CREATIVE_MODE_TAB::get)?.let(creative::setSelectedItemGroup)
+			ResourceLocation.tryParse(state.creativeTab)?.let { BuiltInRegistries.CREATIVE_MODE_TAB.getValue(it) }?.let { creative.setSelectedItemGroup(it) }
 		}
 		if (screen is StatsScreen && state.selectedList >= 0) selectStatsList(screen, state.selectedList)
 		if (screen is AdvancementsScreen && state.mapView.size == 3) applyMapView(screen, state.mapView)
@@ -770,7 +770,11 @@ object ScreenReplay : ScreenReplayCore() {
 		/*widgets.filterIsInstance<AbstractScrollArea>().zip(state.scrollAreas).forEach { (area, amount) ->
 			if (area.scrollAmount() != amount) area.setScrollAmount(amount)
 		}
-		*///?} else {
+		*///?} elif >=1.21.4 {
+		widgets.filterIsInstance<AbstractSelectionList<*>>().zip(state.scrollAreas).forEach { (area, amount) ->
+			if (area.scrollAmount() != amount) area.setScrollAmount(amount)
+		}
+		//?} else {
 		widgets.filterIsInstance<AbstractSelectionList<*>>().zip(state.scrollAreas).forEach { (area, amount) ->
 			if (area.scrollAmount != amount) area.setScrollAmount(amount)
 		}
@@ -840,21 +844,29 @@ object ScreenReplay : ScreenReplayCore() {
 	}
 	//?}
 
-	//? if >=1.21.11 {
+	//? if >=1.21.4 {
 	/*private fun recipeBookMenu(screen: Screen?): RecipeBookMenu? = (screen as? AbstractContainerScreen<*>)?.menu as? RecipeBookMenu
 	*///?} else
 	private fun recipeBookMenu(screen: Screen?): RecipeBookMenu<*, *>? = (screen as? AbstractContainerScreen<*>)?.menu as? RecipeBookMenu<*, *>
 
 	private fun recipeBookOpen(screen: Screen?): Boolean {
 		val menu = recipeBookMenu(screen) ?: return false
+		//? if >=1.21.4
+		return Minecraft.getInstance().player?.recipeBook?.isOpen(menu.getRecipeBookType()) == true
+		//? else
 		return Minecraft.getInstance().player?.recipeBook?.isOpen(menu.recipeBookType) == true
 	}
 
 	private fun applyRecipeBook(screen: Screen, open: Boolean) {
 		val menu = recipeBookMenu(screen) ?: return
 		val book = Minecraft.getInstance().player?.recipeBook ?: return
+		//? if >=1.21.4 {
+		/*if (book.isOpen(menu.getRecipeBookType()) == open) return
+		book.setOpen(menu.getRecipeBookType(), open)
+		*///?} else {
 		if (book.isOpen(menu.recipeBookType) == open) return
 		book.setOpen(menu.recipeBookType, open)
+		//?}
 		screen.init(screen.width, screen.height)
 	}
 
@@ -1062,7 +1074,9 @@ object ScreenReplay : ScreenReplayCore() {
 			/*mc.toastManager.extractRenderState(graphics)
 			*///?} elif >=1.21.11 {
 			/*mc.toastManager.render(graphics)
-			*///?} else
+			*///?} elif >=1.21.4 {
+			mc.getToastManager().render(graphics)
+			//?} else
 			mc.toasts.render(graphics)
 		}
 		//? if >=1.21.11
@@ -1232,7 +1246,9 @@ object ScreenReplay : ScreenReplayCore() {
 			graphics.pose().scale(image.scale / cursor.guiScale)
 			//? if >=1.21.11 {
 			/*graphics.blit(RenderPipelines.GUI_TEXTURED, image.texture, -image.hotX, -image.hotY, 0f, 0f, image.width, image.height, image.width, image.height)
-			*///?} else
+			*///?} elif >=1.21.4 {
+			graphics.blit(net.minecraft.client.renderer.RenderType::guiTextured, image.texture, -image.hotX, -image.hotY, 0f, 0f, image.width, image.height, image.width, image.height)
+			//?} else
 			graphics.blit(image.texture, -image.hotX, -image.hotY, 0f, 0f, image.width, image.height, image.width, image.height)
 		} finally {
 			graphics.pose().popMatrix()
