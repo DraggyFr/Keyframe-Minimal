@@ -68,19 +68,11 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          if grep -Fq 'stonecutter active "1.21.4-fabric"' stonecutter.gradle.kts; then
-            echo "Minecraft 1.21.4 source branch is already materialized on this commit."
-          else
-            ./gradlew --no-daemon "Set active project to 1.21.4-fabric"
-            grep -F 'stonecutter active "1.21.4-fabric"' stonecutter.gradle.kts
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -A
-            if ! git diff --cached --quiet; then
-              git commit -m "Select Minecraft 1.21.4 source branch"
-              git push origin "HEAD:${GITHUB_REF_NAME}"
-            fi
-          fi
+          # Archive extraction can restore raw Stonecutter source while leaving
+          # the active-version marker unchanged. Force a real source rewrite.
+          ./gradlew --no-daemon "Set active project to 1.21.1-fabric"
+          ./gradlew --no-daemon "Set active project to 1.21.4-fabric"
+          grep -Fq 'stonecutter active "1.21.4-fabric"' stonecutter.gradle.kts
 
       - name: Compile and remap Minecraft 1.21.4 Fabric mod
         shell: bash
