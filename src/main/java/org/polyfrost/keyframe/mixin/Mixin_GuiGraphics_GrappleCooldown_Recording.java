@@ -5,6 +5,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
@@ -35,6 +36,7 @@ abstract class Mixin_GuiGraphics_GrappleCooldown_Recording {
 		return keyframe$replaceReplayOverlayStack(stack);
 	}
 
+	@Unique
 	private ItemStack keyframe$replaceReplayOverlayStack(ItemStack stack) {
 		if (!(Keyframe.INSTANCE.getPreviewing() || Keyframe.INSTANCE.getExporting())) return stack;
 		if (stack.is(Items.FISHING_ROD) || stack.is(Items.ENDER_PEARL)) {
