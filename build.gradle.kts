@@ -43,12 +43,6 @@ repositories {
         forRepository { maven("https://maven.maxhenkel.de/repository/public") { name = "MaxHenkel" } }
         filter { includeGroup("de.maxhenkel.voicechat") }
     }
-    if (sc.current.version == "1.21.4") {
-        exclusiveContent {
-            forRepository { maven("https://api.modrinth.com/maven") { name = "Modrinth" } }
-            filter { includeGroup("maven.modrinth") }
-        }
-    }
 }
 
 dependencies {
