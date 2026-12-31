@@ -61,11 +61,13 @@ dependencies {
         modImplementation("maven.modrinth:AibBIVmj:tHeJiu68")
         modImplementation("maven.modrinth:eHe8QhtD:FrKj2S0B")
 
-        listOf("config", "config-impl", "events", "hud", "internal", "mod-toggles",
+        listOf("config", "config-impl", "events", "hud", "internal",
             "notifications", "ui", "utils")
             .forEach { module ->
                 implementation("org.polyfrost.oneconfig:$module:${polyfrost.prop("deps.oneconfig_api")}")
             }
+        // This small compatibility API keeps its own fixed version in OneConfig.
+        implementation("org.polyfrost.oneconfig:mod-toggles:1.0.0")
 
         // The Minecraft-agnostic API is published separately from the PolyCompose mod jar.
         implementation("org.polyfrost:polycompose-core:${polyfrost.prop("deps.polycompose")}")
