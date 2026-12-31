@@ -3,35 +3,37 @@ package org.polyfrost.keyframe.mixin;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import org.polyfrost.keyframe.export.Export;
 import org.polyfrost.keyframe.playback.Keyframe;
-import org.polyfrost.keyframe.recording.Recorder;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /**
- * Hides replay-only rod and pearl overlays without removing vanilla stack counts.
- * Both item-decoration overloads are covered because container screens and the HUD
- * can reach different overloads. Only the decoration pass receives the neutral stack.
+ * Removes third-party item decorations from replay renders without changing the
+ * live item stack or icon. The vanilla decoration pass receives a neutral stack
+ * with the original count, so normal stack counts remain visible.
  */
 @Mixin(value = GuiGraphics.class, priority = 2000)
 abstract class Mixin_GuiGraphics_GrappleCooldown_Recording {
 	@ModifyVariable(
-		method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;II)V",
+		method = "method_51431",
 		at = @At("HEAD"),
 		argsOnly = true,
-		ordinal = 0
+		ordinal = 0,
+		remap = false
 	)
 	private ItemStack keyframe$hideReplayRodAndPearlOverlays(ItemStack stack) {
 		return keyframe$replaceReplayOverlayStack(stack);
 	}
 
 	@ModifyVariable(
-		method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
+		method = "method_51432",
 		at = @At("HEAD"),
 		argsOnly = true,
-		ordinal = 0
+		ordinal = 0,
+		remap = false
 	)
 	private ItemStack keyframe$hideReplayRodAndPearlOverlaysWithCount(ItemStack stack) {
 		return keyframe$replaceReplayOverlayStack(stack);
@@ -39,10 +41,18 @@ abstract class Mixin_GuiGraphics_GrappleCooldown_Recording {
 
 	@Unique
 	private ItemStack keyframe$replaceReplayOverlayStack(ItemStack stack) {
-		if (!(Recorder.INSTANCE.getWriting() || Keyframe.INSTANCE.getPreviewing() || Keyframe.INSTANCE.getExporting())) return stack;
+		if (!keyframe$isReplayRender()) return stack;
 		if (stack.is(Items.FISHING_ROD) || stack.is(Items.ENDER_PEARL)) {
 			return new ItemStack(Items.STONE, stack.getCount());
 		}
 		return stack;
+	}
+
+	@Unique
+	private boolean keyframe$isReplayRender() {
+		return Keyframe.INSTANCE.getPreviewing()
+			|| Keyframe.INSTANCE.getExporting()
+			|| Export.getActive()
+			|| Export.isExportRenderPassActive();
 	}
 }
