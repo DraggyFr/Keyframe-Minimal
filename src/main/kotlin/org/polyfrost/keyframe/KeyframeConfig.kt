@@ -215,7 +215,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 		addCallback<Boolean>("autoEncoder") { pickEncoder(auto = it); false }
 		addCallback<Container>("container") { pickEncoder(container = it); false }
 		addCallback<ColorFormat>("colorFormat") { pickEncoder(colorFormat = it); false }
-		//? if <1.21.4
+		//? if <1.21.4 {
 		addCallback<SizeTarget>("sizeTarget") { pickEncoder(sizeTarget = it); false }
 		//?}
 		addCallback<Int>("maxFileSizeMb") { pickEncoder(); false }
@@ -226,7 +226,7 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 			"freeCameraCollision",
 			"acceptHighlightKey", "declineHighlightKey", "afterHighlight", "clipCombos", "comboHits", "clipKills", "clipBeds",
 		).forEach { hideIf(it) { true } }
-		//? if <1.21.4
+		//? if <1.21.4 {
 		hideIf("sizeTarget") { true }
 		//?}
 	}
