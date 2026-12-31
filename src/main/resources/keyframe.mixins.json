@@ -8,6 +8,9 @@
 		"Mixin_GameMenuScreen_Recording",
 		"Mixin_GuiGraphics_GrappleCooldown_Recording",
 		"Mixin_GuiGraphics_CooldownIndicator_Recording"
+		//? if >=1.21.4 <1.21.11 {
+		,"Mixin_Minecraft_ResourceReload"
+		//?}
 	],
 	"injectors": {
 		"defaultRequire": 1
