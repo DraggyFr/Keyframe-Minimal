@@ -23,7 +23,6 @@ stonecutter parameters {
             replace("InputConstants.MOD_SHIFT", "org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT")
         }
         string(current.parsed < "1.21.11") {
-            replace("getDeltaTracker()", "getTimer()")
             replace("EntityEvent.PROTECTED_FROM_DEATH", "EntityEvent.TALISMAN_ACTIVATE")
             replace("player.oldPosition()", "new Vec3(player.xo, player.yo, player.zo)")
             replace("sound.location().toString()", "sound.location.toString()")
@@ -32,8 +31,6 @@ stonecutter parameters {
             replace("Lnet/minecraft/network/PacketProcessor;", "Lnet/minecraft/util/thread/BlockableEventLoop;")
             replace("\"onButton\"", "\"onPress\"")
             replace("CREATIVE_MODE_TAB::getValue", "CREATIVE_MODE_TAB::get")
-            replace("handleLoginFinished", "handleGameProfile")
-            replace("ClientboundLoginFinishedPacket", "ClientboundGameProfilePacket")
             replace("RenderSystem.getDevice()", "GlDevice")
             replace("getCurrentVersion().protocolVersion()", "getCurrentVersion().protocolVersion")
             replace("CLIENTBOUND_TEMPLATE.details()", "CLIENTBOUND_TEMPLATE")
@@ -44,6 +41,11 @@ stonecutter parameters {
             replace("ClientLevel level, Entity except", "ClientLevel level, Player except")
             replace("@Nullable Entity source", "@Nullable Player source")
             replace("SoundSource.UI", "SoundSource.MASTER")
+        }
+        string(current.parsed < "1.21.4") {
+            replace("getDeltaTracker()", "getTimer()")
+            replace("handleLoginFinished", "handleGameProfile")
+            replace("ClientboundLoginFinishedPacket", "ClientboundGameProfilePacket")
         }
         string(current.parsed < "26.4") {
             replace("import net.minecraft.client.gui.GuiPipeline", "import net.minecraft.client.renderer.RenderPipelines")
