@@ -16,7 +16,6 @@ import net.minecraft.client.render.block.entity.BlockEntityRenderDispatcher
 import net.minecraft.text.LiteralText
 import net.minecraft.inventory.menu.TraderMenu
 import net.minecraft.client.gui.screens.PauseScreen
-import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.client.gui.widget.ListWidget
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.render.Window
@@ -70,6 +69,7 @@ import net.minecraft.client.gui.screens.LevelLoadingScreen
 import net.minecraft.client.gui.screens.DisconnectedScreen
 import net.minecraft.network.DisconnectionDetails
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
 import net.minecraft.client.gui.screens.achievement.StatsScreen
