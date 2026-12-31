@@ -928,7 +928,7 @@ abstract class KeyframeCore {
 
 	private fun checkpoint(session: Session) {
 		if (!session.baking || session.captureFailed || !loaded) return
-		if (session.tick - session.bakeStartTick < BAKED_CHECKPOINT_TICKS) return
+		if (session.tick < session.bakeStartTick) return
 		val previous = session.checkpoints.lastOrNull { it.tick <= session.tick }
 		if (previous != null && session.tick - previous.tick < BAKED_CHECKPOINT_TICKS) return
 		val world = try {
@@ -1079,6 +1079,10 @@ abstract class KeyframeCore {
 		}
 
 		if (session.baking && loaded && session.tick >= session.bakeStartTick && session.rollTo < session.bakeEndTick) {
+			// Capture the first usable world state at the clip start as well as
+			// the regular interval checkpoints. Imports can then reopen at frame 1
+			// without replaying the entire login/bootstrap sequence.
+			checkpoint(session)
 			session.bakeStartTick = maxOf(session.tick, session.bakeStartTick)
 			session.rollTo = session.bakeEndTick
 			session.settle = 0

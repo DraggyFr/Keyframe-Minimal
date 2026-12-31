@@ -1076,6 +1076,10 @@ object Editor {
 				}
 				refreshImportProgressOnRenderThread()
 				if (!Keyframe.bakeComplete) return
+				val retainForInitialPreview =
+					preloadBakeIndex == infos.lastIndex &&
+					preloadPendingClips.firstOrNull()?.file == preloadPendingClips.lastOrNull()?.file &&
+					preloadPendingClips.lastOrNull()?.file == activeFile.fileName.toString()
 				try {
 					val count = Keyframe.finishBaking()
 					if (count == 0) LOGGER.warn("No dense checkpoints were retained for {}", activeFile.fileName)
@@ -1083,7 +1087,10 @@ object Editor {
 					LOGGER.warn("Could not finalize dense checkpoints for {}", activeFile.fileName, e)
 					ReplayCheckpointCache.clear()
 				} finally {
-					if (Keyframe.active && Keyframe.file == activeFile) Keyframe.stop(EditorScreen())
+					if (Keyframe.active && Keyframe.file == activeFile) {
+						if (retainForInitialPreview) previewFile = activeFile
+						else Keyframe.stop(EditorScreen())
+					}
 				}
 				preloadBakingFile = null
 				preloadBakeIndex++
@@ -1099,6 +1106,9 @@ object Editor {
 
 		if (Keyframe.active) {
 			if (Keyframe.previewing) {
+				if (preloadBakeIndex >= infos.size && previewFile == Keyframe.file) {
+					return finishPreload(importGenerationId.get())
+				}
 				Keyframe.stop(EditorScreen())
 				return
 			}
