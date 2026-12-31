@@ -1,7 +1,6 @@
 package org.polyfrost.keyframe.compat
 
 import net.fabricmc.loader.api.FabricLoader
-//? if >=1.21.11
 
 internal object BetterScreensCompat {
 	private val loaded = FabricLoader.getInstance().isModLoaded("betterscreens")
