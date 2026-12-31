@@ -34,6 +34,7 @@ import org.polyfrost.keyframe.compat.toggle
 /*import org.polyfrost.keyframe.compat.submit
 *///?}
 import org.polyfrost.keyframe.editor.Editor
+import org.polyfrost.keyframe.editor.TICKS_PER_SECOND
 import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.playback.CapturedWorld
 import org.polyfrost.keyframe.playback.ChangedPayload
