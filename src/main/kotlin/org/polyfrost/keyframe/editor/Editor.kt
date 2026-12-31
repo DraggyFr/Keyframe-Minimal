@@ -43,6 +43,8 @@ import org.polyfrost.keyframe.recording.Clip
 import org.polyfrost.keyframe.recording.HighlightKind
 import org.polyfrost.keyframe.recording.Recorder
 import org.polyfrost.keyframe.recording.RecordingInfo
+import org.polyfrost.keyframe.recording.importBakeRange
+import org.polyfrost.keyframe.recording.importClips
 import org.polyfrost.keyframe.recording.ReplayFile
 import org.polyfrost.keyframe.recording.ReplayReader
 import org.polyfrost.keyframe.recording.ReplayPreloader
