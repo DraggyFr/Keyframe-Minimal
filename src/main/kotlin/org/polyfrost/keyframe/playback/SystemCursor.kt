@@ -98,7 +98,7 @@ private fun readPng(data: ByteArray, hotX: Int, hotY: Int): CursorPixels =
 	//? if >=1.21.11 {
 	/*NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.pixels) }
 	*///?} elif >=1.21.4 {
-	NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.copyPixelsArgb()) }
+	NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.getPixels()) }
 	//?} else
 	NativeImage.read(data).use { CursorPixels(it.width, it.height, hotX, hotY, it.pixelsRGBA.map(::swapRedBlue).toIntArray()) }
 

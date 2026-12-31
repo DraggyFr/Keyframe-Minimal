@@ -464,7 +464,7 @@ internal fun GuiGraphics.blitPreview(view: GpuTextureView, x0: Int, y0: Int, x1:
 	//? if >=1.21.11 {
 	/*RenderSystem.setShader(net.minecraft.client.renderer.CoreShaders.POSITION_TEX)
 	*///?} elif >=1.21.4 {
-	RenderSystem.setShader(net.minecraft.client.renderer.ShaderProgramKeys.POSITION_TEX)
+	RenderSystem.setShader(net.minecraft.client.renderer.CoreShaders.POSITION_TEX)
 	//?} else
 	RenderSystem.setShader(GameRenderer::getPositionTexShader)
 	val matrix = pose().last().pose()
