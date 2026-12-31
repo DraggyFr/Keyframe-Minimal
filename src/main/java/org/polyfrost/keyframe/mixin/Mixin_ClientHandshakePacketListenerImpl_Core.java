@@ -26,14 +26,14 @@ abstract class Mixin_ClientHandshakePacketListenerImpl_Core {
 	@Final
 	private ServerData serverData;
 
-	//? if >=1.21.11 {
-	/*@Inject(method = "handleGameProfile", at = @At("HEAD"))
-	private void keyframe$openRecording(ClientboundGameProfilePacket packet, CallbackInfo ci) {
+	//? if 1.21.4 {
+	/*@Inject(method = "handleLoginFinished", at = @At("HEAD"))
+	private void keyframe$openRecording(ClientboundLoginFinishedPacket packet, CallbackInfo ci) {
 		Recorder.INSTANCE.open(connection, packet.gameProfile(), serverData != null ? serverData.name : null);
 	}
 	*///?} else {
-	@Inject(method = "handleLoginFinished", at = @At("HEAD"))
-	private void keyframe$openRecording(ClientboundLoginFinishedPacket packet, CallbackInfo ci) {
+	@Inject(method = "handleGameProfile", at = @At("HEAD"))
+	private void keyframe$openRecording(ClientboundGameProfilePacket packet, CallbackInfo ci) {
 		Recorder.INSTANCE.open(connection, packet.gameProfile(), serverData != null ? serverData.name : null);
 	}
 	//?}
