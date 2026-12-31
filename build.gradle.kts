@@ -7,8 +7,7 @@ plugins {
 val isOrnithe = sc.current.version == "1.8.9"
 
 polyfrost {
-    if (sc.current.version == "1.21.4") oneconfig("config-impl", "hud", "notifications")
-    else oneconfig()
+    if (sc.current.version != "1.21.4") oneconfig()
     classTweaker = "keyframe.accesswidener"
     lint {
         javaWarningsAsErrors = false
@@ -33,12 +32,6 @@ subprojects {
                 filter { includeGroup("maven.modrinth") }
             }
         }
-        configurations.configureEach {
-            resolutionStrategy.dependencySubstitution {
-                substitute(module("org.polyfrost.oneconfig:1.21.4-fabric"))
-                    .using(module("maven.modrinth:AibBIVmj:8IRItELn"))
-            }
-        }
     }
     repositories {
         exclusiveContent {
@@ -59,6 +52,14 @@ repositories {
 }
 
 dependencies {
+    if (sc.current.version == "1.21.4") {
+        // OneConfig's 1.21.4 runtime distribution is published on Modrinth.
+        // Its internal module exposes the Config, HUD, UI, Compose and notification APIs
+        // that Keyframe compiles against; its POM pulls in the dependent modules.
+        modImplementation("maven.modrinth:AibBIVmj:8IRItELn")
+        implementation("org.polyfrost.oneconfig:internal:${polyfrost.prop("deps.oneconfig")}")
+    }
+
     if (isOrnithe) {
         modCompileOnly("maven.modrinth:argentum:${polyfrost.prop("deps.argentum")}")
         compileOnly("org.embeddedt.celeritas:celeritas-common:${polyfrost.prop("deps.celeritas")}") { isTransitive = false }
