@@ -53,11 +53,16 @@ repositories {
 
 dependencies {
     if (sc.current.version == "1.21.4") {
-        // OneConfig's 1.21.4 runtime distribution is published on Modrinth.
-        // Its internal module exposes the Config, HUD, UI, Compose and notification APIs
-        // that Keyframe compiles against; its POM pulls in the dependent modules.
+        // OneConfig 1.9.4's 1.21.4 runtime is published on Modrinth.
         modImplementation("maven.modrinth:AibBIVmj:8IRItELn")
-        implementation("org.polyfrost.oneconfig:internal:${polyfrost.prop("deps.oneconfig")}")
+        modImplementation("maven.modrinth:eHe8QhtD:FW6i6Jmt")
+
+        // Compile against the public OneConfig APIs used by Keyframe. The internal
+        // implementation module is not published for this release.
+        listOf("commands", "config", "config-impl", "events", "hud", "notifications", "ui", "utils")
+            .forEach { module ->
+                implementation("org.polyfrost.oneconfig:$module:${polyfrost.prop("deps.oneconfig")}")
+            }
     }
 
     if (isOrnithe) {
