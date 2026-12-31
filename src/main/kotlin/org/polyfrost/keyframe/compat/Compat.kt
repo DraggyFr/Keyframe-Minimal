@@ -305,161 +305,11 @@ internal fun resizeRenderTargets(width: Int, height: Int) {
 
 internal fun Minecraft.resizeGui() {
 	//? if >=1.21.11 {
-	/*window.guiScale = window.calculateScale(options.guiScale().get(), isEnforceUnicode)
-	*///?} else
-	window.guiScale = window.calculateScale(options.guiScale().get(), isEnforceUnicode).toDouble()
-	screen?.resize(window.guiScaledWidth, window.guiScaledHeight)
-	mouseHandler.setIgnoreFirstMove()
-}
-
-internal fun LocalPlayer.sendOverlayMessage(message: Component) = displayClientMessage(message, true)
-//?}
-
-internal fun LocalPlayer.sendOverlayMessage(message: String) = sendOverlayMessage(Component.literal(message))
-
-//? if >=26.3 <26.4 {
-/*private val PREVIEW_PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-	.withBindGroupLayout(BindGroupLayouts.PROJECTION)
-	.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-	.withBindGroupLayout(BindGroupLayouts.SAMPLER0)
-	.withVertexShader("core/position_tex_color")
-	.withFragmentShader(identifier("keyframe", "core/preview"))
-	.withColorTargetState(ColorTargetState.DEFAULT)
-	.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
-	.withPrimitiveTopology(PrimitiveTopology.QUADS)
-	.withLocation(identifier("keyframe", "pipeline/preview"))
-	.build()
-*///?} elif >=26.2 {
-/*private val PREVIEW_PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-	.withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
-	.withBindGroupLayout(BindGroupLayouts.SAMPLER0)
-	.withVertexShader("core/position_tex_color")
-	.withFragmentShader(identifier("keyframe", "core/preview_legacy"))
-	.withColorTargetState(ColorTargetState.DEFAULT)
-	.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
-	.withPrimitiveTopology(PrimitiveTopology.QUADS)
-	.withLocation(identifier("keyframe", "pipeline/preview"))
-	.build()
-*///?} elif >=26.1 {
-/*private val PREVIEW_PIPELINE = RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
-	.withVertexShader("core/position_tex_color")
-	.withFragmentShader(identifier("keyframe", "core/preview_legacy"))
-	.withSampler("Sampler0")
-	.withColorTargetState(ColorTargetState.DEFAULT)
-	.withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
-	.withLocation(identifier("keyframe", "pipeline/preview"))
-	.build()
-*///?} elif >=1.21.11 {
-/*private val PREVIEW_PIPELINE = RenderPipeline.builder()
-	.withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
-	.withUniform("Projection", UniformType.UNIFORM_BUFFER)
-	.withVertexShader("core/position_tex_color")
-	.withFragmentShader(identifier("keyframe", "core/preview_legacy"))
-	.withSampler("Sampler0")
-	.withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
-	.withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-	.withoutBlend()
-	.withLocation(identifier("keyframe", "pipeline/preview"))
-	.build()
-*///?}
-
-//? if >=1.21.11 <26.4 {
-/*internal fun GuiGraphics.blitPreview(view: GpuTextureView, x0: Int, y0: Int, x1: Int, y1: Int, u0: Float, u1: Float, v0: Float, v1: Float) =
-	submitBlit(PREVIEW_PIPELINE, view, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR), x0, y0, x1, y1, u0, u1, v0, v1, -1)
-*///?}
-
-//? if <1.21.11 {
-internal fun Screen.init(width: Int, height: Int) = init(Minecraft.getInstance(), width, height)
-
-internal fun Screen.resize(width: Int, height: Int) = resize(Minecraft.getInstance(), width, height)
-
-internal val SoundInstance.identifier get() = location
-//?}
-
-internal fun videoOptionsScreen(parent: Screen): Screen = Minecraft.getInstance().let { VideoSettingsScreen(parent, it, it.options) }
-
-internal var Minecraft.profilerChart: Boolean
-	get() = debugOverlay.showProfilerChart()
-	set(value) {
-		if (value != profilerChart) debugOverlay.toggleProfilerChart()
-	}
-
-//? if <1.21.11 {
-internal fun ClientPacketListener.hasClientLoaded(): Boolean = true
-
-internal fun Window.handle(): Long = window
-
-internal fun Minecraft.hasControlDown() = Screen.hasControlDown()
-
-internal fun Minecraft.hasAltDown() = Screen.hasAltDown()
-
-internal fun Minecraft.hasShiftDown() = Screen.hasShiftDown()
-
-internal val Minecraft.debugEntries get() = DebugEntries
-
-internal object DebugEntries {
-	var isOverlayVisible: Boolean
-		get() = Minecraft.getInstance().gui.debugOverlay.showDebugScreen()
-		set(value) {
-			if (value != isOverlayVisible) Minecraft.getInstance().gui.debugOverlay.toggleOverlay()
-		}
-}
-//?}
-
-//? if <1.21.11 {
-//? if <1.21.11
-internal fun RenderTarget.resize(width: Int, height: Int) = resize(width, height, Minecraft.ON_OSX)
-
-internal var LocalPlayer.portalEffectIntensity: Float
-	get() = spinningEffectIntensity
-	set(value) {
-		spinningEffectIntensity = value
-	}
-
-internal var LocalPlayer.oPortalEffectIntensity: Float
-	get() = oSpinningEffectIntensity
-	set(value) {
-		oSpinningEffectIntensity = value
-	}
-
-internal var Inventory.selectedSlot: Int
-	get() = selected
-	set(value) {
-		selected = value
-	}
-
-internal fun MobEffectInstance.tickClient() {
-	this.tickDownDuration()
-}
-
-internal fun PoseStack.pushMatrix(): PoseStack = apply { pushPose() }
-
-internal fun PoseStack.popMatrix() = popPose()
-
-internal fun PoseStack.translate(x: Float, y: Float): PoseStack = apply { translate(x, y, 0f) }
-
-internal fun PoseStack.scale(factor: Number): PoseStack = apply { scale(factor.toFloat(), factor.toFloat(), 1f) }
-
-internal fun swapRedBlue(color: Int): Int =
-	(color and 0xFF00FF00.toInt()) or ((color and 0xFF) shl 16) or ((color ushr 16) and 0xFF)
-
-//? if >=1.21.11 {
-/*internal fun NativeImage.setPixelABGR(x: Int, y: Int, abgr: Int) = setPixel(x, y, swapRedBlue(abgr))
-*///?} else {
-internal fun NativeImage.getPixel(x: Int, y: Int): Int = getPixelRGBA(x, y)
-
-internal fun NativeImage.setPixelABGR(x: Int, y: Int, abgr: Int) = setPixelRGBA(x, y, abgr)
-
-internal fun NativeImage.setPixel(x: Int, y: Int, argb: Int) = setPixelRGBA(x, y, swapRedBlue(argb))
-//?}
-
-internal fun GuiGraphics.blitPreview(view: GpuTextureView, x0: Int, y0: Int, x1: Int, y1: Int, u0: Float, u1: Float, v0: Float, v1: Float) {
-	flush()
-	RenderSystem.setShaderTexture(0, view.texture.target.colorTextureId)
-	//? if >=1.21.11 {
-	/*RenderSystem.setShader(net.minecraft.client.renderer.CoreShaders.POSITION_TEX)
-	*///?} else
-	RenderSystem.setShader(GameRenderer::getPositionTexShader)
+/*RenderSystem.setShader(net.minecraft.client.renderer.CoreShaders.POSITION_TEX)
+*///?} elif >=1.21.4 {
+RenderSystem.setShader(net.minecraft.client.renderer.ShaderProgramKeys.POSITION_TEX)
+//?} else
+RenderSystem.setShader(GameRenderer::getPositionTexShader)
 	val matrix = pose().last().pose()
 	val vertices = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX)
 	vertices.addVertex(matrix, x0.toFloat(), y0.toFloat(), 0f).setUv(u0, v0)
@@ -572,10 +422,10 @@ internal object GlDevice {
 	fun createBuffer(label: () -> String, usage: Int, size: Int) = GpuBuffer(size)
 
 	fun createTexture(label: () -> String, usage: Int, format: TextureFormat, width: Int, height: Int, depth: Int, mips: Int): GpuTexture =
-		//? if >=1.21.11 {
-		/*GpuTexture(TextureTarget(width, height, false).apply { setFilterMode(GL11.GL_LINEAR) }).also {
-		*///?} else
-		GpuTexture(TextureTarget(width, height, false, Minecraft.ON_OSX).apply { setFilterMode(GL11.GL_LINEAR) }).also {
+		//? if >=1.21.4 {
+/*GpuTexture(TextureTarget(width, height, false).apply { setFilterMode(GL11.GL_LINEAR) }).also {
+*///?} else
+GpuTexture(TextureTarget(width, height, false, Minecraft.ON_OSX).apply { setFilterMode(GL11.GL_LINEAR) }).also {
 			Minecraft.getInstance().mainRenderTarget.bindWrite(true)
 		}
 
