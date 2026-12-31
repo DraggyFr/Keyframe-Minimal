@@ -21,17 +21,22 @@ polyfrost {
     }
 }
 
+// The MixinSquared dependency is resolved by the generated version subprojects,
+// not by the root project. Keep its repository declaration in that same scope and
+// make the documented mirrors exclusive so Gradle never selects the failing origin.
+subprojects {
+    repositories {
+        exclusiveContent {
+            forRepositories(
+                maven("https://repo.polyfrost.cc/releases") { name = "PolyfrostMixinSquaredMirror" },
+                maven("https://maven.enjarai.dev/mirrors") { name = "MixinSquaredMirror" }
+            )
+            filter { includeGroup("com.github.bawnorton.mixinsquared") }
+        }
+    }
+}
+
 repositories {
-    // MixinSquared documents this mirror for builds when its primary Maven host is unavailable.
-    maven("https://maven.enjarai.dev/mirrors") {
-        name = "MixinSquaredMirror"
-        content { includeGroupAndSubgroups("com.github.bawnorton") }
-    }
-    // Polyfrost also mirrors this exact artifact group.
-    maven("https://repo.polyfrost.cc/releases") {
-        name = "PolyfrostMixinSquaredMirror"
-        content { includeGroupAndSubgroups("com.github.bawnorton") }
-    }
     exclusiveContent {
         forRepository { maven("https://maven.maxhenkel.de/repository/public") { name = "MaxHenkel" } }
         filter { includeGroup("de.maxhenkel.voicechat") }
