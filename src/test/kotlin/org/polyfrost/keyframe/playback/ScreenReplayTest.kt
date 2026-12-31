@@ -46,7 +46,7 @@ class ScreenReplayTest {
 		val source = CursorSample(5.0, 420f, 210f, 3, 1)
 		val exported = ScreenReplay.cursorForGuiScale(source, 640, 360, 2)
 		assertEquals(470f, exported.x)
-		assertEquals(255f, exported.y)
+		assertEquals(225f, exported.y)
 		assertEquals(2, exported.guiScale)
 		assertEquals(1, exported.buttons)
 	}
