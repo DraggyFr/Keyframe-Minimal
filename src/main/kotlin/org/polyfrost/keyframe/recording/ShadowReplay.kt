@@ -76,8 +76,10 @@ private fun clipWindows(from: Path, protocol: Int, clips: List<Clip>, boot: Clip
 			val entry = entries.isEntry(record)
 			when {
 				record.type == ReplayFile.SESSION_BREAK -> {
-					boundary = 0
-					boundaryTick = 0
+					// A disconnected/menu segment starts at this boundary, not at
+					// the beginning of the entire recording.
+					boundary = ordinal
+					boundaryTick = record.tick
 					world = null
 				}
 				entry -> {
@@ -192,7 +194,7 @@ object ShadowReplay {
 
 	val keepsClips: Boolean get() = KeyframeConfig.shadowReplay && !paused
 
-	fun saveLast() = saveExact(60)
+	fun saveLast() = saveExact(KeyframeConfig.clipLength.coerceIn(5, 120))
 
 	fun save(seconds: Int) = saveDuration(seconds, allowDoubleTap = true)
 

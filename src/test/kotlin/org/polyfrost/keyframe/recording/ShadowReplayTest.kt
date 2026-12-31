@@ -74,6 +74,29 @@ class ShadowReplayTest {
 	}
 
 	@Test
+	fun clipsStartingAfterDisconnectDoNotCopyTheWholeEarlierSession() {
+		val header = ReplayHeader(775, "26.3", UUID(1, 2), "Alex", true, "Hypixel")
+		val source = dir.resolve("disconnect-session.pbrm")
+		ReplayWriter(source, header).use { writer ->
+			writer.write(ReplayFile.PLAY_FRAME, 10, play(7))
+			writer.write(ReplayFile.SESSION_BREAK, 100, byteArrayOf())
+			writer.write(ReplayFile.SCREEN_TRANSITION, 101, "DisconnectedScreen".toByteArray())
+			writer.write(ReplayFile.SCREEN_TRANSITION, 900, "TitleScreen".toByteArray())
+			writer.write(ReplayFile.SCREEN_TRANSITION, 1000, "MultiplayerScreen".toByteArray())
+		}
+		val boot = ClipBoot(BitSet(), BitSet(), BitSet(), BitSet(), BitSet()) { _, _ -> null }
+		val clip = dir.resolve("disconnect-clip.pbrm")
+		trimClips(source, clip, header.protocol, listOf(Clip(1000, 1100)), 1100, boot)
+		val records = ReplayReader(clip, header.protocol).use { generateSequence(it::next).toList() }
+		assertEquals(
+			listOf(ReplayFile.SESSION_BREAK, ReplayFile.SCREEN_TRANSITION, ReplayFile.SCREEN_TRANSITION, ReplayFile.CLIP),
+			records.map { it.type },
+		)
+		assertEquals(100, records.first().tick)
+		assertEquals(101, records[1].tick)
+	}
+
+	@Test
 	fun separateRequestsStaySeparate() {
 		assertEquals(listOf(Clip(0, 10), Clip(20, 30)), mergeClip(listOf(Clip(0, 10)), Clip(20, 30)))
 	}

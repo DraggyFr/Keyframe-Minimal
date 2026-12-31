@@ -1282,7 +1282,9 @@ object ScreenReplay : ScreenReplayCore() {
 		val transitionScreen = disconnectedScreen ?: loadingScreen
 		if (transitionScreen == null && !transferring) return false
 
-		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), 0xFF000000.toInt())
+		// Do not paint an opaque black base here. Vanilla loading screens use
+		// translucent backgrounds when a world is present, so the rendered
+		// replay world must remain visible underneath them.
 		if (transitionScreen != null) {
 			if (transitionScreen.width != graphics.guiWidth() || transitionScreen.height != graphics.guiHeight()) {
 				transitionScreen.init(graphics.guiWidth(), graphics.guiHeight())

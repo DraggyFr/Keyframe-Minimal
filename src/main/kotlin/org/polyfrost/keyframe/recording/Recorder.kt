@@ -425,7 +425,10 @@ object Recorder {
 		var target: Path? = null
 		try {
 			target = uniqueClipFile()
-			if (Files.exists(thumbnailFile(path))) Files.copy(thumbnailFile(path), thumbnailFile(target), StandardCopyOption.REPLACE_EXISTING)
+			val thumbnailTick = maxOf(clip.start, clip.end - 3 * TICKS_PER_SECOND)
+			thumbnailAt(readThumbnails(thumbnailFile(path)), thumbnailTick)?.let {
+				appendThumbnail(thumbnailFile(target), it)
+			}
 			trimClips(path, target, protocol, listOf(clip), tick, Keyframe.clipBoot)
 			Minecraft.getInstance().execute { Editor.refreshLibraryAfterClipSaved() }
 			ShadowReplay.announceSaved()
