@@ -4,10 +4,10 @@ package org.polyfrost.keyframe.mixin;
 import net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.Connection;
-//? if >=1.21.11 {
-/*import net.minecraft.network.protocol.login.ClientboundGameProfilePacket;
+//? if 1.21.4 {
+/*import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
 *///?} else
-import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
+import net.minecraft.network.protocol.login.ClientboundGameProfilePacket;
 import org.polyfrost.keyframe.recording.Recorder;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
