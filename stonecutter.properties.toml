@@ -20,6 +20,8 @@ deps.better_screens = "dSC7qnMw"
 deps.fabric_api = "0.116.17+1.21.1"
 
 ["1.21.4"]
+mod.mc_compat = "1.21.4"
+mod.mc_releases = ["1.21.4"]
 deps.fabric_api = "0.119.4+1.21.4"
 
 ["1.21.11"]
