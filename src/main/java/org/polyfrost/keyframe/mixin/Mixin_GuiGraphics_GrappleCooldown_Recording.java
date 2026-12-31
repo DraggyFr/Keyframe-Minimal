@@ -9,19 +9,33 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /**
- * Hides replay-only rod and pearl overlays without removing the vanilla stack count.
- * Only the decoration pass receives the neutral stack; the rendered item icon and
- * the live hotbar are left untouched.
+ * Hides replay-only rod and pearl overlays without removing vanilla stack counts.
+ * Both item-decoration overloads are covered because container screens and the HUD
+ * can reach different overloads. Only the decoration pass receives the neutral stack.
  */
 @Mixin(value = GuiGraphics.class, priority = 2000)
 abstract class Mixin_GuiGraphics_GrappleCooldown_Recording {
 	@ModifyVariable(
-		method = "renderItemDecorations",
+		method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;II)V",
 		at = @At("HEAD"),
 		argsOnly = true,
 		ordinal = 0
 	)
 	private ItemStack keyframe$hideReplayRodAndPearlOverlays(ItemStack stack) {
+		return keyframe$replaceReplayOverlayStack(stack);
+	}
+
+	@ModifyVariable(
+		method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
+		at = @At("HEAD"),
+		argsOnly = true,
+		ordinal = 0
+	)
+	private ItemStack keyframe$hideReplayRodAndPearlOverlaysWithCount(ItemStack stack) {
+		return keyframe$replaceReplayOverlayStack(stack);
+	}
+
+	private ItemStack keyframe$replaceReplayOverlayStack(ItemStack stack) {
 		if (!(Keyframe.INSTANCE.getPreviewing() || Keyframe.INSTANCE.getExporting())) return stack;
 		if (stack.is(Items.FISHING_ROD) || stack.is(Items.ENDER_PEARL)) {
 			return new ItemStack(Items.STONE, stack.getCount());
