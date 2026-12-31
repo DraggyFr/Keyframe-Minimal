@@ -49,5 +49,5 @@ deps.yacl = "GAdyZJj9"
 
 ["26.4"]
 deps.fabric_api = "0.169.4+26.4"
-deps.better_screens = "BcljrWxw"
+deps.better_screens = "BcljrWxR"
 deps.yacl = "f3Fh91cl"
