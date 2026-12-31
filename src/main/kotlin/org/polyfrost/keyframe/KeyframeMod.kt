@@ -10,8 +10,6 @@ import org.polyfrost.keyframe.recording.Recorder
 import org.polyfrost.keyframe.recording.RecordingHud
 import org.polyfrost.keyframe.recording.ShadowReplay
 import org.polyfrost.keyframe.recording.Thumbnails
-//? if >=1.21.4 <1.21.11
-import org.polyfrost.keyframe.mixin.Mixin_Minecraft_ResourceReload
 //? if >=1.21.1 {
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
@@ -41,8 +39,8 @@ object KeyframeMod : ClientModInitializer {
 
 	override fun onInitializeClient() {
 		//? if >=1.21.4 {
-		// OneConfig initializes HUD/font resources. Wait until Minecraft's initial
-		// resource-reload overlay is gone so its font setup cannot race the vanilla reload.
+		// OneConfig initializes HUD/font resources. Wait until Minecraft reports that
+		// its initial resource load is finished, even when RRLS hides the overlay.
 		Channels.install()
 		Highlights.register()
 		//?} else {
@@ -63,8 +61,7 @@ object KeyframeMod : ClientModInitializer {
 			// RRLS clears the vanilla overlay while its resource reload continues in the background.
 			// Use Minecraft's actual reload future so OneConfig does not initialize against half-loaded fonts.
 			//? if >=1.21.4 <1.21.11 {
-			val resourceReload = (client as Mixin_Minecraft_ResourceReload).getKeyframePendingReload()
-			if (!startupReady && resourceReload?.isDone == true) {
+			if (!startupReady && client.isGameLoadFinished()) {
 				KeyframeConfig.preload()
 				RecordingHud.register(KeyframeConfig.id) { Recorder.recording && !Recorder.paused }
 				startupReady = true
