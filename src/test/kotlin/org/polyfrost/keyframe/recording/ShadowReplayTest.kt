@@ -83,13 +83,14 @@ class ShadowReplayTest {
 			writer.write(ReplayFile.SCREEN_TRANSITION, 101, "DisconnectedScreen".toByteArray())
 			writer.write(ReplayFile.SCREEN_TRANSITION, 900, "TitleScreen".toByteArray())
 			writer.write(ReplayFile.SCREEN_TRANSITION, 1000, "MultiplayerScreen".toByteArray())
+			writer.write(ReplayFile.CLIP, 1100, encodeClip(Clip(1000, 1100)))
 		}
 		val boot = ClipBoot(BitSet(), BitSet(), BitSet(), BitSet(), BitSet()) { _, _ -> null }
 		val clip = dir.resolve("disconnect-clip.pbrm")
 		trimClips(source, clip, header.protocol, listOf(Clip(1000, 1100)), 1100, boot)
 		val records = ReplayReader(clip, header.protocol).use { generateSequence(it::next).toList() }
 		assertEquals(
-			listOf(ReplayFile.SESSION_BREAK, ReplayFile.SCREEN_TRANSITION, ReplayFile.SCREEN_TRANSITION, ReplayFile.CLIP),
+			listOf(ReplayFile.SESSION_BREAK, ReplayFile.SCREEN_TRANSITION, ReplayFile.SCREEN_TRANSITION, ReplayFile.SCREEN_TRANSITION, ReplayFile.CLIP),
 			records.map { it.type },
 		)
 		assertEquals(100, records.first().tick)

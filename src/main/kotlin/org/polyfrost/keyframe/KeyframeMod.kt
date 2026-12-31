@@ -46,6 +46,9 @@ object KeyframeMod : ClientModInitializer {
 			Recorder.finish()
 			Thumbnails.stop()
 		}
+		ClientTickEvents.START_CLIENT_TICK.register {
+			Recorder.ensureMenuRecording()
+		}
 		ClientTickEvents.END_CLIENT_TICK.register {
 			Editor.tick()
 			EditorExport.tick()

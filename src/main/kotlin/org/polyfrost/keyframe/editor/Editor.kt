@@ -123,6 +123,7 @@ object Editor {
 	private val stamps = HashMap<Path, List<Pair<Long, Long>?>>()
 	private var opened = false
 	private var closing = false
+	internal val isOpen: Boolean get() = opened
 	private var retainedPreviewOnNextOpen = false
 	var away = false
 		private set

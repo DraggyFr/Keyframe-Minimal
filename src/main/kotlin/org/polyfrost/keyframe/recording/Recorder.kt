@@ -138,6 +138,23 @@ object Recorder {
 			this.connection = connection
 			return
 		}
+		openNew(connection, profile, server)
+	}
+
+	/**
+	 * Starts the Shadow Replay buffer on the title screen, before a server
+	 * connection exists. A later login attaches its connection to this writer.
+	 */
+	@Synchronized
+	fun ensureMenuRecording() {
+		if (!KeyframeConfig.enabled || !KeyframeConfig.shadowReplay || writer != null || Editor.isOpen || Keyframe.active) return
+		val user = Minecraft.getInstance().user
+		openNew(null, GameProfile(user.profileId, user.name), "Main Menu")
+		if (writer != null) writeScreen()
+	}
+
+	private fun openNew(connection: Connection?, profile: GameProfile, server: String?) {
+		if (!KeyframeConfig.enabled || writer != null) return
 		val version = SharedConstants.getCurrentVersion()
 		val header = ReplayHeader(
 			//? if >=1.21.11 {
@@ -151,7 +168,7 @@ object Recorder {
 			profile.id,
 			profile.name,
 			//?}
-			connection.isMemoryConnection,
+			connection?.isMemoryConnection ?: false,
 			server ?: currentWorldName(),
 		)
 		try {
@@ -366,7 +383,7 @@ object Recorder {
 		if (recording) recordedTicks = 0
 		if (recording) takeStart = currentTick else hasRecording = true
 		marker(if (recording) ReplayFile.MARKER_START else ReplayFile.MARKER_STOP)
-		if (!recording && connection == null) finish()
+		if (!recording && connection == null && !KeyframeConfig.shadowReplay) finish()
 	}
 
 	@Synchronized
