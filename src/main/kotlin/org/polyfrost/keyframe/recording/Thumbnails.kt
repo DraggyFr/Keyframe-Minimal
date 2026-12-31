@@ -183,12 +183,13 @@ object Thumbnails {
 
 	internal fun offer(texture: GpuTexture) {
 		pending?.let(::collect)
-		if (!working || busy || packs != selectedPacks() || !Keyframe.previewing || !Keyframe.settled || FreeCamera.current != null) return
+		val currentPacks = packs
+		if (!working || busy || currentPacks != selectedPacks() || !Keyframe.previewing || !Keyframe.settled || FreeCamera.current != null) return
 		val file = Keyframe.file ?: return
-		val list = lists[file to packs] ?: return
+		val list = lists[file to currentPacks] ?: return
 		val tick = Keyframe.tick
 		if (thumbnailAt(list, tick) != null || !Export.ready()) return
-		start(texture, file, tick, packs)
+		start(texture, file, tick, currentPacks)
 	}
 
 	internal fun offerRecording(texture: GpuTexture) {

@@ -1,7 +1,7 @@
 package org.polyfrost.keyframe.compat
 
 import net.fabricmc.loader.api.FabricLoader
-//? if !1.21.1
+//? if >=1.21.11
 import dev.microcontrollers.betterscreens.config.BetterScreensConfig
 
 internal object BetterScreensCompat {

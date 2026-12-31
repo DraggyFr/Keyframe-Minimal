@@ -7,9 +7,7 @@ plugins {
 val isOrnithe = sc.current.version == "1.8.9"
 
 polyfrost {
-    // OneConfig's current Polyfrost Maven publication has no 1.21.4 node.
-    // Use its published 1.21.4 Fabric Modrinth build for this target only.
-    if (sc.current.version != "1.21.4") oneconfig()
+    oneconfig()
     classTweaker = "keyframe.accesswidener"
     lint {
         javaWarningsAsErrors = false
@@ -46,10 +44,6 @@ repositories {
 }
 
 dependencies {
-    if (sc.current.version == "1.21.4") {
-        modImplementation("maven.modrinth:AibBIVmj:R7kAU1Tu")
-    }
-
     if (isOrnithe) {
         modCompileOnly("maven.modrinth:argentum:${polyfrost.prop("deps.argentum")}")
         compileOnly("org.embeddedt.celeritas:celeritas-common:${polyfrost.prop("deps.celeritas")}") { isTransitive = false }
