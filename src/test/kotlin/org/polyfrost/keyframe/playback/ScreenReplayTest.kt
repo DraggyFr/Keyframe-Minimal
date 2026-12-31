@@ -32,6 +32,26 @@ class ScreenReplayTest {
 	}
 
 	@Test
+	fun cursorKeepsItsPositionWhenSourceAndExportGuiScalesMatch() {
+		val source = CursorSample(5.0, 360f, 180f, 3, 1)
+		val exported = ScreenReplay.cursorForGuiScale(source, 640, 360, 3)
+		assertEquals(source.x, exported.x)
+		assertEquals(source.y, exported.y)
+		assertEquals(3, exported.guiScale)
+		assertEquals(source.buttons, exported.buttons)
+	}
+
+	@Test
+	fun cursorOffsetsScaleAroundTheScreenCenterForExportGuiScale() {
+		val source = CursorSample(5.0, 420f, 210f, 3, 1)
+		val exported = ScreenReplay.cursorForGuiScale(source, 640, 360, 2)
+		assertEquals(470f, exported.x)
+		assertEquals(255f, exported.y)
+		assertEquals(2, exported.guiScale)
+		assertEquals(1, exported.buttons)
+	}
+
+	@Test
 	fun cursorWithoutButtonsStillDecodes() {
 		val legacy = encodeCursor(0f, 1f, 2f, 3).copyOf(16)
 		assertEquals(0, decodeCursor(ReplayRecord(ReplayFile.INPUT, 7, legacy))!!.buttons)

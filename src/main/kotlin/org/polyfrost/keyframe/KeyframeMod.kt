@@ -16,12 +16,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.components.AbstractStringWidget
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.network.chat.Component
-import net.minecraft.ChatFormatting
 //? if <26.2 {
 import org.polyfrost.keyframe.compat.toggle
 //?}
@@ -98,17 +96,22 @@ object KeyframeMod : ClientModInitializer {
 			}
 			if (screen is PauseScreen && screen.showsPauseMenu() && (Recorder.writing || Keyframe.active)) {
 				val widgets = Screens.getButtons(screen)
-				val menu = widgets.filter { it !is AbstractStringWidget }
-				val right = menu.maxOfOrNull { it.right } ?: return@register
-				val rows = menu.filter { it.right == right }.map { it.y }.distinct().sorted()
+				val vanillaButtons = widgets.filterIsInstance<Button>()
+				val vanillaRight = vanillaButtons.maxOfOrNull { it.x + it.width } ?: (screen.width / 2 + 100)
+				val firstButtonY = vanillaButtons.minOfOrNull { it.y } ?: (screen.height / 4 + 24)
 				val recording = Keyframe.active || Recorder.recording
 				val paused = !Keyframe.active && Recorder.paused
-				val y = rows[if (rows.size >= 4) 1 else 0]
+				val buttonCount = if (recording) 3 else 1
+				val rowWidth = buttonCount * 20 + (buttonCount - 1) * 4
+				val maxX = (screen.width - rowWidth - 4).coerceAtLeast(4)
+				val buttonX = (vanillaRight + 6).coerceIn(4, maxX)
+				val buttonY = firstButtonY.coerceIn(4, (screen.height - 24).coerceAtLeast(4))
 				fun add(index: Int, label: String, tooltip: String, action: () -> Unit) {
 					widgets.add(Button.builder(Component.literal(label)) {
 						Minecraft.getInstance().gui.setScreen(null)
 						action()
-					}.bounds(right + 4 + index * 24, y, 20, 20).tooltip(Tooltip.create(Component.literal(tooltip))).build())
+					}.bounds(buttonX + index * 24, buttonY, 20, 20)
+						.tooltip(Tooltip.create(Component.literal(tooltip))).build())
 				}
 				add(0, if (recording) "■" else "§c●", if (recording) "Stop Recording" else "Start Recording", if (recording) ::stopRecordingAndName else Recorder::toggle)
 				if (recording) {

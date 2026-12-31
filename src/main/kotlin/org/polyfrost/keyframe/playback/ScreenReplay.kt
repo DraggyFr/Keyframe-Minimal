@@ -1186,8 +1186,28 @@ object ScreenReplay : ScreenReplayCore() {
 	fun showsReplayedScreen(screen: Screen): Boolean =
 		if (usesDetachedReplayScreen()) screen is EditorScreen else FreeCamera.current == null
 
-	private fun sample(deltaTracker: DeltaTracker, graphics: GuiGraphics): CursorSample? =
-		sample(deltaTracker, graphics.guiWidth(), graphics.guiHeight())
+	internal fun cursorForGuiScale(sample: CursorSample, width: Int, height: Int, targetGuiScale: Int): CursorSample {
+		val sourceScale = sample.guiScale.coerceAtLeast(1)
+		val outputScale = targetGuiScale.coerceAtLeast(1)
+		val factor = sourceScale.toFloat() / outputScale
+		val centerX = width / 2f
+		val centerY = height / 2f
+		return CursorSample(
+			sample.time,
+			centerX + (sample.x - centerX) * factor,
+			centerY + (sample.y - centerY) * factor,
+			outputScale,
+			sample.buttons,
+		)
+	}
+
+	private fun sample(deltaTracker: DeltaTracker, graphics: GuiGraphics): CursorSample? {
+		val width = graphics.guiWidth()
+		val height = graphics.guiHeight()
+		val sample = sample(deltaTracker, width, height) ?: return null
+		val targetScale = Minecraft.getInstance().window.guiScale.toInt().coerceAtLeast(1)
+		return cursorForGuiScale(sample, width, height, targetScale)
+	}
 
 	fun drawCursor(graphics: GuiGraphics, cursor: CursorSample) {
 		if (!showsReplayedScreen()) return
@@ -1316,24 +1336,13 @@ object ScreenReplay : ScreenReplayCore() {
 				-1,
 				deltaTracker.getGameTimeDeltaTicks(),
 			)
-			graphics.pose().pushMatrix()
-			try {
-				graphics.pose().translate(
-					graphics.guiWidth() / 2.0,
-					graphics.guiHeight() / 2.0,
-					0.0,
-				)
-				graphics.pose().scale(1.1f)
-				graphics.drawCenteredString(
-					mc.font,
-					Component.translatable("multiplayer.downloadingTerrain"),
-					0,
-					-mc.font.lineHeight / 2,
-					0xFFFFFFFF.toInt(),
-				)
-			} finally {
-				graphics.pose().popMatrix()
-			}
+			graphics.drawCenteredString(
+				mc.font,
+				Component.translatable("multiplayer.downloadingTerrain"),
+				graphics.guiWidth() / 2,
+				graphics.guiHeight() / 2,
+				0xFFFFFFFF.toInt(),
+			)
 		}
 		return true
 	}

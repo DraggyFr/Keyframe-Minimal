@@ -215,6 +215,7 @@ class ReplayWriter(
 						END -> break
 						is Runnable -> {
 							flushChunk()
+							output.flush()
 							item.run()
 						}
 						is CompletableFuture<*> -> reserved(item)?.let(::append)

@@ -136,8 +136,8 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 	var shadowReplay = true
 
 	@Keybind(title = "Save Shadow Replay", description = "Saves the number of seconds set in Clip length", category = "Shadow Replay")
-	var saveKey: OneConfigKeybind = KeybindHelper.builder().name("Save Shadow Replay").category("Keyframe").inScreens()
-		.action(unlessTyping { manualClipKeyAction(ShadowReplay::saveLast) }).register()
+	var saveKey: OneConfigKeybind = KeybindHelper.builder().name("Save Shadow Replay").category("Keyframe").inScreens().firesWhileTyping()
+		.action { manualClipKeyAction(ShadowReplay::saveLast) }.register()
 
 	@Keybind(title = "Save last 15 seconds", description = "Saves the last 15 seconds as a clip, ignoring your clip length", category = "Shadow Replay")
 	var save15Key: OneConfigKeybind = KeybindHelper.builder().name("Save last 15 seconds").category("Keyframe").inScreens()
