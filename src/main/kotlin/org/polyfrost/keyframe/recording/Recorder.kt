@@ -501,6 +501,11 @@ object Recorder {
 	}
 
 	@Synchronized
+	fun stopShadowReplay() {
+		if (!recording) finish(wait = false)
+	}
+
+	@Synchronized
 	fun close(connection: Connection) {
 		if (connection !== this.connection) return
 		if (recording && !KeyframeConfig.recordMainMenu && KeyframeConfig.shadowReplay) {
