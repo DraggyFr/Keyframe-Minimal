@@ -2,7 +2,7 @@ package org.polyfrost.keyframe.compat
 
 import net.fabricmc.loader.api.FabricLoader
 //? if !1.21.1
-//import dev.microcontrollers.betterscreens.config.BetterScreensConfig
+import dev.microcontrollers.betterscreens.config.BetterScreensConfig
 
 internal object BetterScreensCompat {
 	private val loaded = FabricLoader.getInstance().isModLoaded("betterscreens")

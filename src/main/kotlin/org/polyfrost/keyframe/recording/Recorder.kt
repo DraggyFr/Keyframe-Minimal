@@ -373,8 +373,8 @@ object Recorder {
 		val transition = //? if >=1.21.1 {
 			ScreenReplay.encodeScreenTransition(screen, PolyPlusCompat.styleOf(screen))
 			//?} else {
-			encodeTransition(screen?.javaClass?.name.orEmpty(), PolyPlusCompat.styleOf(screen))
-			//?}
+			/*encodeTransition(screen?.javaClass?.name.orEmpty(), PolyPlusCompat.styleOf(screen))
+			*///?}
 		lastTransition = transition
 		writer.write(ReplayFile.SCREEN_TRANSITION, currentTick, transition)
 	}

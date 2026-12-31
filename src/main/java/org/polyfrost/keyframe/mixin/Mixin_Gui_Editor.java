@@ -85,8 +85,8 @@ abstract class Mixin_Gui_Editor {
 		if (Export.getActive()) Export.fitHud(graphics, render);
 		else PreviewFrame.INSTANCE.fitGui(graphics, render);
 		//?} else {
-		PreviewFrame.INSTANCE.fitGui(graphics, render);
-		//?}
+		/*PreviewFrame.INSTANCE.fitGui(graphics, render);
+		*///?}
 	}
 	//?}
 
@@ -127,8 +127,8 @@ abstract class Mixin_Gui_Editor {
 		if (Export.getActive()) Export.fitHud(graphics, render);
 		else PreviewFrame.INSTANCE.fitGui(graphics, render);
 		//?} else {
-		PreviewFrame.INSTANCE.fitGui(graphics, render);
-		//?}
+		/*PreviewFrame.INSTANCE.fitGui(graphics, render);
+		*///?}
 	}
 
 	//? if <1.21.11 {
