@@ -1,14 +1,26 @@
+//? if >=1.21.11 {
 @file:OptIn(ExperimentalDesignUiApi::class)
+//?} else {
+@file:OptIn(ExperimentalOneConfigUiApi::class)
+//?}
 
 package org.polyfrost.keyframe.editor
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+//? if >=1.21.11 {
 import org.polyfrost.design.ui.ExperimentalDesignUiApi
 import org.polyfrost.design.ui.components.Shortcut
 import org.polyfrost.design.ui.components.ShortcutGroup
 import org.polyfrost.design.ui.components.ShortcutInput
 import org.polyfrost.design.ui.components.ShortcutSheetDialog
+//?} else {
+import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
+import org.polyfrost.oneconfig.api.ui.v1.components.Shortcut
+import org.polyfrost.oneconfig.api.ui.v1.components.ShortcutGroup
+import org.polyfrost.oneconfig.api.ui.v1.components.ShortcutInput
+import org.polyfrost.oneconfig.api.ui.v1.components.ShortcutSheetDialog
+//?}
 import org.polyfrost.oneconfig.api.platform.v1.DesktopHelper
 
 private fun keys(vararg labels: String): List<ShortcutInput> = labels.map { ShortcutInput.Key(it) }
