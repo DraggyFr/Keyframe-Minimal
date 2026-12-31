@@ -57,20 +57,18 @@ repositories {
 
 dependencies {
     if (sc.current.version == "1.21.4") {
-        // OneConfig 1.9.4 supplies the Minecraft 1.21.4 runtime. Its public API
-        // modules use the separate 1.6.2+post.1 version line.
-        modImplementation("maven.modrinth:AibBIVmj:8IRItELn")
-        modImplementation("maven.modrinth:eHe8QhtD:FW6i6Jmt")
+        // OneConfig 1.10.3 and PolyCompose 3.1.3 both publish Minecraft 1.21.4 builds.
+        modImplementation("maven.modrinth:AibBIVmj:tHeJiu68")
+        modImplementation("maven.modrinth:eHe8QhtD:FrKj2S0B")
 
-        listOf("commands", "config", "config-impl", "events", "hud", "internal",
+        listOf("config", "config-impl", "events", "hud", "internal", "mod-toggles",
             "notifications", "ui", "utils")
             .forEach { module ->
                 implementation("org.polyfrost.oneconfig:$module:${polyfrost.prop("deps.oneconfig_api")}")
             }
 
-        // This API module has its own published version suffix.
-        implementation("org.polyfrost.oneconfig:poly-compose:1.6.2-1")
-        modCompileOnly("org.polyfrost.oneconfig:compose-bundle:2.1.0+compose.1.13.0-alpha02")
+        // The Minecraft-agnostic API is published separately from the PolyCompose mod jar.
+        implementation("org.polyfrost:polycompose-core:${polyfrost.prop("deps.polycompose")}")
     }
 
     if (isOrnithe) {
