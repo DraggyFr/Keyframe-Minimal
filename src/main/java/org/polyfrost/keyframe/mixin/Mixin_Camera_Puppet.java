@@ -152,7 +152,7 @@ abstract class Mixin_Camera_Puppet {
 		cameraState.entityRenderState.isLiving = false;
 		cameraState.entityRenderState.isPlayer = false;
 	}
-	*///?} elif >=1.21.4 {
+	*///?} elif 1.21.4 {
 	@Inject(method = "setup", at = @At("HEAD"))
 	private void keyframe$applyCamera(CallbackInfo ci) {
 		Puppet.INSTANCE.applyCamera(Minecraft.getInstance().getDeltaTracker());
