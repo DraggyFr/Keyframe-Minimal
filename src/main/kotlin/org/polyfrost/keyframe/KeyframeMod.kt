@@ -63,7 +63,7 @@ object KeyframeMod : ClientModInitializer {
 			// RRLS clears the vanilla overlay while its resource reload continues in the background.
 			// Use Minecraft's actual reload future so OneConfig does not initialize against half-loaded fonts.
 			//? if >=1.21.4 <1.21.11 {
-			val resourceReload = (client as Mixin_Minecraft_ResourceReload).\`keyframe$getPendingReload\`()
+			val resourceReload = (client as Mixin_Minecraft_ResourceReload).getKeyframePendingReload()
 			if (!startupReady && resourceReload?.isDone == true) {
 				KeyframeConfig.preload()
 				RecordingHud.register(KeyframeConfig.id) { Recorder.recording && !Recorder.paused }
