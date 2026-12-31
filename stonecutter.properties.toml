@@ -24,6 +24,7 @@ mod.mc_compat = "1.21.4"
 mod.mc_releases = ["1.21.4"]
 deps.fabric_api = "0.119.4+1.21.4"
 deps.oneconfig = "1.9.4"
+deps.oneconfig_api = "1.1.6"
 
 ["1.21.11"]
 deps.fabric_api = "0.141.6+1.21.11"

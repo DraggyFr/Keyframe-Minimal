@@ -31,6 +31,10 @@ subprojects {
                 forRepository { maven("https://api.modrinth.com/maven") { name = "Modrinth1214" } }
                 filter { includeGroup("maven.modrinth") }
             }
+            exclusiveContent {
+                forRepository { maven("https://redirector.kotlinlang.org/maven/compose-dev") { name = "KotlinComposeDev1214" } }
+                filter { includeGroupAndSubgroups("org.jetbrains") }
+            }
         }
     }
     repositories {
@@ -53,16 +57,18 @@ repositories {
 
 dependencies {
     if (sc.current.version == "1.21.4") {
-        // OneConfig 1.9.4's 1.21.4 runtime is published on Modrinth.
+        // OneConfig's 1.21.4 runtime is published on Modrinth.
         modImplementation("maven.modrinth:AibBIVmj:8IRItELn")
         modImplementation("maven.modrinth:eHe8QhtD:FW6i6Jmt")
 
-        // Compile against the public OneConfig APIs used by Keyframe. The internal
-        // implementation module is not published for this release.
-        listOf("commands", "config", "config-impl", "events", "hud", "notifications", "ui", "utils")
+        // The 1.21.4 Maven API modules use their own version line, separate from
+        // the 1.9.4 runtime mod version.
+        listOf("commands", "config", "config-impl", "events", "hud", "internal",
+            "notifications", "poly-compose", "ui", "utils")
             .forEach { module ->
-                implementation("org.polyfrost.oneconfig:$module:${polyfrost.prop("deps.oneconfig")}")
+                implementation("org.polyfrost.oneconfig:$module:${polyfrost.prop("deps.oneconfig_api")}")
             }
+        modCompileOnly("org.polyfrost.oneconfig:compose-bundle:1.0.2+compose.1.12.0-alpha01")
     }
 
     if (isOrnithe) {
