@@ -10,6 +10,6 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(Minecraft.class)
 public interface Mixin_Minecraft_ResourceReload {
 	@Accessor("pendingReload")
-	CompletableFuture<Void> `keyframe$getPendingReload`();
+	CompletableFuture<Void> getKeyframePendingReload();
 }
 //?}
