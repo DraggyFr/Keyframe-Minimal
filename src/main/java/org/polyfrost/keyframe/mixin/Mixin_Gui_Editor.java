@@ -119,7 +119,7 @@ abstract class Mixin_Gui_Editor {
 	//?} else {
 	@WrapOperation(
 		method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/toasts/ToastComponent;render(Lnet/minecraft/client/GuiGraphics;)V")
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/toasts/ToastComponent;render(Lnet/minecraft/client/gui/GuiGraphics;)V")
 	)
 	private void keyframe$fitToasts(ToastComponent toasts, GuiGraphics graphics, Operation<Void> original) {
 	//?}
