@@ -995,8 +995,13 @@ object ScreenReplay : ScreenReplayCore() {
 	}
 
 	private fun captureExportFrame(graphics: GuiGraphics, deltaTracker: DeltaTracker, loadingOnly: Boolean) {
-		val loadingTransition = renderExportLoadingTransition(graphics, deltaTracker)
-		if (loadingOnly && !loadingTransition) return
+		if (loadingOnly) {
+			var loadingTransition = false
+			Export.fitHud(graphics) {
+				loadingTransition = renderExportLoadingTransition(graphics, deltaTracker)
+			}
+			if (!loadingTransition) return
+		}
 		graphics.flush()
 		Export.beginCaptureFrame()
 		try {
@@ -1181,20 +1186,13 @@ object ScreenReplay : ScreenReplayCore() {
 		}
 	}
 	/**
-	 * A server/dimension transfer temporarily removes the client level while
-	 * the editor remains the live Minecraft screen. Paint the vanilla loading
-	 * screen into the export target before readback so editor progress UI can
-	 * never become part of those transition frames.
+	 * Only draw a fallback screen when the replay screen itself is suppressed.
+	 * Normal replay screens are already rendered into the export target; drawing
+	 * another black transition layer over them hides menu backgrounds and icons.
 	 */
 	private fun renderExportLoadingTransition(graphics: GuiGraphics, deltaTracker: DeltaTracker): Boolean {
 		val mc = Minecraft.getInstance()
 		val liveScreen = mc.gui.screen()
-		var loadingScreen = (exportTransitionScreen as? LevelLoadingScreen)
-			?: (previewed as? LevelLoadingScreen)
-			?: (liveScreen as? LevelLoadingScreen)
-		val disconnectedScreen = (exportTransitionScreen as? DisconnectedScreen)
-			?: (previewed as? DisconnectedScreen)
-			?: (liveScreen as? DisconnectedScreen)
 		if (!Export.active) {
 			exportTransitionScreen = null
 			exportObservedLevel = null
@@ -1204,13 +1202,10 @@ object ScreenReplay : ScreenReplayCore() {
 			return false
 		}
 
-		// A null client level is the earliest reliable signal that a server/world
-		// transfer has started. Also catch respawn packets that replace the level
-		// directly, then keep the captured output clean for the loading second.
 		val level = mc.level
 		val now = System.nanoTime()
 		if (level == null) {
-			exportSawUnloadedLevel = true
+			if (exportHasObservedLevel) exportSawUnloadedLevel = true
 		} else {
 			if (exportSawUnloadedLevel || (exportHasObservedLevel && exportObservedLevel !== level)) {
 				exportLoadingUntilNanos = now + 1_000_000_000L
@@ -1219,7 +1214,35 @@ object ScreenReplay : ScreenReplayCore() {
 			exportHasObservedLevel = true
 			exportSawUnloadedLevel = false
 		}
-		val transferring = level == null || now < exportLoadingUntilNanos
+
+		// Menus are valid replay screens, not evidence of a world-loading
+		// transition. Render them as-is so server rows, icons and button textures
+		// are included even while Minecraft has no active Level.
+		val replayMenu = sequenceOf(previewed, liveScreen).firstOrNull { screen ->
+			when (screen?.javaClass?.simpleName) {
+				"TitleScreen", "SelectWorldScreen", "JoinMultiplayerScreen", "MultiplayerScreen",
+				"AddServerScreen", "DirectJoinServerScreen", "EditServerScreen", "ManageServerScreen" -> true
+				else -> false
+			}
+		}
+		if (replayMenu != null) {
+			exportSawUnloadedLevel = false
+			exportLoadingUntilNanos = 0L
+			if (replayMenu.width != graphics.guiWidth() || replayMenu.height != graphics.guiHeight()) {
+				replayMenu.init(graphics.guiWidth(), graphics.guiHeight())
+			}
+			replayMenu.renderWithTooltip(graphics, -1, -1, deltaTracker.getGameTimeDeltaTicks())
+			return true
+		}
+
+		var loadingScreen = (previewed as? LevelLoadingScreen)
+			?: (exportTransitionScreen as? LevelLoadingScreen)
+			?: (liveScreen as? LevelLoadingScreen)
+		val disconnectedScreen = (previewed as? DisconnectedScreen)
+			?: (exportTransitionScreen as? DisconnectedScreen)
+			?: (liveScreen as? DisconnectedScreen)
+		val transferring = (level == null && exportHasObservedLevel && exportSawUnloadedLevel) ||
+			now < exportLoadingUntilNanos
 		if (level != null && now >= exportLoadingUntilNanos &&
 			exportTransitionScreen === loadingScreen && liveScreen !== loadingScreen
 		) {
@@ -1230,12 +1253,25 @@ object ScreenReplay : ScreenReplayCore() {
 		if (transitionScreen == null && !transferring) return false
 
 		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), 0xFF000000.toInt())
-		transitionScreen?.renderWithTooltip(
-			graphics,
-			-1,
-			-1,
-			deltaTracker.getGameTimeDeltaTicks(),
-		)
+		if (transitionScreen != null) {
+			if (transitionScreen.width != graphics.guiWidth() || transitionScreen.height != graphics.guiHeight()) {
+				transitionScreen.init(graphics.guiWidth(), graphics.guiHeight())
+			}
+			transitionScreen.renderWithTooltip(
+				graphics,
+				-1,
+				-1,
+				deltaTracker.getGameTimeDeltaTicks(),
+			)
+		} else {
+			graphics.drawCenteredString(
+				mc.font,
+				Component.translatable("multiplayer.downloadingTerrain"),
+				graphics.guiWidth() / 2,
+				graphics.guiHeight() / 2,
+				0xFFFFFFFF.toInt(),
+			)
+		}
 		return true
 	}
 }
