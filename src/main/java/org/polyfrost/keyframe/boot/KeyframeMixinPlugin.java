@@ -22,11 +22,23 @@ public class KeyframeMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return !mixinClassName.endsWith("_OverflowAnimations") || (loaded("overflowanimations") && loaded("mixinsquared"));
+        if (mixinClassName.endsWith("_OverflowAnimations")) {
+            return loaded("overflowanimations") && loaded("mixinsquared");
+        }
+        if (mixinClassName.endsWith("Mixin_GuiGraphics_CooldownIndicator_Recording")) {
+            return loaded("mixinsquared") && hasCooldownIndicatorMixin();
+        }
+        return true;
     }
 
     private static boolean loaded(String mod) {
         return FabricLoader.getInstance().isModLoaded(mod);
+    }
+
+    private static boolean hasCooldownIndicatorMixin() {
+        return KeyframeMixinPlugin.class.getClassLoader().getResource(
+            "com/wildpvp/cooldownindicator/mixin/DrawContextMixin.class"
+        ) != null;
     }
 
     @Override
