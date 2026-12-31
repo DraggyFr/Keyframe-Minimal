@@ -126,7 +126,7 @@ internal fun trimClips(from: Path, to: Path, protocol: Int, clips: List<Clip>, l
 			val record = reader.next() ?: break
 			ordinal++
 			val requestedClipMarker = record.type == ReplayFile.CLIP && decodeClip(record.payload) in selectedClips
-			if (record.tick > lastTick && !requestedClipMarker) continue
+			if (record.tick > lastTick && !requestedClipMarker) break
 			while (index < windows.size && record.tick > windows[index].to) index++
 			val window = windows.getOrNull(index)
 			if (window != null && ordinal == window.from) {

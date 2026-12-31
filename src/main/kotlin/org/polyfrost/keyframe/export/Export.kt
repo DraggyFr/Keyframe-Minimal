@@ -392,6 +392,17 @@ object Export {
 		return scale.coerceAtLeast(1)
 	}
 
+	/** Use Minecraft's configured scale for replay screens rather than normalizing
+	 * it to the source display resolution; at 720p the menus should reflow. */
+	@JvmStatic
+	fun outputScreenGuiScale(guiScale: Int, width: Int, height: Int, enforceUnicode: Boolean): Int {
+		val limit = guiScale.takeIf { it > 0 } ?: Int.MAX_VALUE
+		var scale = 1
+		while (scale < limit && width / (scale + 1) >= 320 && height / (scale + 1) >= 240) scale++
+		if (enforceUnicode && scale != 1 && scale % 2 != 0) scale--
+		return scale.coerceAtLeast(1)
+	}
+
 	/**
 	 * Refresh the editor layout without changing Window.width/height. Those
 	 * fields always represent the live GLFW framebuffer, including during export.
@@ -815,12 +826,17 @@ object Export {
 	 * dimensions and its display projection remain untouched for the editor UI.
 	 */
 	@JvmStatic
-	fun fitHud(graphics: GuiGraphics, extract: Runnable) {
+	fun fitHud(graphics: GuiGraphics, extract: Runnable) = fitHudInternal(graphics, false, extract)
+
+	@JvmStatic
+	fun fitScreenHud(graphics: GuiGraphics, extract: Runnable) = fitHudInternal(graphics, true, extract)
+
+	private fun fitHudInternal(graphics: GuiGraphics, screenUi: Boolean, extract: Runnable) {
 		val active = session ?: return extract.run()
 		val mc = Minecraft.getInstance()
 		val window = mc.window
-		// Anchor HUD transforms to the GUI dimensions captured when export began.
-		// GLFW resize/minimize callbacks must not alter the encoded HUD layout.
+		// Anchor transforms to the GUI dimensions captured when export began.
+		// GLFW resize/minimize callbacks must not alter the encoded GUI layout.
 		val liveWidth = exportGuiWidth
 		val liveHeight = exportGuiHeight
 		if (liveWidth <= 0 || liveHeight <= 0) return extract.run()
@@ -829,7 +845,11 @@ object Export {
 		val previousWidth = window.guiScaledWidth
 		val previousHeight = window.guiScaledHeight
 		val previousViewport = HudManager.viewport
-		val scale = outputGuiScale(mc.options.guiScale().get(), active.settings.width, active.settings.height, screenHeight, mc.isEnforceUnicode)
+		val scale = if (screenUi) {
+			outputScreenGuiScale(mc.options.guiScale().get(), active.settings.width, active.settings.height, mc.isEnforceUnicode)
+		} else {
+			outputGuiScale(mc.options.guiScale().get(), active.settings.width, active.settings.height, screenHeight, mc.isEnforceUnicode)
+		}
 		val exportGuiWidth = ceil(active.settings.width.toDouble() / scale).toInt().coerceAtLeast(1)
 		val exportGuiHeight = ceil(active.settings.height.toDouble() / scale).toInt().coerceAtLeast(1)
 		val scaleX = liveWidth.toFloat() / exportGuiWidth

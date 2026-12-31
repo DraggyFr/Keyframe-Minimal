@@ -481,12 +481,13 @@ object Recorder {
 		var target: Path? = null
 		try {
 			target = uniqueClipFile()
-			val thumbnailTick = maxOf(clip.start, clip.end - 3 * TICKS_PER_SECOND)
-			thumbnailAt(readThumbnails(thumbnailFile(path)), thumbnailTick)?.let {
+			firstThumbnail(readThumbnails(thumbnailFile(path)), clip.start, clip.end)?.let {
 				appendThumbnail(thumbnailFile(target), it)
 			}
 			synchronized(ReplayFileLock.monitor) { trimClips(path, target, protocol, listOf(clip), tick, Keyframe.clipBoot) }
-			Minecraft.getInstance().execute { Editor.refreshLibraryAfterClipSaved() }
+			target?.let { savedTarget ->
+				Minecraft.getInstance().execute { Editor.refreshLibraryAfterClipSaved(savedTarget, clip) }
+			}
 			ShadowReplay.announceSaved()
 		} catch (e: IOException) {
 			target?.let { runCatching { Files.deleteIfExists(it) } }

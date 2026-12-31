@@ -51,14 +51,14 @@ import org.polyfrost.keyframe.recording.ReplayReader
 import org.polyfrost.keyframe.recording.ReplayPreloader
 import org.polyfrost.keyframe.recording.copyRecords
 import org.polyfrost.keyframe.recording.decodeClip
-import org.polyfrost.keyframe.recording.THUMBNAIL_TICKS
 import org.polyfrost.keyframe.recording.canonicalRecordingPath
 import org.polyfrost.keyframe.recording.deduplicateRecordingEntries
 import org.polyfrost.keyframe.recording.recordedTime
 import org.polyfrost.keyframe.recording.scanRecording
 import org.polyfrost.keyframe.recording.scanRecordings
-import org.polyfrost.keyframe.recording.thumbnailAt
+import org.polyfrost.keyframe.recording.firstThumbnail
 import org.polyfrost.keyframe.recording.thumbnailFile
+import org.polyfrost.keyframe.recording.readThumbnails
 import org.polyfrost.keyframe.recording.Thumbnails
 import org.polyfrost.oneconfig.api.hud.v1.HudManager
 import org.polyfrost.oneconfig.api.notifications.v1.Notifications
@@ -124,6 +124,7 @@ object Editor {
 	private val history = History()
 	private val scans = HashMap<Path, RecordingInfo>()
 	private val stamps = HashMap<Path, List<Pair<Long, Long>?>>()
+	private val provisionalScans = HashSet<Path>()
 	private var opened = false
 	private var closing = false
 	internal val isOpen: Boolean get() = opened
@@ -620,16 +621,14 @@ object Editor {
 	}
 
 	private fun nextMissing(): Pair<Path, Int>? {
-		val here = Keyframe.tick
-		return clips.flatMap { clip ->
-			val info = info(clip) ?: return@flatMap emptyList()
-			val thumbnails = Thumbnails.of(info)
-			(clip.start until clip.end step THUMBNAIL_TICKS)
-				.map { minOf(it + THUMBNAIL_TICKS / 2, clip.end - 1) }
-				.filter { thumbnailAt(thumbnails, it) == null }
-				.map { info.path to it }
-		}.filter { it !in unreachable }.minWithOrNull(compareBy({ it.first != previewFile }, { it.second < here }, { it.second }))
-	}
+	val here = Keyframe.tick
+	return clips.mapNotNull { clip ->
+		val info = info(clip) ?: return@mapNotNull null
+		val thumbnails = Thumbnails.of(info)
+		if (firstThumbnail(thumbnails, clip.start, clip.end) == null) info.path to clip.start else null
+	}.filter { it !in unreachable }
+		.minWithOrNull(compareBy({ it.first != previewFile }, { it.second < here }, { it.second }))
+}
 
 	private fun leaveDetour() {
 		detour = null
@@ -1708,6 +1707,7 @@ object Editor {
 
 	private fun delete(info: RecordingInfo) {
 		libraryScanGeneration.incrementAndGet()
+		provisionalScans.remove(info.path)
 		if (pendingFile == info.path) pendingFile = null
 		if (previewFile == info.path) {
 			previewFile = null
@@ -1956,7 +1956,34 @@ object Editor {
 		if (opened) scanLibrary()
 	}
 
-	private fun scanLibrary() {
+	internal fun refreshLibraryAfterClipSaved(path: Path, clip: Clip) {
+		if (!Files.isRegularFile(path)) {
+			if (opened) scanLibrary()
+			return
+		}
+		val provisional = RecordingInfo(
+			path,
+			listOf(clip),
+			clip.start,
+			clip.end,
+			FloatArray(0),
+			emptyList(),
+			emptyList(),
+			true,
+			thumbnails = runCatching { readThumbnails(thumbnailFile(path)) }.getOrDefault(emptyList()),
+			clip = clip,
+		)
+		scans[path] = provisional
+		stamps[path] = stamp(path)
+		provisionalScans += path
+		Thumbnails.forget(path)
+		library = deduplicateRecordingEntries(library + provisional)
+			.sortedWith(compareBy(nullsLast(reverseOrder())) { it.recordedAt })
+		if (opened) scanLibrary(setOf(path))
+	}
+
+	private fun scanLibrary(forceRescan: Set<Path> = emptySet()) {
+		val forcedPaths = (forceRescan + provisionalScans).mapTo(HashSet(), ::canonicalRecordingPath)
 		val generation = libraryScanGeneration.incrementAndGet()
 		scanning = true
 		val mc = Minecraft.getInstance()
@@ -1976,7 +2003,7 @@ object Editor {
 				LOGGER.warn("Could not list recordings", e)
 				emptyList()
 			}
-			val uncached = found.filter { cachedScan(it) == null }
+			val uncached = found.filter { canonicalRecordingPath(it) in forcedPaths || cachedScan(it) == null }
 			val scanned = synchronized(ReplayFileLock.monitor) {
 				runCatching { scanRecordings(uncached, protocol) }.getOrElse { error ->
 					LOGGER.warn("Could not scan recording batch", error)
@@ -1989,6 +2016,7 @@ object Editor {
 				metadata.forEach { (path, fileStamp, info) ->
 					scans[path] = info
 					stamps[path] = fileStamp
+					provisionalScans.remove(path)
 					Thumbnails.forget(path)
 				}
 				library = libraryOf(found)

@@ -107,7 +107,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mojang.blaze3d.platform.InputConstants
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import net.minecraft.client.Minecraft
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
@@ -140,6 +139,7 @@ import org.polyfrost.keyframe.recording.RecordingInfo
 import org.polyfrost.keyframe.recording.Recorder
 import org.polyfrost.keyframe.recording.Thumbnail
 import org.polyfrost.keyframe.recording.Thumbnails
+import org.polyfrost.keyframe.recording.firstThumbnail
 import org.polyfrost.keyframe.recording.dayLabel
 import java.nio.file.Path
 import java.time.LocalDate
@@ -772,9 +772,10 @@ private fun ImportStatusPanel() {
 private val PREVIEW_WIDTH = 64.dp
 
 internal fun previewThumbnail(info: RecordingInfo): Thumbnail? {
-	val range = info.clip?.let { it.start..it.end } ?: (info.firstTick..info.lastTick)
-	val target = info.clipHighlight?.tick ?: ((range.first + range.last) / 2)
-	return (Thumbnails.of(info).filter { it.tick in range }.ifEmpty { info.thumbnails.filter { it.tick in range } }).minByOrNull { abs(it.tick - target) }
+	val start = info.clip?.start ?: info.firstTick
+	val end = info.clip?.end ?: info.lastTick
+	return firstThumbnail(Thumbnails.of(info), start, end)
+		?: firstThumbnail(info.thumbnails, start, end)
 }
 
 @Composable

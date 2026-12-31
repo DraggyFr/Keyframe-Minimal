@@ -74,9 +74,8 @@ object PreviewTexture {
 		if (source.getWidth(0) != width || source.getHeight(0) != height) return
 		val encoder = GlDevice.createCommandEncoder()
 		if (!Editor.frozen && !Keyframe.loaded && !Keyframe.inMenu) {
-			filled = false
-			blurred = false
-			lastCaptureState = captureState
+			// Hold the most recent completed frame instead of flashing to the
+			// empty render target while Minecraft switches worlds.
 			return
 		}
 		if (Editor.frozen || Keyframe.rolling || Keyframe.fastSeeking || Editor.waiting) {

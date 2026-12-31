@@ -54,7 +54,7 @@ object PreviewFrame {
 
 	private fun fitGuiInternal(graphics: GuiGraphics, screenScale: Int?, hudViewport: Boolean, extract: Runnable) {
 		//? if >=1.21.1 <1.21.11 {
-		if (Export.active) return Export.fitHud(graphics, extract)
+		if (Export.active) return if (hudViewport) Export.fitHud(graphics, extract) else Export.fitScreenHud(graphics, extract)
 		//?}
 		if (!Keyframe.previewing || Editor.away || PreviewTexture.bounds == null) {
 			HudManager.viewport = null

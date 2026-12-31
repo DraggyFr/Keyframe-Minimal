@@ -649,7 +649,7 @@ abstract class KeyframeCore {
 		get() = Minecraft.getInstance().let { it.level != null && it.gui.screen() !is LevelLoadingScreen } && levelReady
 
 	val inMenu: Boolean
-		get() = Minecraft.getInstance().level == null && (session?.worldChanged == true || ScreenReplay.isMenuReplay)
+		get() = Minecraft.getInstance().level == null && ScreenReplay.isMenuReplay
 
 	val settled: Boolean
 		get() = session?.let { (loaded || inMenu) && it.tick >= it.rollTo && it.settle == 0 } == true

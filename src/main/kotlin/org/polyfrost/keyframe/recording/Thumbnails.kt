@@ -137,6 +137,9 @@ internal fun thumbnailAt(thumbnails: List<Thumbnail>, tick: Int): Thumbnail? {
 	return nearest?.takeIf { abs(it.tick - tick) < THUMBNAIL_TICKS }
 }
 
+internal fun firstThumbnail(thumbnails: List<Thumbnail>, start: Int, end: Int): Thumbnail? =
+	thumbnails.asSequence().filter { it.tick in start..end }.minByOrNull { it.tick }
+
 internal fun thumbnailOrLatest(thumbnails: List<Thumbnail>, tick: Int): Thumbnail? {
 	if (thumbnails.isEmpty()) return null
 	return thumbnailAt(thumbnails, tick) ?: thumbnails[maxOf(-thumbnails.binarySearchBy(tick) { it.tick } - 2, 0)]

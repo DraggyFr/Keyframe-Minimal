@@ -393,16 +393,34 @@ internal fun construct(type: Class<*>, context: List<Any>, placeholder: (Class<*
 private val REPLAY_MENU_SCREEN_NAMES = setOf(
 	"TitleScreen", "SelectWorldScreen", "JoinMultiplayerScreen", "MultiplayerScreen",
 	"AddServerScreen", "DirectJoinServerScreen", "EditServerScreen", "ManageServerScreen",
+	"DisconnectedScreen",
+)
+private val REPLAY_LOADING_SCREEN_NAMES = setOf(
+	"LevelLoadingScreen", "ReceivingLevelScreen", "DownloadingTerrainScreen",
+	"ConnectScreen", "ConnectingScreen",
 )
 
 internal fun isReplayMenuScreen(name: String?): Boolean =
 	name?.substringAfterLast('.')?.let(REPLAY_MENU_SCREEN_NAMES::contains) == true
 
+internal fun isReplayLoadingScreenName(name: String?): Boolean =
+	name?.substringAfterLast('.')?.let(REPLAY_LOADING_SCREEN_NAMES::contains) == true
+
+private fun isReplayLoadingScreen(screen: Screen?): Boolean =
+	isReplayLoadingScreenName(screen?.javaClass?.name)
+
 abstract class ScreenReplayCore {
 	protected val logger = LoggerFactory.getLogger(KeyframeMod.MOD_ID)
 
 	internal val isMenuReplay: Boolean
-		get() = isReplayMenuScreen(pending ?: recorded)
+		get() {
+			val mc = Minecraft.getInstance()
+			val name = pending ?: recorded
+			return isReplayMenuScreen(name) &&
+				!isReplayLoadingScreenName(name) &&
+				!isReplayLoadingScreen(mc.gui.screen()) &&
+				!isReplayLoadingScreen(previewed)
+		}
 
 	protected fun usesDetachedReplayScreen(): Boolean = Keyframe.previewing || Keyframe.exporting
 
@@ -697,9 +715,17 @@ object ScreenReplay : ScreenReplayCore() {
 		}
 		val ready = Keyframe.loaded || Keyframe.inMenu
 		val previous = previewWorldReady
-		if (previous == null || previous != ready) {
-			if (previous != null) resetRecordedGuiState()
+		if (previous == null) {
 			PreviewTexture.clear()
+		} else if (previous != ready) {
+			if (!ready) {
+				// Drop stale widgets when leaving a world, but keep the last
+				// completed preview frame visible while the destination loads.
+				resetRecordedGuiState()
+			} else {
+				// The new world/menu is ready; capture its first frame now.
+				PreviewTexture.clear()
+			}
 		}
 		previewWorldReady = ready
 	}
@@ -1015,7 +1041,7 @@ object ScreenReplay : ScreenReplayCore() {
 	private fun captureExportFrame(graphics: GuiGraphics, deltaTracker: DeltaTracker, loadingOnly: Boolean) {
 		if (loadingOnly) {
 			var loadingTransition = false
-			Export.fitHud(graphics) {
+			Export.fitScreenHud(graphics) {
 				loadingTransition = renderExportLoadingTransition(graphics, deltaTracker)
 			}
 			if (!loadingTransition) return
