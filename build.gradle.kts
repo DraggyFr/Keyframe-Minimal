@@ -7,7 +7,7 @@ plugins {
 val isOrnithe = sc.current.version == "1.8.9"
 
 polyfrost {
-    oneconfig()
+    if (sc.current.version != "1.21.4") oneconfig()
     classTweaker = "keyframe.accesswidener"
     lint {
         javaWarningsAsErrors = false
@@ -41,9 +41,21 @@ repositories {
         forRepository { maven("https://maven.maxhenkel.de/repository/public") { name = "MaxHenkel" } }
         filter { includeGroup("de.maxhenkel.voicechat") }
     }
+    if (sc.current.version == "1.21.4") {
+        exclusiveContent {
+            forRepository { maven("https://api.modrinth.com/maven") { name = "Modrinth1214" } }
+            filter { includeGroup("maven.modrinth") }
+        }
+    }
 }
 
 dependencies {
+    if (sc.current.version == "1.21.4") {
+        modImplementation("maven.modrinth:AibBIVmj:8IRItELn")
+        modImplementation("maven.modrinth:eHe8QhtD:FW6i6Jmt")
+        modImplementation("net.fabricmc:fabric-language-kotlin:1.14.2+kotlin.2.4.21")
+    }
+
     if (isOrnithe) {
         modCompileOnly("maven.modrinth:argentum:${polyfrost.prop("deps.argentum")}")
         compileOnly("org.embeddedt.celeritas:celeritas-common:${polyfrost.prop("deps.celeritas")}") { isTransitive = false }
