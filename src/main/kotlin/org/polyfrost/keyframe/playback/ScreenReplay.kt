@@ -1069,9 +1069,12 @@ object ScreenReplay : ScreenReplayCore() {
 			ComponentSerialization.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(encoded)).result().orElse(null)
 		}.getOrNull() ?: Component.literal(encoded)
 
+	private fun isReceivingLevelScreen(screen: Screen?): Boolean =
+		screen?.javaClass?.simpleName == "ReceivingLevelScreen" ||
+			screen?.javaClass?.simpleName == "DownloadingTerrainScreen"
+
 	private fun isExportLoadingScreen(screen: Screen?): Boolean =
-		screen is LevelLoadingScreen ||
-			screen?.javaClass?.simpleName in setOf("ReceivingLevelScreen", "DownloadingTerrainScreen")
+		screen is LevelLoadingScreen || isReceivingLevelScreen(screen)
 
 	fun encodeScreenTransition(screen: Screen?, style: String?): ByteArray {
 		val disconnected = screen as? DisconnectedScreen
@@ -1097,7 +1100,7 @@ object ScreenReplay : ScreenReplayCore() {
 			exportCapturedLoadingUntilNanos = 0L
 			return
 		}
-		if (captured.javaClass.simpleName in setOf("ReceivingLevelScreen", "DownloadingTerrainScreen")) {
+		if (isReceivingLevelScreen(captured)) {
 			val now = System.nanoTime()
 			exportLoadingUntilNanos = maxOf(exportLoadingUntilNanos, now + 1_000_000_000L)
 			exportCapturedLoadingUntilNanos = now + 30_000_000_000L
@@ -1264,8 +1267,7 @@ object ScreenReplay : ScreenReplayCore() {
 			?: (liveScreen as? DisconnectedScreen)
 		val transferring = (level == null && exportHasObservedLevel && exportSawUnloadedLevel) ||
 			now < exportLoadingUntilNanos
-		val capturedVanillaLoadingScreen = loadingScreen?.javaClass?.simpleName in
-			setOf("ReceivingLevelScreen", "DownloadingTerrainScreen")
+		val capturedVanillaLoadingScreen = isReceivingLevelScreen(loadingScreen)
 		if (exportTransitionScreen === loadingScreen && liveScreen !== loadingScreen &&
 			((capturedVanillaLoadingScreen && Keyframe.loaded &&
 				now >= exportLoadingUntilNanos) ||
