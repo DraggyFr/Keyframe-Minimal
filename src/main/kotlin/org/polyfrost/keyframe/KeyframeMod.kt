@@ -8,6 +8,7 @@ import org.polyfrost.keyframe.playback.Keyframe
 import org.polyfrost.keyframe.recording.Highlights
 import org.polyfrost.keyframe.recording.Recorder
 import org.polyfrost.keyframe.recording.RecordingHud
+import org.polyfrost.keyframe.recording.ShadowReplay
 import org.polyfrost.keyframe.recording.Thumbnails
 //? if >=1.21.1 {
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
@@ -49,11 +50,52 @@ object KeyframeMod : ClientModInitializer {
 		ClientTickEvents.START_CLIENT_TICK.register {
 			Recorder.ensureMenuRecording()
 		}
-		ClientTickEvents.END_CLIENT_TICK.register {
+		ClientTickEvents.END_CLIENT_TICK.register { client ->
 			Editor.tick()
 			EditorExport.tick()
+			val activeScreen = client.gui.screen()
+			if (activeScreen != null && activeScreen.javaClass.simpleName in setOf("JoinMultiplayerScreen", "MultiplayerScreen")) {
+				Screens.getButtons(activeScreen).filterIsInstance<Button>()
+					.firstOrNull { it.getMessage().getString().startsWith("Shadow Replay:") }
+					?.setMessage(Component.literal(ShadowReplay.statusLabel()))
+			}
 		}
 		ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
+			if (screen.javaClass.simpleName in setOf("JoinMultiplayerScreen", "MultiplayerScreen")) {
+				val widgets = Screens.getButtons(screen)
+				val label = ShadowReplay.statusLabel()
+				val font = Minecraft.getInstance().font
+				val buttonWidth = listOf("Shadow Replay: ON", "Shadow Replay: OFF", "Shadow Replay: PAUSED")
+					.maxOf { font.width(it) } + 16
+				val buttonHeight = (widgets.filterIsInstance<Button>().firstOrNull { it.visible }?.height ?: 20)
+					.coerceAtMost(screen.height.coerceAtLeast(1))
+				val safeWidth = buttonWidth.coerceAtMost((screen.width - 8).coerceAtLeast(1))
+				val right = (screen.width - safeWidth - 4).coerceAtLeast(0)
+				val bottom = (screen.height - buttonHeight - 4).coerceAtLeast(0)
+				var position: Pair<Int, Int>? = null
+				var candidateY = bottom
+				while (candidateY >= 4 && position == null) {
+					var candidateX = right
+					while (candidateX >= 4 && position == null) {
+						val overlaps = widgets.any { other ->
+							other.visible &&
+								candidateX < other.x + other.width + 4 &&
+								candidateX + safeWidth + 4 > other.x &&
+								candidateY < other.y + other.height + 4 &&
+								candidateY + buttonHeight + 4 > other.y
+						}
+						if (!overlaps) position = candidateX to candidateY
+						candidateX -= safeWidth + 4
+					}
+					candidateY -= buttonHeight + 4
+				}
+				val (buttonX, buttonY) = position ?: (right to bottom)
+				widgets.add(Button.builder(Component.literal(label)) {
+					ShadowReplay.setEnabled(!KeyframeConfig.shadowReplay)
+				}.bounds(buttonX, buttonY, safeWidth, buttonHeight)
+					.tooltip(Tooltip.create(Component.literal("Toggle Shadow Replay only; full recording is unchanged.")))
+					.build())
+			}
 			if (screen is PauseScreen && screen.showsPauseMenu() && (Recorder.writing || Keyframe.active)) {
 				val widgets = Screens.getButtons(screen)
 				val menu = widgets.filter { it !is AbstractStringWidget }

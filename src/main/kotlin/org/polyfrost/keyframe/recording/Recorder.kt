@@ -56,7 +56,15 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.zip.Deflater
 
-private const val WORLD_TICKS = 6000
+internal const val WORLD_TICKS = 6000
+
+internal fun worldSnapshotDue(
+	connectionAttached: Boolean,
+	capturePending: Boolean,
+	hasWorldSnapshot: Boolean,
+	tick: Int,
+	lastWorldTick: Int,
+): Boolean = connectionAttached && !capturePending && (!hasWorldSnapshot || tick - lastWorldTick >= WORLD_TICKS)
 
 object Recorder {
 	private val LOGGER = LoggerFactory.getLogger(KeyframeMod.MOD_ID)
@@ -78,12 +86,16 @@ object Recorder {
 	private var writer: ReplayWriter? = null
 
 	@Volatile
+	private var worldGeneration = 0
+
+	@Volatile
 	var currentTick = 0
 		private set
 
 	@Volatile
 	private var pendingClips = emptyList<Clip>()
 
+	@Volatile
 	private var connection: Connection? = null
 	private var path: Path? = null
 	private var protocol = 0
@@ -136,7 +148,11 @@ object Recorder {
 		if (!KeyframeConfig.enabled) return
 		this.connection?.let(::close)
 		if (writer != null) {
+			resetWorldSession()
 			this.connection = connection
+			Puppet.resetSampling()
+			screenStates.reset()
+			Channels.resetWritten()
 			return
 		}
 		openNew(connection, profile, server)
@@ -177,6 +193,7 @@ object Recorder {
 			val path = directory.resolve("${FILE_STAMP.format(LocalDateTime.now())}.${ReplayFile.EXTENSION}")
 			val writer = ReplayWriter(path, header, compressionLevel = Deflater.BEST_SPEED)
 			this.path = path
+			worldGeneration++
 			this.connection = connection
 			protocol = header.protocol
 			currentTick = 0
@@ -242,25 +259,30 @@ object Recorder {
 	}
 
 	private fun reserveWorld(writer: ReplayWriter) {
+		val generation = worldGeneration
 		val latest = synchronized(recordedLatest) { LinkedHashMap(recordedLatest) }
 		// The tick of the slot, not of the later capture, which would push the records behind the slot to a later tick.
 		val tick = currentTick
 		val slot = writer.reserve()
 		pendingWorld = slot
-		slot.whenComplete { _, _ -> pendingWorld = null }
+		slot.whenComplete { _, _ -> if (pendingWorld === slot) pendingWorld = null }
 		// finish() may have looked for a pending slot before this one was set, and would then wait for a capture it blocks.
 		if (this.writer !== writer) slot.complete(null)
 		val capture = Runnable {
-			val pack = try {
-				captureWorld(latest, tick)
-			} catch (e: Exception) {
+			if (this.writer !== writer || generation != worldGeneration) {
+				slot.complete(null)
+			} else {
+				val pack = try {
+					captureWorld(latest, tick, writer, generation)
+				} catch (e: Exception) {
 				LOGGER.warn("Could not record a world snapshot", e)
 				null
 			}
-			if (pack == null) slot.complete(null)
-			else CompletableFuture.supplyAsync { pack() }.whenComplete { record, e ->
-				e?.let { LOGGER.warn("Could not record a world snapshot", it) }
-				slot.complete(record)
+				if (pack == null) slot.complete(null)
+				else CompletableFuture.supplyAsync { pack() }.whenComplete { record, e ->
+					e?.let { LOGGER.warn("Could not record a world snapshot", it) }
+					slot.complete(record)
+				}
 			}
 		}
 		//? if >=1.21.11 {
@@ -269,9 +291,14 @@ object Recorder {
 		Minecraft.getInstance().execute(capture)
 	}
 
-	private fun captureWorld(latest: Map<Int, ByteArray>, tick: Int): (() -> ReplayRecord?)? {
+	private fun captureWorld(
+		latest: Map<Int, ByteArray>,
+		tick: Int,
+		writer: ReplayWriter,
+		generation: Int,
+	): (() -> ReplayRecord?)? {
 		// The game drops queued packets once the connection closes, so the world may lack some that are already written.
-		if (writer == null || connection?.isConnected != true) return null
+		if (this.writer !== writer || generation != worldGeneration || connection?.isConnected != true) return null
 		val key = Keyframe.worldKey() ?: return null
 		val pack = Keyframe.captureLive(lastWorld) ?: return null
 		val transition = lastTransition
@@ -282,8 +309,11 @@ object Recorder {
 		writeSnapshot()
 		return {
 			val world = pack()
-			lastWorld = world
-			Keyframe.encodeWorld(world)?.let { ReplayRecord(ReplayFile.WORLD, tick, WorldRecord(key, latest, transition, chat, it).encode()) }
+			if (this.writer !== writer || generation != worldGeneration) null
+			else {
+				lastWorld = world
+				Keyframe.encodeWorld(world)?.let { ReplayRecord(ReplayFile.WORLD, tick, WorldRecord(key, latest, transition, chat, it).encode()) }
+			}
 		}
 	}
 
@@ -293,9 +323,17 @@ object Recorder {
 		currentTick++
 		if (recording && !paused) recordedTicks++
 		if (pendingClips.isNotEmpty()) writeDueClips()
-		if (connection != null && pendingWorld == null && currentTick - lastWorldTick >= WORLD_TICKS) {
+		if (worldSnapshotDue(connection != null, pendingWorld != null, lastWorld != null, currentTick, lastWorldTick)) {
 			lastWorldTick = currentTick
 			worldDue = true
+		}
+		if (worldDue && !inBundle && connection != null &&
+			Minecraft.getInstance().level != null && Minecraft.getInstance().player != null
+		) {
+			writer?.let {
+				worldDue = false
+				reserveWorld(it)
+			}
 		}
 		writer?.let(::writeWindowSize)
 	}
@@ -465,24 +503,35 @@ object Recorder {
 	@Synchronized
 	fun close(connection: Connection) {
 		if (connection !== this.connection) return
-		if (recording && !KeyframeConfig.recordMainMenu && ShadowReplay.keepsClips) {
+		if (recording && !KeyframeConfig.recordMainMenu && KeyframeConfig.shadowReplay) {
 			marker(ReplayFile.MARKER_STOP)
 			hasRecording = true
 			recording = false
 			ExternalAudio.stop()
 			detach()
-		} else if ((recording && KeyframeConfig.recordMainMenu) || ShadowReplay.keepsClips) {
+		} else if ((recording && KeyframeConfig.recordMainMenu) || KeyframeConfig.shadowReplay) {
 			detach()
 		} else {
 			finish(wait = false)
 		}
 	}
 
+	private fun resetWorldSession() {
+		worldGeneration++
+		pendingWorld?.complete(null)
+		pendingWorld = null
+		worldDue = false
+		lastWorld = null
+		lastWorldTick = currentTick
+		lastTransition = null
+		inBundle = false
+		synchronized(recordedLatest) { recordedLatest.clear() }
+	}
+
 	private fun detach() {
 		writeHeldClips()
 		connection = null
-		worldDue = false
-		lastWorldTick = currentTick
+		resetWorldSession()
 		Puppet.resetSampling()
 		screenStates.reset()
 		Channels.resetWritten()
@@ -501,6 +550,7 @@ object Recorder {
 		paused = false
 		writeHeldClips()
 		ExternalAudio.stop()
+		resetWorldSession()
 		this.writer = null
 		this.connection = null
 		screenStates.reset()

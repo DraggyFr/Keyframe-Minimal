@@ -203,6 +203,10 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 			if (!it) Recorder.finish(wait = false)
 			false
 		}
+		addCallback<Boolean>("shadowReplay") {
+			ShadowReplay.onEnabledChanged(it)
+			false
+		}
 		addCallback<VideoEncoder>("encoder") {
 			if (colorFormat !in it.formats) setOption("colorFormat") { colorFormat = it.formats.first() }
 			if (container !in it.codec.containers) setOption("container") { container = it.codec.containers.first() }

@@ -8,9 +8,21 @@ import kotlin.io.path.deleteRecursively
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ShadowReplayTest {
 	private val dir = createTempDirectory("keyframe-clip-test")
+
+	@Test
+	fun firstWorldSnapshotIsImmediateButLaterSnapshotsKeepTheirExistingCadence() {
+		assertTrue(worldSnapshotDue(true, false, false, 5, 0))
+		assertFalse(worldSnapshotDue(false, false, false, 5, 0))
+		assertFalse(worldSnapshotDue(true, true, false, 5, 0))
+		assertFalse(worldSnapshotDue(true, false, true, 100, 0))
+		assertTrue(worldSnapshotDue(true, false, true, WORLD_TICKS, 0))
+		assertEquals(6000, WORLD_TICKS)
+	}
 
 	@AfterTest
 	@OptIn(ExperimentalPathApi::class)
@@ -95,6 +107,31 @@ class ShadowReplayTest {
 		)
 		assertEquals(100, records.first().tick)
 		assertEquals(101, records[1].tick)
+	}
+
+	@Test
+	fun clipFilesKeepTheExactRequestedDurationWhenTheWriterClampsItsMarkerTick() {
+		val requested = Clip(4800, 6000)
+		val header = ReplayHeader(775, "26.3", UUID(1, 2), "Alex", true, "Hypixel")
+		val source = dir.resolve("long-source.pbrm")
+		ReplayWriter(source, header).use { writer ->
+			writer.write(ReplayFile.SNAPSHOT, 100, byteArrayOf(1))
+			writer.write(ReplayFile.SESSION_BREAK, 1000, byteArrayOf())
+			writer.write(ReplayFile.SCREEN_TRANSITION, 1001, "DisconnectedScreen".toByteArray())
+			writer.write(ReplayFile.WORLD, 4000, byteArrayOf(40))
+			// Simulate another thread's newer event reaching the writer queue first.
+			writer.write(ReplayFile.EVENT, requested.end + 1, byteArrayOf(1))
+			writer.write(ReplayFile.CLIP, requested.end + 2, encodeClip(requested))
+		}
+		val boot = ClipBoot(BitSet(), BitSet(), BitSet(), BitSet(), BitSet()) { _, tick ->
+			listOf(ReplayRecord(ReplayFile.WORLD_STATE, tick, byteArrayOf(1)))
+		}
+		val clipFile = dir.resolve("long-source.clip.pbrm")
+		trimClips(source, clipFile, header.protocol, listOf(requested), requested.end, boot)
+		val info = scanRecording(clipFile, header.protocol).splitClips().single()
+		assertEquals(listOf(requested), info.importClips())
+		assertEquals(requested, info.importBakeRange())
+		assertEquals(1200, info.importClips().single().end - info.importClips().single().start)
 	}
 
 	@Test

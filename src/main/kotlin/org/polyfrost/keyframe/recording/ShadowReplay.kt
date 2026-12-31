@@ -16,6 +16,7 @@ import org.polyfrost.keyframe.compat.tick
 import org.polyfrost.keyframe.editor.TICKS_PER_SECOND
 import org.polyfrost.keyframe.export.MAX_PRE_ROLL_TICKS
 import org.polyfrost.keyframe.playback.packetId
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -105,6 +106,7 @@ private fun clipWindows(from: Path, protocol: Int, clips: List<Clip>, boot: Clip
 internal fun trimClips(from: Path, to: Path, protocol: Int, clips: List<Clip>, lastTick: Int, boot: ClipBoot) {
 	val windows = clipWindows(from, protocol, clips, boot)
 	val selectedClips = clips.toHashSet()
+	val writtenClips = HashSet<Clip>()
 	val temp = to.resolveSibling("${to.fileName}.tmp")
 	Files.deleteIfExists(temp)
 	ReplayReader(from, protocol).use { reader ->
@@ -123,7 +125,8 @@ internal fun trimClips(from: Path, to: Path, protocol: Int, clips: List<Clip>, l
 		while (true) {
 			val record = reader.next() ?: break
 			ordinal++
-			if (record.tick > lastTick) break
+			val requestedClipMarker = record.type == ReplayFile.CLIP && decodeClip(record.payload) in selectedClips
+			if (record.tick > lastTick && !requestedClipMarker) continue
 			while (index < windows.size && record.tick > windows[index].to) index++
 			val window = windows.getOrNull(index)
 			if (window != null && ordinal == window.from) {
@@ -171,13 +174,21 @@ internal fun trimClips(from: Path, to: Path, protocol: Int, clips: List<Clip>, l
 			}
 			if (record.type == ReplayFile.MARKER) continue
 			if (record.type == ReplayFile.CLIP) {
-				if (decodeClip(record.payload) in selectedClips) writer.write(record.type, record.tick, record.payload)
+				val clip = decodeClip(record.payload)
+				if (clip in selectedClips) {
+					writer.write(record.type, record.tick, record.payload)
+					writtenClips += clip
+				}
 				continue
 			}
 			if (window != null && ordinal >= window.from) writer.write(record.type, record.tick, record.payload)
 		}
 		writer.close()
 		writer.failure?.let { throw it }
+	}
+	if (!writtenClips.containsAll(selectedClips)) {
+		Files.deleteIfExists(temp)
+		throw IOException("The trimmed replay did not retain its requested clip boundary")
 	}
 	Files.move(temp, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
 }
@@ -193,6 +204,25 @@ object ShadowReplay {
 	internal var resumedAt = 0
 
 	val keepsClips: Boolean get() = KeyframeConfig.shadowReplay && !paused
+
+	fun setEnabled(enabled: Boolean) {
+		if (KeyframeConfig.shadowReplay == enabled) return
+		KeyframeConfig.shadowReplay = enabled
+		onEnabledChanged(enabled)
+		KeyframeConfig.save()
+	}
+
+	internal fun onEnabledChanged(enabled: Boolean) {
+		paused = false
+		resumedAt = Recorder.currentTick
+		if (enabled) Recorder.ensureMenuRecording() else Recorder.stopShadowReplay()
+	}
+
+	fun statusLabel(): String = when {
+		!KeyframeConfig.shadowReplay -> "Shadow Replay: OFF"
+		paused -> "Shadow Replay: PAUSED"
+		else -> "Shadow Replay: ON"
+	}
 
 	fun saveLast() = saveExact(KeyframeConfig.clipLength.coerceIn(5, 120))
 

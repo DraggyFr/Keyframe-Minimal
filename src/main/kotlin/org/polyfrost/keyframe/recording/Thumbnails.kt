@@ -33,6 +33,7 @@ import org.polyfrost.keyframe.compat.init
 //? if >=1.21.11 <26.2 {
 /*import org.polyfrost.keyframe.compat.map
 *///?}
+import org.polyfrost.keyframe.editor.Editor
 import org.polyfrost.keyframe.editor.TICKS_PER_SECOND
 import org.polyfrost.keyframe.export.Export
 import org.polyfrost.keyframe.playback.FreeCamera
@@ -191,7 +192,7 @@ object Thumbnails {
 		pending?.let(::collect)
 		val file = Recorder.file ?: return
 		val tick = Recorder.currentTick
-		if (!working || busy || Keyframe.active || Minecraft.getInstance().level == null) return
+		if (!working || busy || Keyframe.active || Editor.isOpen || Minecraft.getInstance().level == null) return
 		lastRecorded?.let { (lastFile, lastTick) -> if (lastFile == file && tick - lastTick in 0 until THUMBNAIL_TICKS) return }
 		if (!Export.ready()) return
 		lastRecorded = file to tick

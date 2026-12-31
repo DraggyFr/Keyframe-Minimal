@@ -1266,8 +1266,15 @@ object ScreenReplay : ScreenReplayCore() {
 			?: (exportTransitionScreen as? DisconnectedScreen)
 			?: (liveScreen as? DisconnectedScreen)
 		val transferring = (level == null && exportHasObservedLevel && exportSawUnloadedLevel) ||
-			now < exportLoadingUntilNanos
+			(now < exportLoadingUntilNanos && !Keyframe.loaded)
 		val capturedVanillaLoadingScreen = isReceivingLevelScreen(loadingScreen)
+		if (capturedVanillaLoadingScreen && Keyframe.loaded) {
+			if (exportTransitionScreen === loadingScreen) {
+				exportTransitionScreen = null
+				exportCapturedLoadingUntilNanos = 0L
+			}
+			loadingScreen = null
+		}
 		if (exportTransitionScreen === loadingScreen && liveScreen !== loadingScreen &&
 			((capturedVanillaLoadingScreen && Keyframe.loaded &&
 				now >= exportLoadingUntilNanos) ||
@@ -1309,13 +1316,24 @@ object ScreenReplay : ScreenReplayCore() {
 				-1,
 				deltaTracker.getGameTimeDeltaTicks(),
 			)
-			graphics.drawCenteredString(
-				mc.font,
-				Component.translatable("multiplayer.downloadingTerrain"),
-				graphics.guiWidth() / 2,
-				graphics.guiHeight() / 2,
-				0xFFFFFFFF.toInt(),
-			)
+			graphics.pose().pushMatrix()
+			try {
+				graphics.pose().translate(
+					graphics.guiWidth() / 2.0,
+					graphics.guiHeight() / 2.0,
+					0.0,
+				)
+				graphics.pose().scale(1.1f)
+				graphics.drawCenteredString(
+					mc.font,
+					Component.translatable("multiplayer.downloadingTerrain"),
+					0,
+					-mc.font.lineHeight / 2,
+					0xFFFFFFFF.toInt(),
+				)
+			} finally {
+				graphics.pose().popMatrix()
+			}
 		}
 		return true
 	}
