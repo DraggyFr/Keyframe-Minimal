@@ -72,8 +72,9 @@ dependencies {
         // The Minecraft-agnostic API is published separately from the PolyCompose mod jar.
         implementation("org.polyfrost:polycompose-core:${polyfrost.prop("deps.polycompose")}")
 
-        // Compile against MixinSquared's TargetHandler annotation used by the existing mixins.
-        compileOnly(annotationProcessor("com.github.bawnorton.mixinsquared:mixinsquared-common:0.3.7"))
+        // Make MixinSquared's TargetHandler available to javac and its annotation-processing path.
+        compileOnly("com.github.bawnorton.mixinsquared:mixinsquared-common:0.3.7")
+        annotationProcessor("com.github.bawnorton.mixinsquared:mixinsquared-common:0.3.7")
     }
 
     if (isOrnithe) {
