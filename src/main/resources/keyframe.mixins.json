@@ -6,7 +6,9 @@
 	"compatibilityLevel": "${java}",
 	"client": [
 		"Mixin_GameMenuScreen_Recording",
-		"Mixin_GuiGraphics_GrappleCooldown_Recording"
+		"Mixin_GuiGraphics_GrappleCooldown_Recording",
+		"Mixin_GrappleUsesTooltip_Recording",
+		"Mixin_CooldownIndicator_Recording"
 	],
 	"injectors": {
 		"defaultRequire": 1
