@@ -390,7 +390,18 @@ internal fun construct(type: Class<*>, context: List<Any>, placeholder: (Class<*
 	return null
 }
 
+private val REPLAY_MENU_SCREEN_NAMES = setOf(
+	"TitleScreen", "SelectWorldScreen", "JoinMultiplayerScreen", "MultiplayerScreen",
+	"AddServerScreen", "DirectJoinServerScreen", "EditServerScreen", "ManageServerScreen",
+)
+
+internal fun isReplayMenuScreen(name: String?): Boolean =
+	name?.substringAfterLast('.')?.let(REPLAY_MENU_SCREEN_NAMES::contains) == true
+
 abstract class ScreenReplayCore {
+	internal val isMenuReplay: Boolean
+		get() = isReplayMenuScreen(pending ?: recorded)
+
 	protected val logger = LoggerFactory.getLogger(KeyframeMod.MOD_ID)
 
 	protected fun usesDetachedReplayScreen(): Boolean = Keyframe.previewing || Keyframe.exporting
