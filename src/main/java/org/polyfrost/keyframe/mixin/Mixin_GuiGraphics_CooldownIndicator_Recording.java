@@ -7,6 +7,7 @@ import net.minecraft.world.item.ItemStack;
 import org.polyfrost.keyframe.export.Export;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -38,6 +39,7 @@ abstract class Mixin_GuiGraphics_CooldownIndicator_Recording {
         if (keyframe$isReplayRender()) ci.cancel();
     }
 
+    @Unique
     private boolean keyframe$isReplayRender() {
         return Keyframe.INSTANCE.getPreviewing()
             || Keyframe.INSTANCE.getExporting()
