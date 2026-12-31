@@ -75,6 +75,13 @@ class RecordingInfo(
 	}
 }
 
+
+internal fun RecordingInfo.importClips(): List<Clip> =
+	clip?.let(::listOf) ?: clips.ifEmpty { listOf(Clip(firstTick, lastTick)) }
+
+internal fun RecordingInfo.importBakeRange(): Clip =
+	clip ?: if (isClipFile) clips.singleOrNull() ?: Clip(firstTick, lastTick) else Clip(firstTick, lastTick)
+
 internal fun clipTitle(highlights: List<Highlight>): String? {
 	val counts = highlights.groupingBy { it.description }.eachCount()
 	if (counts.isEmpty()) return null

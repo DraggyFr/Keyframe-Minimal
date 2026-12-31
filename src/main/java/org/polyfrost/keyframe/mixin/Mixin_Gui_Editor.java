@@ -21,6 +21,7 @@ import org.polyfrost.keyframe.export.Export;
 import org.polyfrost.keyframe.editor.Editor;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.polyfrost.keyframe.playback.ScreenReplay;
+import org.polyfrost.keyframe.recording.Recorder;
 import org.polyfrost.keyframe.export.PreviewFrame;
 import org.polyfrost.keyframe.editor.TitleOverlay;
 import org.spongepowered.asm.mixin.Mixin;
@@ -67,6 +68,7 @@ abstract class Mixin_Gui_Editor {
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;render(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/DeltaTracker;)V")
 	)
 	private void keyframe$fitHud(Gui gui, GuiGraphics graphics, DeltaTracker deltaTracker, Operation<Void> original) {
+		Recorder.INSTANCE.writeCursor(deltaTracker);
 		Runnable render = () -> {
 			if (!Editor.INSTANCE.getPreloading() && Export.renderHud() && !ScreenReplay.INSTANCE.suppressLiveHud()) {
 				if (ScreenReplay.INSTANCE.suppressChatHud()) {

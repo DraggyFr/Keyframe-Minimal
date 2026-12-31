@@ -686,7 +686,8 @@ object Editor {
 		val info = cachedScan(file) ?: scanRecording(file, protocol())
 		pendingFile = null
 		try {
-			Keyframe.start(file, range = Clip(pendingTick, info.lastTick), preview = true, entries = info.entries, worlds = info.worlds)
+			val clipEnd = clips.getOrNull(playingIndex)?.end ?: info.lastTick
+			Keyframe.start(file, range = Clip(pendingTick, clipEnd), preview = true, entries = info.entries, worlds = info.worlds)
 			previewFile = file
 		} catch (e: Exception) {
 			LOGGER.error("Could not load {}", file, e)
@@ -866,7 +867,14 @@ object Editor {
 			preloadProgress = 0f
 			preloadStatus = "Decoding replay data"
 			preloadingClips = before
-			preloadInfos = infos.distinctBy { it.path }
+			preloadInfos = infos.groupBy { it.path }.values.map { sameFile ->
+				val first = sameFile.first()
+					val ranges = sameFile.map(RecordingInfo::importBakeRange)
+					first.withClips(
+						first.clips,
+						Clip(ranges.minOf { it.start }, ranges.maxOf { it.end }),
+					)
+				}
 			preloadDecodeComplete = false
 			preloadBakeIndex = 0
 			preloadBakingFile = null
@@ -877,7 +885,7 @@ object Editor {
 			ReplayCheckpointCache.clear()
 		}
 		preloadPendingClips = if (addClips) infos.flatMap { info ->
-			info.clips.ifEmpty { listOf(Clip(info.firstTick, info.lastTick)) }.map { TimelineClip(info.fileName, it.start, it.end) }
+			info.importClips().map { TimelineClip(info.fileName, it.start, it.end) }
 		} else emptyList()
 		if (files.isNotEmpty()) {
 			val client = Minecraft.getInstance()
@@ -1112,7 +1120,7 @@ object Editor {
 		try {
 			Keyframe.start(
 				info.path,
-				range = Clip(info.firstTick, info.lastTick),
+				range = info.clip ?: Clip(info.firstTick, info.lastTick),
 				preview = true,
 				entries = info.entries,
 				worlds = info.worlds,

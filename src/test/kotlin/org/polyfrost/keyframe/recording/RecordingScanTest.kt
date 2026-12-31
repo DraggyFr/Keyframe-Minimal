@@ -8,6 +8,29 @@ import kotlin.test.assertEquals
 
 class RecordingScanTest {
 	@Test
+	fun selectedClipImportUsesOnlyTheSelectedRange() {
+		val source = RecordingInfo(
+			createTempDirectory("recording").resolve("source.pbrm"),
+			listOf(Clip(100, 200), Clip(300, 400)),
+			0, 500, FloatArray(0), emptyList(), emptyList(), true,
+			clip = Clip(300, 400),
+		)
+		assertEquals(listOf(Clip(300, 400)), source.importClips())
+		assertEquals(Clip(300, 400), source.importBakeRange())
+	}
+
+	@Test
+	fun separateClipFileBakeUsesTheClipMarkerInsteadOfItsBootstrapHistory() {
+		val clipFile = RecordingInfo(
+			createTempDirectory("clip-file").resolve("test.clip.pbrm"),
+			listOf(Clip(1000, 1120)),
+			0, 1140, FloatArray(0), emptyList(), emptyList(), true,
+		)
+		assertEquals(listOf(Clip(1000, 1120)), clipFile.importClips())
+		assertEquals(Clip(1000, 1120), clipFile.importBakeRange())
+	}
+
+	@Test
 	fun oneClipRecordingWithoutSelectedClipStillDeduplicatesItsClipContainer() {
 		val directory = createTempDirectory("keyframe-recording-scan")
 		try {
