@@ -670,6 +670,7 @@ object ScreenReplay : ScreenReplayCore() {
 	private var renderTailCursorScreen: Screen? = null
 	private var renderTailCursor: CursorSample? = null
 	private var exportTransitionScreen: Screen? = null
+	private val exportLoadingBackgroundScreen = object : Screen(Component.empty()) {}
 	private var exportObservedLevel: Any? = null
 	private var exportHasObservedLevel = false
 	private var exportSawUnloadedLevel = false
@@ -1264,6 +1265,19 @@ object ScreenReplay : ScreenReplayCore() {
 				deltaTracker.getGameTimeDeltaTicks(),
 			)
 		} else {
+			// Use Minecraft's own menu background (panorama + standard darkening)
+			// when a transfer starts before its LevelLoadingScreen is available.
+			if (exportLoadingBackgroundScreen.width != graphics.guiWidth() ||
+				exportLoadingBackgroundScreen.height != graphics.guiHeight()
+			) {
+				exportLoadingBackgroundScreen.init(mc, graphics.guiWidth(), graphics.guiHeight())
+			}
+			exportLoadingBackgroundScreen.renderBackground(
+				graphics,
+				-1,
+				-1,
+				deltaTracker.getGameTimeDeltaTicks(),
+			)
 			graphics.drawCenteredString(
 				mc.font,
 				Component.translatable("multiplayer.downloadingTerrain"),
