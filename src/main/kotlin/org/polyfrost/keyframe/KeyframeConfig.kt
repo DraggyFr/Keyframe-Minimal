@@ -215,15 +215,20 @@ object KeyframeConfig : Config("keyframe-standalone.json", "assets/keyframe/icon
 		addCallback<Boolean>("autoEncoder") { pickEncoder(auto = it); false }
 		addCallback<Container>("container") { pickEncoder(container = it); false }
 		addCallback<ColorFormat>("colorFormat") { pickEncoder(colorFormat = it); false }
+		//? if <1.21.4
 		addCallback<SizeTarget>("sizeTarget") { pickEncoder(sizeTarget = it); false }
+		//?}
 		addCallback<Int>("maxFileSizeMb") { pickEncoder(); false }
 		listOf(
-			"width", "height", "fps", "keyframeInterval", "autoEncoder", "encoder", "quality", "colorFormat", "container", "sizeTarget",
+			"width", "height", "fps", "keyframeInterval", "autoEncoder", "encoder", "quality", "colorFormat", "container",
 			"motionBlur", "blurSamples", "shutterAngle", "outputFolder", "maxFileSizeMb", "audio", "hud", "hand", "normalizeGuiScale",
 			"extraArgs", "ffmpegPath",
 			"freeCameraCollision",
 			"acceptHighlightKey", "declineHighlightKey", "afterHighlight", "clipCombos", "comboHits", "clipKills", "clipBeds",
 		).forEach { hideIf(it) { true } }
+		//? if <1.21.4
+		hideIf("sizeTarget") { true }
+		//?}
 	}
 
 	@OptIn(ExperimentalOneConfigUiApi::class)
