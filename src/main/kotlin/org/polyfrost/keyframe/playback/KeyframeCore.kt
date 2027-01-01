@@ -9,6 +9,9 @@ import net.minecraft.client.player.LocalPlayer
 //? if >=1.21.1 {
 import net.minecraft.network.chat.Component
 import net.minecraft.client.gui.screens.LevelLoadingScreen
+//? if >=1.21.4 <1.21.11 {
+import net.minecraft.client.gui.screens.ReceivingLevelScreen
+//?}
 //?}
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.TitleScreen
@@ -645,8 +648,16 @@ abstract class KeyframeCore {
 	val mutesChatEvents: Boolean
 		get() = session?.let { it.export == null } == true
 
+	private fun isLoadingScreen(screen: Screen?): Boolean {
+		if (screen is LevelLoadingScreen) return true
+		//? if >=1.21.4 <1.21.11 {
+		if (screen is ReceivingLevelScreen) return true
+		//?}
+		return false
+	}
+
 	val loaded: Boolean
-		get() = Minecraft.getInstance().let { it.level != null && it.gui.screen() !is LevelLoadingScreen } && levelReady
+		get() = Minecraft.getInstance().let { it.level != null && !isLoadingScreen(it.gui.screen()) } && levelReady
 
 	val inMenu: Boolean
 		get() = Minecraft.getInstance().level == null && (session?.worldChanged == true || ScreenReplay.isMenuReplay)
