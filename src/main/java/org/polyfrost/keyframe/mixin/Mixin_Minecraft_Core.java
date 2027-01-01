@@ -43,7 +43,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //? if >=1.21.4 {
-import net.minecraft.client.GameLoadCookie;
+import net.minecraft.client.Minecraft.GameLoadCookie;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.concurrent.CompletableFuture;
 //?}
@@ -79,7 +79,7 @@ abstract class Mixin_Minecraft_Core {
 
 	//? if >=1.21.4 {
 	@Inject(
-		method = "reloadResourcePacks(ZLnet/minecraft/client/GameLoadCookie;)Ljava/util/concurrent/CompletableFuture;",
+		method = "reloadResourcePacks(ZLnet/minecraft/client/Minecraft$GameLoadCookie;)Ljava/util/concurrent/CompletableFuture;",
 		at = @At("RETURN")
 	)
 	private void keyframe$captureInitialReload(
