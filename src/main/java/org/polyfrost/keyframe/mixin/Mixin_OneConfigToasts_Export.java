@@ -12,6 +12,6 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class Mixin_OneConfigToasts_Export {
 	@ModifyReturnValue(method = "getVisible", at = @At("RETURN"), require = 0)
 	private boolean keyframe$hideToasts(boolean visible) {
-		return !KeyframeMod.isStartupReady() || (visible && !Export.getActive());
+		return KeyframeMod.isStartupReady() ? (visible && !Export.getActive()) : visible;
 	}
 }
