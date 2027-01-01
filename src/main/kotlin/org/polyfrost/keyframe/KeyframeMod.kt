@@ -10,6 +10,7 @@ import org.polyfrost.keyframe.recording.Recorder
 import org.polyfrost.keyframe.recording.RecordingHud
 import org.polyfrost.keyframe.recording.ShadowReplay
 import org.polyfrost.keyframe.recording.Thumbnails
+import org.slf4j.LoggerFactory
 //? if >=1.21.1 {
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
@@ -19,6 +20,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.network.chat.Component
 //? if <26.2 {
 import org.polyfrost.keyframe.compat.toggle
@@ -34,7 +36,10 @@ import org.polyfrost.keyframe.compat.setScreen
 
 object KeyframeMod : ClientModInitializer {
 	const val MOD_ID: String = "keyframe"
+	private val LOGGER = LoggerFactory.getLogger(MOD_ID)
 	//? if >=1.21.4 {
+	private var titleScreenSeen = false
+	private var startMenuRecordingNextTick = false
 	private var startupReady = false
 	//?} else {
 	private var startupReady = true
@@ -69,10 +74,26 @@ object KeyframeMod : ClientModInitializer {
 			// Do not require pendingReload to remain non-null: Minecraft may clear that future
 			// after completion, which would otherwise leave Keyframe disabled forever.
 			//? if >=1.21.4 <1.21.11 {
-			if (!startupReady && client.isGameLoadFinished()) {
-				KeyframeConfig.preload()
-				RecordingHud.register(KeyframeConfig.id) { Recorder.recording && !Recorder.paused }
-				startupReady = true
+			// Do not initialize OneConfig or start the menu recorder on the same
+			// tick that Minecraft finishes loading. Let the title screen render once
+			// with vanilla UI first, then bring Keyframe online on the following tick.
+			if (!startupReady && client.isGameLoadFinished() && client.gui.screen() is TitleScreen) {
+				if (!titleScreenSeen) {
+					titleScreenSeen = true
+					LOGGER.info("Title screen rendered; deferring Keyframe initialization by one client tick")
+				} else {
+					LOGGER.info("Initializing Keyframe config after the first title-screen frame")
+					KeyframeConfig.preload()
+					LOGGER.info("Keyframe config initialized; registering recording HUD")
+					RecordingHud.register(KeyframeConfig.id) { Recorder.recording && !Recorder.paused }
+					startupReady = true
+					startMenuRecordingNextTick = true
+					LOGGER.info("Keyframe startup ready")
+				}
+			}
+			if (startupReady) {
+				if (startMenuRecordingNextTick) startMenuRecordingNextTick = false
+				else Recorder.ensureMenuRecording()
 			}
 			//?} else {
 			if (!startupReady && client.overlay == null) {
@@ -80,8 +101,8 @@ object KeyframeMod : ClientModInitializer {
 				RecordingHud.register(KeyframeConfig.id) { Recorder.recording && !Recorder.paused }
 				startupReady = true
 			}
-			//?}
 			if (startupReady) Recorder.ensureMenuRecording()
+			//?}
 			//?} else {
 			Recorder.ensureMenuRecording()
 			//?}
