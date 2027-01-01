@@ -1,0 +1,1 @@
+Temporary CI trigger for final Keyframe 1.21.4 loading/lighting snapshot guards. Not included in the mod; do not merge.
