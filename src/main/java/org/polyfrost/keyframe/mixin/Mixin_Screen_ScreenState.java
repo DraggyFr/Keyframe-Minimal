@@ -3,6 +3,7 @@ package org.polyfrost.keyframe.mixin;
 //? if >=1.21.1 && <1.21.11 {
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.playback.ScreenReplay;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -13,11 +14,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class Mixin_Screen_ScreenState {
 	@Inject(method = "renderBackground(Lnet/minecraft/client/gui/GuiGraphics;IIF)V", at = @At("HEAD"), cancellable = true)
 	private void keyframe$removeReplayContainerDim(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
-		if (ScreenReplay.INSTANCE.suppressContainerBackground((Screen) (Object) this)) ci.cancel();
+		if (KeyframeMod.isStartupReady() && ScreenReplay.INSTANCE.suppressContainerBackground((Screen) (Object) this)) ci.cancel();
 	}
 
 	@Inject(method = "renderWithTooltip(Lnet/minecraft/client/gui/GuiGraphics;IIF)V", at = @At("TAIL"))
 	private void keyframe$renderCursorAtScreenTail(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+		if (!KeyframeMod.isStartupReady()) return;
 		ScreenReplay.INSTANCE.drawCursorAtRenderTail((Screen) (Object) this, graphics);
 	}
 }
