@@ -13,6 +13,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.camera.ViewCapture;
 import org.polyfrost.keyframe.editor.CameraPose;
 import org.polyfrost.keyframe.playback.FreeCamera;
@@ -92,7 +93,7 @@ abstract class Mixin_Camera_Puppet {
 	*///?} else
 	@ModifyExpressionValue(method = "setup", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewYRot(F)F"))
 	private float keyframe$playYaw(float yaw) {
-		return ViewCapture.playYaw(yaw);
+		return KeyframeMod.isStartupReady() ? ViewCapture.playYaw(yaw) : yaw;
 	}
 
 	//? if >=26.1 {
@@ -100,7 +101,7 @@ abstract class Mixin_Camera_Puppet {
 	*///?} else
 	@ModifyExpressionValue(method = "setup", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewXRot(F)F"))
 	private float keyframe$playPitch(float pitch) {
-		return ViewCapture.playPitch(pitch);
+		return KeyframeMod.isStartupReady() ? ViewCapture.playPitch(pitch) : pitch;
 	}
 
 	// The following version-gated suppressions are for Camera fields shadowed by this Mixin at runtime.
@@ -155,11 +156,13 @@ abstract class Mixin_Camera_Puppet {
 	*///?} elif 1.21.4 {
 	@Inject(method = "setup", at = @At("HEAD"))
 	private void keyframe$applyCamera(CallbackInfo ci) {
+		if (!KeyframeMod.isStartupReady()) return;
 		Puppet.INSTANCE.applyCamera(Minecraft.getInstance().getDeltaTracker());
 	}
 
 	@Inject(method = "setup", at = @At("TAIL"))
 	private void keyframe$writeCamera(CallbackInfo ci) {
+		if (!KeyframeMod.isStartupReady()) return;
 		float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		keyframe$moveFree(partialTick);
 		ViewCapture.capture((Camera) (Object) this, partialTick);
