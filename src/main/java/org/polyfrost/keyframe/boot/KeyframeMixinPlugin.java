@@ -22,6 +22,13 @@ public class KeyframeMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        // These legacy integrations target other mods' Mixin classes directly.
+        // Modern 1.21.4 integrations use the GuiGraphics + MixinSquared handlers below.
+        // Applying the legacy classes causes InvalidMixinException during client startup.
+        if (mixinClassName.endsWith("Mixin_CooldownIndicator_Recording")
+            || mixinClassName.endsWith("Mixin_GrappleUsesTooltip_Recording")) {
+            return false;
+        }
         if (mixinClassName.endsWith("_OverflowAnimations")) {
             return loaded("overflowanimations") && loaded("mixinsquared");
         }
