@@ -19,6 +19,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.toasts.ToastManager;
 //?} else
 import net.minecraft.client.gui.components.toasts.ToastComponent;
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.export.Export;
 import org.polyfrost.keyframe.editor.Editor;
 import org.polyfrost.keyframe.playback.Keyframe;
@@ -70,6 +71,10 @@ abstract class Mixin_Gui_Editor {
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;render(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/DeltaTracker;)V")
 	)
 	private void keyframe$fitHud(Gui gui, GuiGraphics graphics, DeltaTracker deltaTracker, Operation<Void> original) {
+		if (!KeyframeMod.isStartupReady()) {
+			original.call(gui, graphics, deltaTracker);
+			return;
+		}
 		Recorder.INSTANCE.writeCursor(deltaTracker);
 		Runnable render = () -> {
 			if (!Editor.INSTANCE.getPreloading() && Export.renderHud() && !ScreenReplay.INSTANCE.suppressLiveHud()) {
@@ -123,6 +128,10 @@ abstract class Mixin_Gui_Editor {
 	)
 	private void keyframe$fitToasts(ToastComponent toasts, GuiGraphics graphics, Operation<Void> original) {
 	//?}
+		if (!KeyframeMod.isStartupReady()) {
+			original.call(toasts, graphics);
+			return;
+		}
 		if (Editor.INSTANCE.getPreloading()) return;
 		if (ScreenReplay.INSTANCE.getExtractedPreviewToasts()) {
 			ScreenReplay.INSTANCE.setExtractedPreviewToasts(false);
@@ -145,6 +154,7 @@ abstract class Mixin_Gui_Editor {
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel(Lnet/minecraft/client/DeltaTracker;)V", shift = At.Shift.AFTER)
 	)
 	private void keyframe$captureRecordingThumbnail(CallbackInfo ci) {
+		if (!KeyframeMod.isStartupReady()) return;
 		PreviewTexture.captureRecording();
 		PreviewTexture.capture();
 	}
