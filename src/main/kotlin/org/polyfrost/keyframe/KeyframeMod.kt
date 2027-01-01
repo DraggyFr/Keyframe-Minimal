@@ -38,9 +38,22 @@ object KeyframeMod : ClientModInitializer {
 	const val MOD_ID: String = "keyframe"
 	private val LOGGER = LoggerFactory.getLogger(MOD_ID)
 	//? if >=1.21.4 {
-	private var titleScreenSeen = false
+	private var initialReloadObserved = false
+	private var initialReloadCompleted = false
+	private var initialReloadFailed = false
+	private var initialReloadStartedAt = 0L
+	private var initialReloadFailureLogged = false
+	private var titleScreenCreated = false
+	private var titleScreenRenderedAfterReload = false
+	private var lastLoggedLoadFinished: Boolean? = null
+	private var lastLoggedReloadState: String? = null
+	private var lastLoggedScreen: String? = null
 	private var startMenuRecordingNextTick = false
 	private var startupReady = false
+	private var configInitialized = false
+	private var recordingHudRegistered = false
+	private var menuRecordingStarted = false
+	private var menuRecordingAttemptLogged = false
 	//?} else {
 	private var startupReady = true
 	//?}
@@ -48,10 +61,73 @@ object KeyframeMod : ClientModInitializer {
 	@JvmStatic
 	fun isStartupReady(): Boolean = startupReady
 
+	//? if >=1.21.4 {
+	@JvmStatic
+	fun observeStartupState(client: Minecraft, pendingReload: java.util.concurrent.CompletableFuture<Void>?) {
+		if (startupReady) return
+
+		when {
+			pendingReload != null -> {
+				initialReloadObserved = true
+				if (!pendingReload.isDone && initialReloadStartedAt == 0L) {
+					initialReloadStartedAt = System.nanoTime()
+					LOGGER.info("Minecraft initial resource reload started")
+				}
+				if (pendingReload.isDone && !pendingReload.isCompletedExceptionally && !pendingReload.isCancelled) {
+					markInitialReloadComplete()
+				} else if ((pendingReload.isCompletedExceptionally || pendingReload.isCancelled) && !initialReloadFailureLogged) {
+					initialReloadFailed = true
+					initialReloadFailureLogged = true
+					LOGGER.error("Minecraft initial resource reload completed exceptionally or was cancelled")
+				}
+			}
+			initialReloadObserved && !initialReloadFailed && !initialReloadCompleted -> markInitialReloadComplete()
+		}
+
+		val screenName = client.gui.screen()?.javaClass?.simpleName ?: "none"
+		val reloadState = when {
+			pendingReload == null -> "none"
+			pendingReload.isDone -> if (pendingReload.isCompletedExceptionally || pendingReload.isCancelled) "failed" else "complete"
+			else -> "active"
+		}
+		val loadFinished = client.isGameLoadFinished()
+		if (loadFinished != lastLoggedLoadFinished || reloadState != lastLoggedReloadState || screenName != lastLoggedScreen) {
+			LOGGER.info(
+				"Minecraft startup state: loadFinished={}, reload={}, screen={}, titleCreated={}, titleRenderedAfterReload={}",
+				loadFinished, reloadState, screenName, titleScreenCreated, titleScreenRenderedAfterReload,
+			)
+			lastLoggedLoadFinished = loadFinished
+			lastLoggedReloadState = reloadState
+			lastLoggedScreen = screenName
+		}
+	}
+
+	private fun markInitialReloadComplete() {
+		if (initialReloadCompleted || initialReloadFailed) return
+		initialReloadCompleted = true
+		val elapsedMs = if (initialReloadStartedAt == 0L) 0L else (System.nanoTime() - initialReloadStartedAt) / 1_000_000
+		LOGGER.info("Minecraft initial resource reload completed in {} ms", elapsedMs)
+	}
+
+	@JvmStatic
+	fun onTitleScreenCreated() {
+		if (startupReady || titleScreenCreated) return
+		titleScreenCreated = true
+		LOGGER.info("Minecraft created the initial title screen")
+	}
+
+	@JvmStatic
+	fun onTitleScreenRendered() {
+		if (startupReady || !initialReloadCompleted || titleScreenRenderedAfterReload) return
+		titleScreenRenderedAfterReload = true
+		LOGGER.info("Minecraft rendered the title screen after its initial resource reload")
+	}
+	//?}
+
 	override fun onInitializeClient() {
 		//? if >=1.21.4 {
-		// OneConfig initializes HUD/font resources. Wait until Minecraft reports that
-		// its initial resource load is finished, even when RRLS hides the overlay.
+		// OneConfig initializes HUD/font resources. Wait for Minecraft's reload future
+		// and a post-reload title-screen render, independent of RRLS's overlay.
 		Channels.install()
 		Highlights.register()
 		//?} else {
@@ -69,31 +145,45 @@ object KeyframeMod : ClientModInitializer {
 		}
 		ClientTickEvents.START_CLIENT_TICK.register { client ->
 			//? if >=1.21.4 {
-			// RRLS clears the vanilla overlay while its resource reload continues in the background.
-			// isGameLoadFinished is Minecraft's authoritative initial-load completion flag.
-			// Do not require pendingReload to remain non-null: Minecraft may clear that future
-			// after completion, which would otherwise leave Keyframe disabled forever.
-			//? if >=1.21.4 <1.21.11 {
-			// Do not initialize OneConfig or start the menu recorder on the same
-			// tick that Minecraft finishes loading. Let the title screen render once
-			// with vanilla UI first, then bring Keyframe online on the following tick.
-			if (!startupReady && client.isGameLoadFinished() && client.gui.screen() is TitleScreen) {
-				if (!titleScreenSeen) {
-					titleScreenSeen = true
-					LOGGER.info("Title screen rendered; deferring Keyframe initialization by one client tick")
-				} else {
-					LOGGER.info("Initializing Keyframe config after the first title-screen frame")
+			if (!startupReady && client.isGameLoadFinished() && initialReloadCompleted &&
+				titleScreenRenderedAfterReload && client.gui.screen() is TitleScreen) {
+				val configStartedAt = System.nanoTime()
+				try {
 					KeyframeConfig.preload()
-					LOGGER.info("Keyframe config initialized; registering recording HUD")
-					RecordingHud.register(KeyframeConfig.id) { Recorder.recording && !Recorder.paused }
-					startupReady = true
-					startMenuRecordingNextTick = true
-					LOGGER.info("Keyframe startup ready")
+					configInitialized = true
+				} finally {
+					LOGGER.info("Keyframe config preload took {} ms (initialized={})",
+						(System.nanoTime() - configStartedAt) / 1_000_000, configInitialized)
 				}
+
+				val hudStartedAt = System.nanoTime()
+				try {
+					RecordingHud.register(KeyframeConfig.id) { Recorder.recording && !Recorder.paused }
+					recordingHudRegistered = true
+				} finally {
+					LOGGER.info("Keyframe recording HUD registration took {} ms (registered={})",
+						(System.nanoTime() - hudStartedAt) / 1_000_000, recordingHudRegistered)
+				}
+
+				startupReady = true
+				startMenuRecordingNextTick = true
+				LOGGER.info("Keyframe startup ready (config={}, recordingHud={})", configInitialized, recordingHudRegistered)
 			}
 			if (startupReady) {
 				if (startMenuRecordingNextTick) startMenuRecordingNextTick = false
-				else Recorder.ensureMenuRecording()
+				else {
+					val recordingStartedAt = if (menuRecordingAttemptLogged) 0L else System.nanoTime()
+					Recorder.ensureMenuRecording()
+					if (!menuRecordingAttemptLogged) {
+						menuRecordingAttemptLogged = true
+						LOGGER.info("Keyframe menu recording initialization took {} ms (started={})",
+							(System.nanoTime() - recordingStartedAt) / 1_000_000, Recorder.writing)
+					}
+					if (!menuRecordingStarted && Recorder.writing) {
+						menuRecordingStarted = true
+						LOGGER.info("Keyframe menu recording is active")
+					}
+				}
 			}
 			//?} else {
 			if (!startupReady && client.overlay == null) {
@@ -103,8 +193,6 @@ object KeyframeMod : ClientModInitializer {
 			}
 			if (startupReady) Recorder.ensureMenuRecording()
 			//?}
-			//?} else {
-			Recorder.ensureMenuRecording()
 			//?}
 		}
 		ClientTickEvents.END_CLIENT_TICK.register { client ->
@@ -120,6 +208,14 @@ object KeyframeMod : ClientModInitializer {
 			}
 		}
 		ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
+			//? if >=1.21.4 {
+			if (screen is TitleScreen) {
+				onTitleScreenCreated()
+				ScreenEvents.afterRender(screen).register { renderedScreen, _, _, _, _ ->
+					if (renderedScreen is TitleScreen) onTitleScreenRendered()
+				}
+			}
+			//?}
 			// RRLS can expose screens before Minecraft finishes its initial resource reload.
 			// Do not let a screen callback read KeyframeConfig before OneConfig is ready.
 			//? if >=1.21.4

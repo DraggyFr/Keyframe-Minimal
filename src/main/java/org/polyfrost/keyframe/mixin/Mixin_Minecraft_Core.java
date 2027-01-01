@@ -42,9 +42,19 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+//? if >=1.21.4 {
+import org.spongepowered.asm.mixin.Shadow;
+
+import java.util.concurrent.CompletableFuture;
+//?}
 
 @Mixin(Minecraft.class)
 abstract class Mixin_Minecraft_Core {
+	//? if >=1.21.4 {
+	@Shadow
+	private CompletableFuture<Void> pendingReload;
+	//?}
+
 	//? if 1.8.9 {
 	/*@Unique
 	private @Nullable Connection keyframe$leaving;
@@ -55,11 +65,14 @@ abstract class Mixin_Minecraft_Core {
 	*///?}
 	@Inject(method = "tick", at = @At("HEAD"))
 	private void keyframe$tick(CallbackInfo ci) {
+		Minecraft client = (Minecraft) (Object) this;
+		//? if >=1.21.4 {
+		KeyframeMod.observeStartupState(client, this.pendingReload);
+		//?}
 		if (!KeyframeMod.isStartupReady()) return;
 		//? if 1.8.9
 		//InputGate.flush();
 		Recorder.INSTANCE.tick();
-		Minecraft client = (Minecraft) (Object) this;
 		Keyframe.INSTANCE.pump(client.player != null, client.gameMode != null);
 	}
 
