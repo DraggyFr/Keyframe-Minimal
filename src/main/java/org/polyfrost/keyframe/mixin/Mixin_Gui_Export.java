@@ -12,6 +12,7 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.GameRenderer;
 //?}
 import net.minecraft.client.gui.GuiGraphics;
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.export.Export;
 import org.polyfrost.keyframe.editor.Editor;
 import org.polyfrost.keyframe.editor.EditorScreen;
@@ -53,7 +54,7 @@ public abstract class Mixin_Gui_Export {
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;pauseGame(Z)V")
 	)
 	private boolean keyframe$pauseGame(Minecraft minecraft, boolean suppressPauseMenu) {
-		return !Export.getActive() && !EditorExport.INSTANCE.overlayVisible();
+		return !KeyframeMod.isStartupReady() || (!Export.getActive() && !EditorExport.INSTANCE.overlayVisible());
 	}
 	//?}
 
@@ -68,6 +69,7 @@ public abstract class Mixin_Gui_Export {
 	/*private boolean keyframe$hideScreenInFreeCamera(Screen screen, GuiGraphics graphics) {
 	*///?} else
 	private boolean keyframe$hideScreenInFreeCamera(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+		if (!KeyframeMod.isStartupReady()) return true;
 		if (Editor.INSTANCE.getPreloading()) return screen instanceof EditorScreen;
 		// The editor is the export control surface while a replay is rendered
 		// with the free camera. Keep that one screen visible, but capture the
