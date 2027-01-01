@@ -10,6 +10,7 @@ import com.mojang.blaze3d.systems.GpuSurface;
 import com.mojang.blaze3d.textures.GpuTextureView;
 *///?} else
 import net.minecraft.client.Minecraft;
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.editor.EditorScreen;
 import org.polyfrost.keyframe.export.Export;
 import org.spongepowered.asm.mixin.Mixin;
@@ -21,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class Mixin_Minecraft_Export {
 	@Inject(method = "resizeDisplay()V", at = @At("HEAD"), cancellable = true)
 	private void keyframe$keepExportDisplaySize(CallbackInfo ci) {
-		if (Export.isExportRenderPassActive()) ci.cancel();
+		if (KeyframeMod.isStartupReady() && Export.isExportRenderPassActive()) ci.cancel();
 	}
 
 	@Inject(
@@ -34,6 +35,7 @@ public abstract class Mixin_Minecraft_Export {
 		at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/Window;updateDisplay()V", shift = At.Shift.BEFORE)
 	)
 	private void keyframe$readback(CallbackInfo ci) {
+		if (!KeyframeMod.isStartupReady()) return;
 		Export.endFrame();
 	}
 
@@ -42,7 +44,7 @@ public abstract class Mixin_Minecraft_Export {
 		at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;limitDisplayFPS(I)V")
 	)
 	private boolean keyframe$limitDisplayFps(int framerateLimit) {
-		return !Export.getActive() && !(Minecraft.getInstance().screen instanceof EditorScreen);
+		return !KeyframeMod.isStartupReady() || (!Export.getActive() && !(Minecraft.getInstance().screen instanceof EditorScreen));
 	}
 
 	//? if >=26.1 {
