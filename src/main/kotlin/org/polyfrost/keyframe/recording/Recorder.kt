@@ -324,7 +324,11 @@ object Recorder {
 
 	fun tick() {
 		if (writer == null) return
-		worldLoadedForCapture = connection != null && Keyframe.loaded
+		val level = Minecraft.getInstance().level
+		// captureLive() settles light by draining the entire queue in one client task.
+		// Let Minecraft process queued chunk lighting over normal frames first.
+		worldLoadedForCapture = connection != null && Keyframe.loaded &&
+			level != null && level.lightUpdateQueue.isEmpty() && !level.lightEngine.hasLightWork()
 		LocalEvents.pollLoops()
 		currentTick++
 		if (recording && !paused) recordedTicks++
