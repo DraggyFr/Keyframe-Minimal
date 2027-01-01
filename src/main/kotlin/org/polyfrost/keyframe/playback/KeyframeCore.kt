@@ -651,7 +651,12 @@ abstract class KeyframeCore {
 	private fun isLoadingScreen(screen: Screen?): Boolean {
 		if (screen is LevelLoadingScreen) return true
 		//? if >=1.21.4 <1.21.11 {
-		if (screen is ReceivingLevelScreen) return true
+		if (screen is ReceivingLevelScreen) {
+			if (session?.export != null && EditorExport.overlayVisible()) {
+				ScreenReplay.captureExportTransitionScreen(screen)
+			}
+			return true
+		}
 		//?}
 		return false
 	}
