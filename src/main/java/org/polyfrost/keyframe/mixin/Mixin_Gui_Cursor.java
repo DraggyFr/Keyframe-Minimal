@@ -11,6 +11,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.playback.CursorSample;
 import org.polyfrost.keyframe.editor.Editor;
 import org.polyfrost.keyframe.editor.EditorScreen;
@@ -46,6 +47,10 @@ abstract class Mixin_Gui_Cursor {
 	/*private void keyframe$replayCursor(Screen screen, GuiGraphics graphics, Operation<Void> original, @Local(argsOnly = true) DeltaTracker deltaTracker) {
 	*///?} else
 	private void keyframe$replayCursor(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float delta, Operation<Void> original, @Local(argsOnly = true) DeltaTracker deltaTracker) {
+		if (!KeyframeMod.isStartupReady()) {
+			original.call(screen, graphics, mouseX, mouseY, delta);
+			return;
+		}
 		Recorder.INSTANCE.writeCursor(deltaTracker);
 		CursorSample cursor = Editor.INSTANCE.getPreloading() || ScreenReplay.INSTANCE.previewsChat() ? null : ScreenReplay.INSTANCE.cursor(deltaTracker, graphics);
 		if ((cursor == null || Keyframe.INSTANCE.getExporting()) && !Editor.INSTANCE.getPreloading()) {
