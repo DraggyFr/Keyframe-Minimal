@@ -35,6 +35,7 @@ import org.polyfrost.keyframe.recording.Thumbnails;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 *///?}
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.polyfrost.keyframe.recording.Recorder;
 import org.spongepowered.asm.mixin.Mixin;
@@ -54,6 +55,7 @@ abstract class Mixin_Minecraft_Core {
 	*///?}
 	@Inject(method = "tick", at = @At("HEAD"))
 	private void keyframe$tick(CallbackInfo ci) {
+		if (!KeyframeMod.isStartupReady()) return;
 		//? if 1.8.9
 		//InputGate.flush();
 		Recorder.INSTANCE.tick();
@@ -63,22 +65,24 @@ abstract class Mixin_Minecraft_Core {
 
 	@Inject(method = "tick", at = @At("RETURN"))
 	private void keyframe$markTickEnd(CallbackInfo ci) {
+		if (!KeyframeMod.isStartupReady()) return;
 		Keyframe.INSTANCE.endTick();
 	}
 
 	@Inject(method = "pauseGame", at = @At("HEAD"), cancellable = true, order = 1100)
 	private void keyframe$gatePause(CallbackInfo ci) {
-		if (Keyframe.INSTANCE.getActive()) ci.cancel();
+		if (KeyframeMod.isStartupReady() && Keyframe.INSTANCE.getActive()) ci.cancel();
 	}
 
 	//? if <26.2 {
 	@Inject(method = "setScreen", at = @At("HEAD"), cancellable = true, order = 1100)
 	private void keyframe$gateScreen(Screen screen, CallbackInfo ci) {
-		if (!Keyframe.INSTANCE.allowsScreen(screen)) ci.cancel();
+		if (KeyframeMod.isStartupReady() && !Keyframe.INSTANCE.allowsScreen(screen)) ci.cancel();
 	}
 
 	@Inject(method = "setScreen", at = @At("RETURN"))
 	private void keyframe$writeScreen(CallbackInfo ci) {
+		if (!KeyframeMod.isStartupReady()) return;
 		Recorder.INSTANCE.writeScreen();
 	}
 	//?}
