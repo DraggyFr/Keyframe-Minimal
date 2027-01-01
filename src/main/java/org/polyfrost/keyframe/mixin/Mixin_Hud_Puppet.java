@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 /*import net.minecraft.client.gui.Hud;
 *///?} else
 import net.minecraft.client.gui.Gui;
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.playback.Puppet;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
@@ -35,11 +36,12 @@ abstract class Mixin_Hud_Puppet {
 		at = @At(value = "FIELD", target = "Lnet/minecraft/client/gui/Gui;tickCount:I", opcode = Opcodes.GETFIELD)
 	)
 	private int keyframe$recordedGuiTicks(int tickCount) {
-		return Puppet.INSTANCE.guiTicks(tickCount);
+		return KeyframeMod.isStartupReady() ? Puppet.INSTANCE.guiTicks(tickCount) : tickCount;
 	}
 
 	@Inject(method = "onDisconnected", at = @At("TAIL"))
 	private void keyframe$forgetHealthBlink(CallbackInfo ci) {
+		if (!KeyframeMod.isStartupReady()) return;
 		this.healthBlinkTime = 0L;
 	}
 }
