@@ -327,9 +327,10 @@ object Recorder {
 			lastWorldTick = currentTick
 			worldDue = true
 		}
-		if (worldDue && !inBundle && connection != null &&
-			Minecraft.getInstance().level != null && Minecraft.getInstance().player != null
-		) {
+		// The first snapshot walks every loaded chunk and drains pending lighting work.
+		// Do not run it while the join/loading screen is still active: that stalls the
+		// client at the end of the loading bar. Keyframe.loaded also waits for nearby chunks.
+		if (worldDue && !inBundle && connection != null && Keyframe.loaded) {
 			writer?.let {
 				worldDue = false
 				reserveWorld(it)
