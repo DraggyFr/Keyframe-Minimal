@@ -94,6 +94,10 @@ object KeyframeMod : ClientModInitializer {
 			}
 		}
 		ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
+			// RRLS can expose screens before Minecraft finishes its initial resource reload.
+			// Do not let a screen callback read KeyframeConfig before OneConfig is ready.
+			//? if >=1.21.4
+			if (!startupReady) return@register
 			if (screen.javaClass.simpleName in setOf("JoinMultiplayerScreen", "MultiplayerScreen")) {
 				val widgets = Screens.getButtons(screen)
 				val label = ShadowReplay.statusLabel()
