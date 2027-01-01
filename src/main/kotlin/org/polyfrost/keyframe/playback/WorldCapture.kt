@@ -123,7 +123,13 @@ object WorldCapture {
 
 	internal fun capture(channel: EmbeddedChannel, previous: SavedWorld?): SavedWorld? = encoder(channel)?.let { capture(it, previous)?.invoke() }
 
-	internal fun captureLive(previous: SavedWorld?): (() -> SavedWorld)? = Recorder.playProtocol?.let { capture(encoder(it), previous) }
+	internal fun captureLive(previous: SavedWorld?): (() -> SavedWorld)? {
+		val level = Minecraft.getInstance().level ?: return null
+		// A light update may arrive after Recorder's tick-level readiness check.
+		// Never let the initial snapshot drain Minecraft's pending lighting work.
+		if (level.lightUpdateQueue.isNotEmpty() || level.lightEngine.hasLightWork()) return null
+		return Recorder.playProtocol?.let { capture(encoder(it), previous) }
+	}
 
 	private fun capture(encode: (Packet<*>) -> ByteArray, previous: SavedWorld?): (() -> SavedWorld)? {
 		val mc = Minecraft.getInstance()
