@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 /*import net.minecraft.client.gui.Hud;
 *///?} else
 import net.minecraft.client.gui.Gui;
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.playback.ScreenReplay;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -26,7 +27,7 @@ abstract class Mixin_Hud_ScreenState {
 	//? if >=1.21.1 {
 	@Inject(method = "render", at = @At("HEAD"), cancellable = true)
 	private void keyframe$suppressLiveHud(CallbackInfo ci) {
-		if (ScreenReplay.INSTANCE.suppressLiveHud()) ci.cancel();
+		if (KeyframeMod.isStartupReady() && ScreenReplay.INSTANCE.suppressLiveHud()) ci.cancel();
 	}
 	//?}
 
@@ -38,7 +39,7 @@ abstract class Mixin_Hud_ScreenState {
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/KeyMapping;isDown()Z")
 	)
 	private boolean keyframe$replayTabList(boolean down) {
-		return ScreenReplay.INSTANCE.tabListDown(down);
+		return KeyframeMod.isStartupReady() ? ScreenReplay.INSTANCE.tabListDown(down) : down;
 	}
 }
 //?}
