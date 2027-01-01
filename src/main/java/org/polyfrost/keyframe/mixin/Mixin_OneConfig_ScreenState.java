@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.client.gui.GuiGraphics;
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.export.Export;
 import org.polyfrost.keyframe.export.PreviewFrame;
 //?}
@@ -24,17 +25,20 @@ abstract class Mixin_OneConfig_ScreenState {
 		require = 0
 	)
 	private static @Nullable Object keyframe$recordedScreen(@Nullable Object screen) {
+		if (!KeyframeMod.isStartupReady()) return screen;
 		return (Keyframe.INSTANCE.getPreviewing() || Keyframe.INSTANCE.getExporting()) ? ScreenReplay.INSTANCE.getPreviewed() : screen;
 	}
 
 	//? if >1.8.9 {
 	@WrapMethod(method = "submitHud", require = 0)
 	private static void keyframe$submitHud(GuiGraphics graphics, Operation<Void> original) {
+		if (!KeyframeMod.isStartupReady()) { original.call(graphics); return; }
 		if (Export.renderHud()) PreviewFrame.INSTANCE.unfitted(() -> original.call(graphics));
 	}
 
 	@WrapMethod(method = "submitHudLayer", require = 0)
 	private static void keyframe$submitHudLayer(GuiGraphics graphics, int layer, Operation<Void> original) {
+		if (!KeyframeMod.isStartupReady()) { original.call(graphics, layer); return; }
 		if (Export.renderHud()) PreviewFrame.INSTANCE.unfitted(() -> original.call(graphics, layer));
 	}
 	//?}
