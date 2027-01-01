@@ -55,6 +55,10 @@ accessible field net/minecraft/client/multiplayer/ClientChunkCache storage Lnet/
 accessible field net/minecraft/client/multiplayer/ClientChunkCache$Storage chunks Ljava/util/concurrent/atomic/AtomicReferenceArray;
 #?}
 
+#? if >=1.21.4 && <1.21.11 {
+accessible field net/minecraft/client/Minecraft pendingReload Ljava/util/concurrent/CompletableFuture;
+#?}
+
 #? if >=26.3 {
 #accessible field net/minecraft/client/renderer/Panorama spin F
 #accessible field net/minecraft/client/player/FirstPersonHandsAndItems mainHandItem Lnet/minecraft/world/item/ItemStack;
