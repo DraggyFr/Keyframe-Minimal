@@ -113,6 +113,10 @@ object Recorder {
 	@Volatile
 	private var worldDue = false
 
+	// Updated only on the client thread; packet hooks may run on Netty threads.
+	@Volatile
+	private var worldLoadedForCapture = false
+
 	private var inBundle = false
 
 	@Volatile
@@ -206,6 +210,7 @@ object Recorder {
 			lastWorld = null
 			lastTransition = null
 			worldDue = false
+			worldLoadedForCapture = false
 			synchronized(recordedLatest) { recordedLatest.clear() }
 			Channels.resetWritten()
 			OpusFrames.reset()
@@ -241,7 +246,7 @@ object Recorder {
 
 	private fun tapPlay(writer: ReplayWriter, frame: ByteArray) {
 		// The game applies a bundle as one packet, so a snapshot inside it would miss the part already written.
-		if (worldDue && !inBundle && Keyframe.loaded) {
+		if (worldDue && !inBundle && worldLoadedForCapture) {
 			reserveWorld(writer)
 			// Cleared only once the slot is pending, so tick() cannot ask for a second one in between.
 			worldDue = false
@@ -319,6 +324,7 @@ object Recorder {
 
 	fun tick() {
 		if (writer == null) return
+		worldLoadedForCapture = connection != null && Keyframe.loaded
 		LocalEvents.pollLoops()
 		currentTick++
 		if (recording && !paused) recordedTicks++
@@ -330,7 +336,7 @@ object Recorder {
 		// The first snapshot walks every loaded chunk and drains pending lighting work.
 		// Do not run it while the join/loading screen is still active: that stalls the
 		// client at the end of the loading bar. Keyframe.loaded also waits for nearby chunks.
-		if (worldDue && !inBundle && connection != null && Keyframe.loaded) {
+		if (worldDue && !inBundle && connection != null && worldLoadedForCapture) {
 			writer?.let {
 				worldDue = false
 				reserveWorld(it)
@@ -528,6 +534,7 @@ object Recorder {
 		pendingWorld?.complete(null)
 		pendingWorld = null
 		worldDue = false
+		worldLoadedForCapture = false
 		lastWorld = null
 		lastWorldTick = currentTick
 		lastTransition = null
