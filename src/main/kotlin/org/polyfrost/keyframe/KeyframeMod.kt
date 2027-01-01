@@ -39,12 +39,7 @@ object KeyframeMod : ClientModInitializer {
 	private val LOGGER = LoggerFactory.getLogger(MOD_ID)
 	//? if >=1.21.4 {
 	@Volatile
-	private var initialReloadFutureCaptured = false
-	@Volatile
 	private var initialReloadCompleted = false
-	@Volatile
-	private var initialReloadFailed = false
-	private var initialReloadStartedAt = 0L
 	private var titleScreenCreated = false
 	private var titleScreenRenderedAfterReload = false
 	private var lastLoggedLoadFinished: Boolean? = null
@@ -65,19 +60,10 @@ object KeyframeMod : ClientModInitializer {
 
 	//? if >=1.21.4 {
 	@JvmStatic
-	fun observeInitialResourceReload(future: java.util.concurrent.CompletableFuture<Void>) {
-		if (startupReady || initialReloadFutureCaptured) return
-		initialReloadFutureCaptured = true
-		initialReloadStartedAt = System.nanoTime()
-		LOGGER.info("Captured Minecraft's initial resource reload future")
-		future.whenComplete { _, failure ->
-			if (failure != null) {
-				initialReloadFailed = true
-				LOGGER.error("Minecraft's initial resource reload failed", failure)
-			} else {
-				markInitialReloadComplete()
-			}
-		}
+	fun onInitialResourceReloadFinished() {
+		if (initialReloadCompleted) return
+		initialReloadCompleted = true
+		LOGGER.info("Minecraft invoked onResourceLoadFinished; initial resource loading completed")
 	}
 
 	@JvmStatic
@@ -85,12 +71,7 @@ object KeyframeMod : ClientModInitializer {
 		if (startupReady) return
 
 		val screenName = client.gui.screen()?.javaClass?.simpleName ?: "none"
-		val reloadState = when {
-			initialReloadFailed -> "failed"
-			initialReloadCompleted -> "complete"
-			initialReloadFutureCaptured -> "active"
-			else -> "not-captured"
-		}
+		val reloadState = if (initialReloadCompleted) "complete" else "awaiting-completion"
 		val loadFinished = client.isGameLoadFinished()
 		if (loadFinished != lastLoggedLoadFinished || reloadState != lastLoggedReloadState || screenName != lastLoggedScreen) {
 			LOGGER.info(
@@ -101,13 +82,6 @@ object KeyframeMod : ClientModInitializer {
 			lastLoggedReloadState = reloadState
 			lastLoggedScreen = screenName
 		}
-	}
-
-	private fun markInitialReloadComplete() {
-		if (initialReloadCompleted || initialReloadFailed) return
-		initialReloadCompleted = true
-		LOGGER.info("Minecraft initial resource reload completed in {} ms",
-			(System.nanoTime() - initialReloadStartedAt) / 1_000_000)
 	}
 
 	@JvmStatic
@@ -127,8 +101,8 @@ object KeyframeMod : ClientModInitializer {
 
 	override fun onInitializeClient() {
 		//? if >=1.21.4 {
-		// OneConfig initializes HUD/font resources. Wait for Minecraft's reload future
-		// and a post-reload title-screen render, independent of RRLS's overlay.
+		// OneConfig initializes HUD/font resources. Wait for Minecraft's resource-load
+		// completion callback and a post-reload title-screen render.
 		Channels.install()
 		Highlights.register()
 		//?} else {
