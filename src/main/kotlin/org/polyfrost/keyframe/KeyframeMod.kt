@@ -193,9 +193,6 @@ object KeyframeMod : ClientModInitializer {
 			}
 			if (startupReady) Recorder.ensureMenuRecording()
 			//?}
-			//?} else {
-			Recorder.ensureMenuRecording()
-			//?}
 		}
 		ClientTickEvents.END_CLIENT_TICK.register { client ->
 			//? if >=1.21.4
