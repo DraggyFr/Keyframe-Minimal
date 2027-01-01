@@ -37,6 +37,15 @@ object KeyframeMod : ClientModInitializer {
 	//? if >=1.21.4
 	private var startupReady = false
 
+	@JvmStatic
+	fun isStartupReady(): Boolean {
+		//? if >=1.21.4
+		return startupReady
+		//? else
+		return true
+		//?}
+	}
+
 	override fun onInitializeClient() {
 		//? if >=1.21.4 {
 		// OneConfig initializes HUD/font resources. Wait until Minecraft reports that
@@ -59,12 +68,11 @@ object KeyframeMod : ClientModInitializer {
 		ClientTickEvents.START_CLIENT_TICK.register { client ->
 			//? if >=1.21.4 {
 			// RRLS clears the vanilla overlay while its resource reload continues in the background.
-			// Use Minecraft's actual reload future so OneConfig does not initialize against half-loaded fonts.
+			// isGameLoadFinished is Minecraft's authoritative initial-load completion flag.
+			// Do not require pendingReload to remain non-null: Minecraft may clear that future
+			// after completion, which would otherwise leave Keyframe disabled forever.
 			//? if >=1.21.4 <1.21.11 {
-			val reloadFinished = client.pendingReload?.let { reload ->
-				reload.isDone && !reload.isCompletedExceptionally && !reload.isCancelled
-			} == true
-			if (!startupReady && client.isGameLoadFinished() && reloadFinished) {
+			if (!startupReady && client.isGameLoadFinished()) {
 				KeyframeConfig.preload()
 				RecordingHud.register(KeyframeConfig.id) { Recorder.recording && !Recorder.paused }
 				startupReady = true
