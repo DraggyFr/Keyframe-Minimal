@@ -4,6 +4,7 @@ package org.polyfrost.keyframe.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Minecraft;
+import org.polyfrost.keyframe.KeyframeMod;
 import org.polyfrost.keyframe.playback.Keyframe;
 import org.polyfrost.keyframe.playback.Puppet;
 import org.polyfrost.keyframe.recording.Recorder;
@@ -17,6 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class Mixin_Minecraft_Puppet {
 	@Inject(method = "tick", at = @At("TAIL"))
 	private void keyframe$writeSnapshot(CallbackInfo ci) {
+		if (!KeyframeMod.isStartupReady()) return;
 		Recorder.INSTANCE.writeSnapshot();
 	}
 
@@ -25,6 +27,7 @@ abstract class Mixin_Minecraft_Puppet {
 		at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;pause:Z", opcode = Opcodes.PUTFIELD)
 	)
 	private void keyframe$holdPause(Minecraft minecraft, boolean pause, Operation<Void> original) {
+		if (!KeyframeMod.isStartupReady()) { original.call(minecraft, pause); return; }
 		boolean was = minecraft.isPaused();
 		boolean now = pause || Puppet.INSTANCE.getPaused();
 		original.call(minecraft, now);
