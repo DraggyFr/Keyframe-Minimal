@@ -34,17 +34,14 @@ import org.polyfrost.keyframe.compat.setScreen
 
 object KeyframeMod : ClientModInitializer {
 	const val MOD_ID: String = "keyframe"
-	//? if >=1.21.4
+	//? if >=1.21.4 {
 	private var startupReady = false
+	//?} else {
+	private var startupReady = true
+	//?}
 
 	@JvmStatic
-	fun isStartupReady(): Boolean {
-		//? if >=1.21.4
-		return startupReady
-		//? else
-		return true
-		//?}
-	}
+	fun isStartupReady(): Boolean = startupReady
 
 	override fun onInitializeClient() {
 		//? if >=1.21.4 {
