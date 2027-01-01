@@ -43,7 +43,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //? if >=1.21.4 {
-import net.minecraft.client.Minecraft.GameLoadCookie;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.concurrent.CompletableFuture;
 //?}
@@ -84,7 +84,7 @@ abstract class Mixin_Minecraft_Core {
 	)
 	private void keyframe$captureInitialReload(
 		boolean forceReload,
-		GameLoadCookie gameLoadCookie,
+		@Coerce Object gameLoadCookie,
 		CallbackInfoReturnable<CompletableFuture<Void>> cir
 	) {
 		KeyframeMod.observeInitialResourceReload(cir.getReturnValue());
