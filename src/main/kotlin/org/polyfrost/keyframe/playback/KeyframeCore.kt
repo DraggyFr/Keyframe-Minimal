@@ -996,6 +996,11 @@ abstract class KeyframeCore {
 	}
 
 	fun allowsScreen(screen: Screen?): Boolean {
+		//? if >=1.21.4 <1.21.11 {
+		// Always let the vanilla terrain-receiving transition complete,
+		// including while a replay export overlay is active.
+		if (screen is ReceivingLevelScreen) return true
+		//?}
 		if (ScreenReplay.clicking) return false
 		val leavesReplay = screen?.javaClass?.simpleName.let { it == "MultiplayerScreen" || it == "JoinMultiplayerScreen" }
 		if (previewing && screen is TitleScreen && Editor.retainPreviewForMenu()) return true
@@ -1014,11 +1019,6 @@ abstract class KeyframeCore {
 		if (screen is ComposeScreen && screen !is EditorScreen) Editor.stepAside()
 		if ((!previewing && !exporting) || Editor.away || screen is EditorScreen) return true
 		if (screen is LevelLoadingScreen) return !hidesLoadingScreen
-		//? if >=1.21.4 <1.21.11 {
-		// Minecraft 1.21.4 uses this screen while receiving the replay world.
-		// Let vanilla complete the transition instead of adopting it as a replayed GUI.
-		if (screen is ReceivingLevelScreen) return true
-		//?}
 		ScreenReplay.adopt(screen)
 		if (Minecraft.getInstance().gui.screen() !is EditorScreen) Minecraft.getInstance().gui.setScreen(EditorScreen())
 		return false
