@@ -38,11 +38,13 @@ object KeyframeMod : ClientModInitializer {
 	const val MOD_ID: String = "keyframe"
 	private val LOGGER = LoggerFactory.getLogger(MOD_ID)
 	//? if >=1.21.4 {
-	private var initialReloadObserved = false
+	@Volatile
+	private var initialReloadFutureCaptured = false
+	@Volatile
 	private var initialReloadCompleted = false
+	@Volatile
 	private var initialReloadFailed = false
 	private var initialReloadStartedAt = 0L
-	private var initialReloadFailureLogged = false
 	private var titleScreenCreated = false
 	private var titleScreenRenderedAfterReload = false
 	private var lastLoggedLoadFinished: Boolean? = null
@@ -63,32 +65,31 @@ object KeyframeMod : ClientModInitializer {
 
 	//? if >=1.21.4 {
 	@JvmStatic
-	fun observeStartupState(client: Minecraft, pendingReload: java.util.concurrent.CompletableFuture<Void>?) {
-		if (startupReady) return
-
-		when {
-			pendingReload != null -> {
-				initialReloadObserved = true
-				if (!pendingReload.isDone && initialReloadStartedAt == 0L) {
-					initialReloadStartedAt = System.nanoTime()
-					LOGGER.info("Minecraft initial resource reload started")
-				}
-				if (pendingReload.isDone && !pendingReload.isCompletedExceptionally && !pendingReload.isCancelled) {
-					markInitialReloadComplete()
-				} else if ((pendingReload.isCompletedExceptionally || pendingReload.isCancelled) && !initialReloadFailureLogged) {
-					initialReloadFailed = true
-					initialReloadFailureLogged = true
-					LOGGER.error("Minecraft initial resource reload completed exceptionally or was cancelled")
-				}
+	fun observeInitialResourceReload(future: java.util.concurrent.CompletableFuture<Void>) {
+		if (startupReady || initialReloadFutureCaptured) return
+		initialReloadFutureCaptured = true
+		initialReloadStartedAt = System.nanoTime()
+		LOGGER.info("Captured Minecraft's initial resource reload future")
+		future.whenComplete { _, failure ->
+			if (failure != null) {
+				initialReloadFailed = true
+				LOGGER.error("Minecraft's initial resource reload failed", failure)
+			} else {
+				markInitialReloadComplete()
 			}
-			initialReloadObserved && !initialReloadFailed && !initialReloadCompleted -> markInitialReloadComplete()
 		}
+	}
+
+	@JvmStatic
+	fun observeStartupState(client: Minecraft) {
+		if (startupReady) return
 
 		val screenName = client.gui.screen()?.javaClass?.simpleName ?: "none"
 		val reloadState = when {
-			pendingReload == null -> "none"
-			pendingReload.isDone -> if (pendingReload.isCompletedExceptionally || pendingReload.isCancelled) "failed" else "complete"
-			else -> "active"
+			initialReloadFailed -> "failed"
+			initialReloadCompleted -> "complete"
+			initialReloadFutureCaptured -> "active"
+			else -> "not-captured"
 		}
 		val loadFinished = client.isGameLoadFinished()
 		if (loadFinished != lastLoggedLoadFinished || reloadState != lastLoggedReloadState || screenName != lastLoggedScreen) {
@@ -105,8 +106,8 @@ object KeyframeMod : ClientModInitializer {
 	private fun markInitialReloadComplete() {
 		if (initialReloadCompleted || initialReloadFailed) return
 		initialReloadCompleted = true
-		val elapsedMs = if (initialReloadStartedAt == 0L) 0L else (System.nanoTime() - initialReloadStartedAt) / 1_000_000
-		LOGGER.info("Minecraft initial resource reload completed in {} ms", elapsedMs)
+		LOGGER.info("Minecraft initial resource reload completed in {} ms",
+			(System.nanoTime() - initialReloadStartedAt) / 1_000_000)
 	}
 
 	@JvmStatic

@@ -43,18 +43,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //? if >=1.21.4 {
-import org.spongepowered.asm.mixin.Shadow;
-
+import net.minecraft.client.GameLoadCookie;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.concurrent.CompletableFuture;
 //?}
 
 @Mixin(Minecraft.class)
 abstract class Mixin_Minecraft_Core {
-	//? if >=1.21.4 {
-	@Shadow
-	private CompletableFuture<Void> pendingReload;
-	//?}
-
 	//? if 1.8.9 {
 	/*@Unique
 	private @Nullable Connection keyframe$leaving;
@@ -67,7 +62,7 @@ abstract class Mixin_Minecraft_Core {
 	private void keyframe$tick(CallbackInfo ci) {
 		Minecraft client = (Minecraft) (Object) this;
 		//? if >=1.21.4 {
-		KeyframeMod.observeStartupState(client, this.pendingReload);
+		KeyframeMod.observeStartupState(client);
 		//?}
 		if (!KeyframeMod.isStartupReady()) return;
 		//? if 1.8.9
@@ -81,6 +76,20 @@ abstract class Mixin_Minecraft_Core {
 		if (!KeyframeMod.isStartupReady()) return;
 		Keyframe.INSTANCE.endTick();
 	}
+
+	//? if >=1.21.4 {
+	@Inject(
+		method = "reloadResourcePacks(ZLnet/minecraft/client/GameLoadCookie;)Ljava/util/concurrent/CompletableFuture;",
+		at = @At("RETURN")
+	)
+	private void keyframe$captureInitialReload(
+		boolean forceReload,
+		GameLoadCookie gameLoadCookie,
+		CallbackInfoReturnable<CompletableFuture<Void>> cir
+	) {
+		KeyframeMod.observeInitialResourceReload(cir.getReturnValue());
+	}
+	//?}
 
 	@Inject(method = "pauseGame", at = @At("HEAD"), cancellable = true, order = 1100)
 	private void keyframe$gatePause(CallbackInfo ci) {
